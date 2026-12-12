@@ -4,6 +4,17 @@ import {
   "wzzc-dev/moui/core",
   "moui-mbt/mooffice_pptx" @engine,
   "moui-mbt/mooffice/editors/moslide" @renderer,
+  "moui-mbt/mooffice/editors/mosheet" @sheet_renderer,
+}
+
+#cfg(target="native")
+import {
+  "moui-mbt/mooffice_xlsx" @xlsx_engine,
+}
+
+#cfg(target="wasm-gc")
+import {
+  "moui-mbt/mooffice_xlsx_stub" @xlsx_engine,
 }
 
 supported_targets = "+native+wasm-gc"

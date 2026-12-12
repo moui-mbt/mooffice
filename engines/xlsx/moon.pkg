@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/mbtexcel",
+  "moonbitlang/mbtexcel/xlsx",
+  "moonbitlang/x/fs",
+  "moonbitlang/core/string",
+  "moonbitlang/core/debug",
+}
+
+supported_targets = "native"

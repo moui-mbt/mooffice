@@ -1,21 +1,27 @@
-# MoOffice 架构（M1）
+# MoOffice 架构（MoSlide M1 + MoSheet M0）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-M1 只实现 MoSlide 编辑 MVP，但目录与依赖方向已经为 MoSheet、MoWrite 留出接缝。
+MoSlide M0/M1 已合并到 `main`（基线 `7a86b80`）；当前 MoSheet M0 增加第二条
+vertical slice，同时保留原有 MoSlide 架构与行为。
 
 ## 分层
 
 ```text
 app/                 共享 TEA model/update/view；只依赖 MoOffice DTO
 editors/moslide/     幻灯片自绘 renderer、命中测试、handle 几何、缩略图
-engines/pptx/        pptx 引擎适配器；拥有 MoOffice DTO 与编辑/保存操作
+editors/mosheet/     虚拟表格 viewport、命中测试、grid paint、滚动/zoom 数学
+engines/pptx/        pptx 适配器；拥有 MoOffice DTO 与编辑/保存操作
+engines/xlsx/        xlsx 适配器；唯一接触 moonbitlang/mbtexcel 的 native 包
+engines/xlsx_stub/   wasm-gc 同形 DTO 预览适配器，不执行 XLSX I/O
 linux_skia/          平台入口：参数读取、文件注入、保存回调
 macos_skia/          平台入口
 windows_skia/        平台入口
-web_wasm/            平台入口；本阶段使用内置演示
-fixtures/            程序化生成的可复现 PPTX
-tools/fixture/       fixture 生成器
-tools/screenshot_m1/ 可复现 M1 截图状态（selection + in-place editor）
+web_wasm/            wasm-gc 平台入口；只提供网格预览
+fixtures/            程序化生成的可复现 PPTX/XLSX
+tools/fixture/       PPTX fixture 生成器
+tools/xlsx_fixture/  XLSX fixture 生成器
+tools/screenshot_m1/ MoSlide M1 截图状态
+tools/screenshot_sheet_m0/ MoSheet M0 截图状态
 core/                （后续）session、共享命令总线、undo/autosave
 ```
 
@@ -23,87 +29,115 @@ core/                （后续）session、共享命令总线、undo/autosave
 
 ```text
 platform entrypoint -> app -> editors/moslide -> engines/pptx -> moonbitlang/pptx
+                    -> editors/mosheet -> engines/xlsx  -> moonbitlang/mbtexcel
 ```
 
 `@pptx` / `@presentation` / `@slide` 类型不会出现在 `app`、`editors` 或平台入口的
 model/view 代码中。适配器公开 `PptxDocument`、`MoSlide`、`MoShape`、`MoFrame`、
 `MoRun`、`MoRunFormat`、`MoInsertKind` 等 MoOffice-owned DTO。
 
+`@xlsx` / `@mbtexcel` 类型同样只存在于 `engines/xlsx`。MoSheet 公开
+`MoWorkbook`、`MoSheet`、`MoCell`、`MoCellAddress`、`MoCellKind`、
+`MoCellStyle`、`MoXlsxError`，以及 `load` / `save` / `set_cell` / `cell_at`
+等操作。app 的 `SheetState` 持有 DTO、active sheet、selected cell、zoom、dirty、
+编辑草稿与历史。
+
+## 文档切换
+
+`app` 有最小 `DocKind::{MoSlide, MoSheet}` switch。标题栏 segmented control
+只切换当前工作区；每边保留自己的 document、selection、dirty、save path 与历史。
+M0 不尝试完整多文档 `DocumentSession` 重构。切回 MoSheet 时若已有 workbook 则
+恢复其状态，没有则加载内置 XLSX demo。
+
 ## 命令与状态
 
-所有文档修改都经 `app.Msg` 与 `update_with_save`。M1 的命令面：
+所有文档修改都经 `app.Msg` 与 `update_with_save`。MoSlide M1 的命令面保持：
 
 - 加载与选择：`LoadDemo` / `LoadBytes` / `SelectSlide` / `ClearSelection`。
-- 画布输入：`CanvasPointer`（Down/Move/Up/Cancel）与 `CanvasKey`；view 只发
-  raw 输入，app 的 `update` 做命中测试和命令分发。
+- 画布输入：`CanvasPointer`（Down/Move/Up/Cancel）与 `CanvasKey`。
 - shape 编辑：`DeleteSelected` / `NudgeSelected` / `DuplicateShape` /
   `BringForward` / `SendBackward` / `StartTextEditSelected` /
   `TextDraftChanged` / `CommitText` / `CancelTextEdit`。
-- 格式：`ToggleBold` / `ToggleItalic` / `ChangeFontSize` / `SetTextColor` /
-  `SetAlignment`。
-- shape 插入：`InsertShape(InsertTextBox|InsertRectangle|InsertEllipse|InsertLine)`。
-- 幻灯片管理：`AddSlide` / `DuplicateSlide` / `DeleteSlide` / `MoveSlideUp` /
-  `MoveSlideDown`。
-- 历史与保存：`Undo` / `Redo` / `Save`。M0 的标题编辑消息保留为兼容别名，
-  实际走同一条文本编辑命令路径。
+- 格式、插入与幻灯片管理：`ToggleBold` / `ToggleItalic` / `ChangeFontSize` /
+  `SetTextColor` / `SetAlignment` / `InsertShape` / `AddSlide` /
+  `DuplicateSlide` / `DeleteSlide` / `MoveSlideUp` / `MoveSlideDown`。
+- 历史与保存：`Undo` / `Redo` / `Save`。
 
-view 不直接编辑 DTO；按钮、键盘、pointer 事件都只产生消息。
+MoSheet M0 的命令面：
 
-## Selection、move/resize 与文本编辑
+- 加载：`LoadSheetDemo` / `LoadSheetBytes`；CLI 字节由 `Model::new` 按
+  `.xlsx` / `.xlsm` 扩展名路由到 MoSheet。
+- sheet/cell：`SelectSheet` / `SelectCell` / `SheetPointer` / `SheetKey` /
+  `SheetScroll` / `SheetZoomBy`。
+- 编辑：`StartCellEdit` / `CellDraftChanged` / `CommitCell` /
+  `CancelCellEdit` / `FormulaDraftChanged` / `CommitFormula`。
+- 历史与保存：`Undo` / `Redo` / `Save`，均按当前 `DocKind` 分发。
 
-`editors/moslide` 按 z-order 逆序命中 shape，返回最上层 id；线条四周有 5px 容差。
-选中 shape 后绘制 1.5px 边框和 8 个 9×9 handle，handle 按顺时针顺序暴露为
-`MoHandle`。选择 overlay 是纯 paint，不进入文档模型，因此不会污染保存输出。
+view 不直接编辑 DTO；按钮、键盘、pointer 事件都只产生消息。切换
+cell/sheet/doc kind 或保存前会提交 pending inline edit/formula draft。
 
-拖动开始时 app 从当前文档序列化一份 undo 快照，并保存初始 frame 和指针起点；
-拖动过程中按画布 scale 把像素位移换算为 EMU，更新 `PptxDocument::set_shape_frame`。
-一次拖动只推入一个 undo 快照，pointer up 后结束。移动 clamp 到 slide bounds；
-缩放保持对边锚定、强制 127000 EMU 最小尺寸，图片按初始 aspect 缩放。
+## MoSheet 模型与虚拟网格
 
-原位文本编辑器是一个覆盖在 selected text shape 上的 MoUI `text_field`。
-`edit_text` 把新 plain text 写为单个 paragraph，但保留首个 run 的属性（字号、颜色、
-粗体/斜体、font family）和首个 paragraph 的 alignment。格式命令通过
-`format_shape` patch 该 shape 的全部 run/paragraph。
+`engines/xlsx` 把 workbook 转成 sparse `Map[String, MoCell]`，以 A1 reference
+为 key；`MoSheet` 使用 XLSX 最大范围 1,048,576 行 × 16,384 列，不为空 cell
+创建对象。读取时通过 public `rows()` / `columns()` 遍历实际使用的行列，并用
+`get_cell`、`get_cell_formula`、`get_cell_value_raw`、`get_cell_style` 与
+`calc_cell_typed` 构造 DTO。
 
-## Undo / redo
+`editors/mosheet` 只有一套 `GridViewport` 数学：
 
-M1 使用文档级序列化快照：每次命令在变更前 `save()` 当前 `PptxDocument`，
-undo 时重新 `load()`。`undo` 和 `redo` 各最多保留 50 个 `FixedArray[Byte]`，
-超限时移除最旧快照；任何新命令会清空 redo。该实现有界且 command-level，
-未来可以把同一命令流接到 `core/` 的共享命令总线和更细粒度历史。
+- `cell_rect` / `hit_test_cell` / `visible_range` / `move_address` /
+  `ensure_visible` / `clamp_scroll` 都是纯函数。
+- 一个 `measured_canvas` 绘制整个可见范围，只循环 first..last visible
+  row/column；header 固定，cell 内容按 scroll 偏移。
+- 选择框是 canvas overlay，不写入 workbook。默认列宽 104px、row height 24px，
+  随 zoom（0.5×–2.5×）缩放；滚动与 zoom 更新 app state。
+- 编辑 overlay 是覆盖在 selected cell 上的 MoUI `text_field`，公式栏是独立
+  文本字段；两者都只发消息。
 
-拖动过程只在第一次实际 frame 变化时推入快照，避免每个 pointer move 产生历史项。
-撤销/重做后会重新验证当前 shape id 和 slide index；保存始终序列化当前文档，
-因此保存写入的是回退后的状态。
+## 单元格编辑、公式与保存
 
-## 渲染
+`set_cell` 先判断 `=` 前缀：公式通过 `Worksheet::set_cell_formula` 写入，普通值
+按 bool / number / text 选择 mbtexcel setter。写入后立即重建该 sheet 的 DTO，
+因此公式编辑在同一会话中可见。公式网格值来自 `calc_cell_typed`；无法计算时显示
+raw formula/value，不伪造结果。
 
-`editors/moslide/renderer.mbt` 只消费 DTO，将 EMU 几何按 canvas frame 等比缩放，
-使用 MoUI `canvas` paint commands 绘制背景、填充、边框、椭圆/圆角矩形/线段、文本与
-旋转/翻转。文本保持字号、颜色、首个 run 的粗体/斜体/font family 与段落 alignment；
-图片和未知 shape 绘制占位标记，不假装支持。交互渲染不使用 `pagelayout`；
-`pagelayout` 只保留给未来的只读/PDF 路径。
+MoSheet M0 使用 workbook 字节快照实现 command-level undo/redo：每次实际 cell
+变更前 `save()` 当前 workbook，undo/redo 时重新 `load()`。两个栈各最多 50 个
+快照，任何新命令清空 redo。保存始终序列化当前 workbook，因此撤销后再保存会写入
+回退后的状态。该实现与 MoSlide 的 snapshot history 同构，未来可迁入 `core/`
+共享命令总线。
 
-左侧缩略图调用同一个 slide renderer（更小 margin），绘制真实内容而不只是标题。
-model 维护 `revision` 和 `thumbnail_revision`；文档每次变更后 revision 增加并刷新
-`thumbnail_slides`，缩略图读取时校验 revision，达到 revision-based cache 的语义。
+保存走 mbtexcel `write`；只在上游能保留的范围内保留未知 part 与样式，不声明
+full-fidelity XLSX 编辑。CLI 打开的文档保存回来源路径，demo 保存为
+`mosheet-demo-edited.xlsx`。
 
-## 引擎编辑操作
+## wasm-gc seam
 
-`engines/pptx` 在 M1 增加：
+`moonbitlang/mbtexcel@0.4.1` 的 `supported_targets` 是 native/wasm/js，没有
+`wasm-gc`。模块级依赖不能直接 cfg-gate 单个 import 解决，因此 M0 增加
+`engines/xlsx_stub/`：
 
-- `set_shape_frame`：写 position/size/rotation/flip。
-- `delete_shape`、`duplicate_shape`、`move_shape_to_index`：shape 生命周期与 z-order。
-- `format_shape`：whole-shape run/paragraph patch。
-- `insert_shape`：text box、rectangle、ellipse、line。
-- `add_blank_slide`、`duplicate_slide`、`remove_slide`、`move_slide`。
+- native：`app` 与 `editors/mosheet` 通过 `#cfg(target="native")` import
+  `moui-mbt/mooffice_xlsx`，使用真实引擎。
+- wasm-gc：同一个 alias 切换为 `moui-mbt/mooffice_xlsx_stub`，public DTO 相同，
+  demo 提供预览网格；`load`/`save`/`set_cell` 发出明确 native-only 错误。
+- web scaffold 因此继续 `moon check --target wasm-gc` 编译，但 Web 不具备
+  XLSX 往返能力，README 明确记录，不假装成功。
 
-这些操作只通过公开 builder 修改上游 `Presentation`。未知 OOXML 部分在上游保存能保留的
-范围内保留；不是 full-fidelity OOXML 编辑器。
+## MoSlide 保留行为
+
+MoSlide M0/M1 的选择、移动/缩放、原位文本、格式、shape/slide 增删排序、50 步
+undo/redo、真实缩略图和保存重开均保持不变。`editors/moslide` 按 z-order 逆序
+命中 shape，绘制 1.5px selection 与 8 个 handle；交互渲染不使用 `pagelayout`。
+文本 overlay 保留首个 run 的字体属性，移动 clamp 到 slide bounds，图片缩放保留
+初始 aspect。M1 的已知简化（single selection、plain-text overlay、简化文本
+layout、图片/媒体占位、transform 命中近似）继续有效。
 
 ## 未来接缝
 
-- `engines/xlsx`、`engines/docx` 与 `editors/mosheet`、`editors/mowrite` 可按相同边界加入。
-- `core/` 将承载跨应用 session、命令总线、undo/redo 与 autosave；M1 的字节快照历史
-  是以后接入该层的临时实现。
-- 单一 MoUI 壳保持平台无关；平台差异只在 entrypoint。
+- `engines/docx` 与 `editors/mowrite` 可按相同边界加入，先完成 MoWrite M0 再扩展。
+- `core/` 将承载跨应用 session、共享命令总线、undo/redo 与 autosave；当前两套
+  字节快照历史是以后接入该层的临时实现。
+- MoSlide 的 `pagelayout` 只保留给未来只读/PDF 路径；MoSheet 保持自绘虚拟网格。
+- 单一 MoUI 壳保持平台无关；平台差异只在 entrypoint 与文件 I/O 回调。

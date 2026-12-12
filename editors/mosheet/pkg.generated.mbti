@@ -1,0 +1,67 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moui-mbt/mooffice/editors/mosheet"
+
+import {
+  "moonbitlang/core/debug",
+  "moui-mbt/mooffice_xlsx",
+  "wzzc-dev/moui/core",
+  "wzzc-dev/moui/views/common",
+}
+
+// Values
+pub let base_col_width_px : Double
+
+pub let base_row_height_px : Double
+
+pub fn cell_rect(GridViewport, Int32, Int32) -> @core.Rect
+
+pub fn clamp_i32(Int32, Int32, Int32) -> Int32
+
+pub fn clamp_scroll(GridViewport, Int32, Int32) -> (Double, Double)
+
+pub fn clamp_zoom(Double) -> Double
+
+pub fn col_width(GridViewport) -> Double
+
+pub fn content_height(GridViewport) -> Double
+
+pub fn content_width(GridViewport) -> Double
+
+pub fn draw_sheet(@common.PaintContext, @mooffice_xlsx.MoWorkbook, Int32, Int32, Int32, GridViewport, @core.Rect) -> Unit
+
+pub fn ensure_visible(GridViewport, Int32, Int32, Int32, Int32) -> (Double, Double)
+
+pub let header_height_px : Double
+
+pub let header_width_px : Double
+
+pub fn hit_test_cell(GridViewport, Int32, Int32, Double, Double) -> @mooffice_xlsx.MoCellAddress?
+
+pub let max_zoom : Double
+
+pub let min_zoom : Double
+
+pub fn move_address(@mooffice_xlsx.MoCellAddress, Int32, Int32, Int32, Int32) -> @mooffice_xlsx.MoCellAddress
+
+pub fn row_height(GridViewport) -> Double
+
+pub fn style_fill(String) -> @core.Color?
+
+pub fn visible_range(GridViewport, Int32, Int32) -> (Int32, Int32, Int32, Int32)
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct GridViewport {
+  width : Double
+  height : Double
+  scroll_x : Double
+  scroll_y : Double
+  zoom : Double
+}
+pub fn GridViewport::new(Double, Double, scroll_x? : Double, scroll_y? : Double, zoom? : Double) -> Self
+
+// Type aliases
+
+// Traits

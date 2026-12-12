@@ -6,6 +6,8 @@
 ///|
 pub struct Model {
   priv document : @engine.PptxDocument?
+  priv kind : DocKind
+  priv sheet_state : SheetState
   priv selected : Int32
   priv selected_shape_id : Int32?
   priv zoom : Double
@@ -23,6 +25,36 @@ pub struct Model {
   priv revision : Int32
   priv thumbnail_revision : Int32
   priv thumbnail_slides : Array[@engine.MoSlide]
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum DocKind {
+  MoSlide
+  MoSheet
+}
+
+///|
+priv struct SheetState {
+  workbook : @xlsx_engine.MoWorkbook?
+  active_sheet : Int32
+  selected_row : Int32
+  selected_col : Int32
+  zoom : Double
+  scroll_x : Double
+  scroll_y : Double
+  grid_width : Double
+  grid_height : Double
+  dirty : Bool
+  edit_open : Bool
+  edit_draft : String
+  formula_draft : String
+  source_path : String
+  save_path : String
+  status : String
+  error : String?
+  undo : Array[FixedArray[Byte]]
+  redo : Array[FixedArray[Byte]]
 }
 
 ///|
@@ -66,9 +98,37 @@ pub(all) struct CanvasKeyInput {
 }
 
 ///|
+pub(all) struct SheetPointerInput {
+  x : Double
+  y : Double
+  width : Double
+  height : Double
+  phase : @core.PointerPhase
+  wheel_x : Double
+  wheel_y : Double
+  control : Bool
+  shift : Bool
+}
+
+///|
 pub(all) enum Msg {
   LoadDemo
   LoadBytes(Bytes)
+  LoadSheetDemo
+  LoadSheetBytes(Bytes)
+  SwitchDocument(DocKind)
+  SelectSheet(Int32)
+  SelectCell(Int32, Int32)
+  SheetPointer(SheetPointerInput)
+  SheetKey(CanvasKeyInput)
+  SheetScroll(Double, Double)
+  SheetZoomBy(Double)
+  StartCellEdit
+  CellDraftChanged(String)
+  CommitCell
+  CancelCellEdit
+  FormulaDraftChanged(String)
+  CommitFormula
   SelectSlide(Int32)
   CanvasPointer(CanvasPointerInput)
   CanvasKey(CanvasKeyInput)
@@ -108,9 +168,41 @@ fn default_save_path() -> String {
 }
 
 ///|
+fn default_sheet_save_path() -> String {
+  "mosheet-demo-edited.xlsx"
+}
+
+///|
+fn empty_sheet_state() -> SheetState {
+  {
+    workbook: None,
+    active_sheet: 0,
+    selected_row: 1,
+    selected_col: 1,
+    zoom: 1.0,
+    scroll_x: 0.0,
+    scroll_y: 0.0,
+    grid_width: 900.0,
+    grid_height: 520.0,
+    dirty: false,
+    edit_open: false,
+    edit_draft: "",
+    formula_draft: "",
+    source_path: "",
+    save_path: default_sheet_save_path(),
+    status: "正在加载 MoSheet 演示",
+    error: None,
+    undo: [],
+    redo: [],
+  }
+}
+
+///|
 fn empty_model() -> Model {
   {
     document: None,
+    kind: MoSlide,
+    sheet_state: empty_sheet_state(),
     selected: 0,
     selected_shape_id: None,
     zoom: 1.0,
@@ -152,6 +244,7 @@ fn load_document(
 ) -> Model {
   let base : Model = {
     ..model,
+    kind: MoSlide,
     document: Some(document),
     selected: 0,
     selected_shape_id: None,
@@ -177,9 +270,35 @@ pub fn Model::new(
 ) -> Model {
   let base = empty_model()
   match initial_bytes {
-    Some(bytes) => base.load_initial_bytes(bytes, initial_path)
-    None => base.load_demo()
+    Some(bytes) =>
+      if is_xlsx_path(initial_path) {
+        base.load_sheet_initial_bytes(bytes, initial_path)
+      } else {
+        base.load_initial_bytes(bytes, initial_path)
+      }
+    None =>
+      if is_xlsx_path(initial_path) {
+        {
+          ..base,
+          kind: MoSheet,
+          sheet_state: {
+            ..empty_sheet_state(),
+            source_path: initial_path,
+            save_path: initial_path,
+            status: "打开文件失败",
+            error: Some("CLI 路径没有提供文件字节"),
+          },
+        }
+      } else {
+        base.load_demo()
+      }
   }
+}
+
+///|
+fn is_xlsx_path(path : String) -> Bool {
+  let lower = path.to_lower()
+  lower.has_suffix(".xlsx") || lower.has_suffix(".xlsm")
 }
 
 ///|
@@ -227,6 +346,110 @@ fn Model::load_initial_bytes(
     },
     if source_path == "" {
       "已从字节加载演示"
+    } else {
+      "已打开 " + source_path
+    },
+  )
+}
+
+///|
+fn sheet_state_for_document(
+  workbook : @xlsx_engine.MoWorkbook,
+  source_path : String,
+  save_path : String,
+  status : String,
+) -> SheetState {
+  let max_sheet = (workbook.sheet_count() - 1).max(0)
+  let active = @sheet_renderer.clamp_i32(
+    workbook.active_sheet_index(),
+    0,
+    max_sheet,
+  )
+  let result : SheetState = {
+    ..empty_sheet_state(),
+    workbook: Some(workbook),
+    active_sheet: active,
+    source_path,
+    save_path,
+    status,
+    error: None,
+  }
+  result
+}
+
+///|
+fn load_sheet_document(
+  model : Model,
+  workbook : @xlsx_engine.MoWorkbook,
+  source_path : String,
+  save_path : String,
+  status : String,
+) -> Model {
+  let sheet_state = sheet_state_for_document(
+    workbook, source_path, save_path, status,
+  )
+  let sheet_state = refresh_formula_draft(sheet_state)
+  { ..model, kind: MoSheet, sheet_state, }
+}
+
+///|
+fn Model::load_sheet_demo(self : Model) -> Model {
+  let workbook = @xlsx_engine.MoWorkbook::demo() catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..empty_sheet_state(),
+          status: "内置 MoSheet 演示加载失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  load_sheet_document(
+    self,
+    workbook,
+    "",
+    default_sheet_save_path(),
+    "已加载 MoSheet 内置演示",
+  )
+}
+
+///|
+fn Model::load_sheet_initial_bytes(
+  self : Model,
+  bytes : Bytes,
+  source_path : String,
+) -> Model {
+  let workbook = @xlsx_engine.MoWorkbook::load(bytes.to_fixedarray()) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..empty_sheet_state(),
+          source_path,
+          save_path: if source_path == "" {
+            default_sheet_save_path()
+          } else {
+            source_path
+          },
+          status: "打开 XLSX 文件失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  load_sheet_document(
+    self,
+    workbook,
+    source_path,
+    if source_path == "" {
+      default_sheet_save_path()
+    } else {
+      source_path
+    },
+    if source_path == "" {
+      "已从字节加载 MoSheet 演示"
     } else {
       "已打开 " + source_path
     },
@@ -286,12 +509,18 @@ pub fn Model::current_slide_title(self : Model) -> String {
 
 ///|
 pub fn Model::is_dirty(self : Model) -> Bool {
-  self.dirty
+  match self.kind {
+    MoSlide => self.dirty
+    MoSheet => self.sheet_state.dirty
+  }
 }
 
 ///|
 pub fn Model::is_editing(self : Model) -> Bool {
-  self.edit_open
+  match self.kind {
+    MoSlide => self.edit_open
+    MoSheet => self.sheet_state.edit_open
+  }
 }
 
 ///|
@@ -301,22 +530,34 @@ pub fn Model::editing_shape(self : Model) -> Int32 {
 
 ///|
 pub fn Model::history_length(self : Model) -> Int32 {
-  self.undo.length()
+  match self.kind {
+    MoSlide => self.undo.length()
+    MoSheet => self.sheet_state.undo.length()
+  }
 }
 
 ///|
 pub fn Model::undo_length(self : Model) -> Int32 {
-  self.undo.length()
+  match self.kind {
+    MoSlide => self.undo.length()
+    MoSheet => self.sheet_state.undo.length()
+  }
 }
 
 ///|
 pub fn Model::redo_length(self : Model) -> Int32 {
-  self.redo.length()
+  match self.kind {
+    MoSlide => self.redo.length()
+    MoSheet => self.sheet_state.redo.length()
+  }
 }
 
 ///|
 pub fn Model::save_path_value(self : Model) -> String {
-  self.save_path
+  match self.kind {
+    MoSlide => self.save_path
+    MoSheet => self.sheet_state.save_path
+  }
 }
 
 ///|
@@ -343,6 +584,112 @@ pub fn Model::thumbnail_slide(self : Model, index : Int32) -> @engine.MoSlide? {
     }
     None => None
   }
+}
+
+///|
+pub fn Model::document_kind(self : Model) -> DocKind {
+  self.kind
+}
+
+///|
+pub fn Model::sheet_count(self : Model) -> Int32 {
+  match self.sheet_state.workbook {
+    Some(workbook) => workbook.sheet_count()
+    None => 0
+  }
+}
+
+///|
+pub fn Model::sheet_names(self : Model) -> Array[String] {
+  match self.sheet_state.workbook {
+    Some(workbook) => workbook.sheet_names()
+    None => []
+  }
+}
+
+///|
+pub fn Model::active_sheet_index(self : Model) -> Int32 {
+  self.sheet_state.active_sheet
+}
+
+///|
+pub fn Model::selected_cell(self : Model) -> @xlsx_engine.MoCellAddress {
+  { row: self.sheet_state.selected_row, col: self.sheet_state.selected_col, }
+}
+
+///|
+pub fn Model::selected_cell_value(self : Model) -> @xlsx_engine.MoCell? {
+  match self.sheet_state.workbook {
+    Some(workbook) =>
+      workbook.cell_at(
+        self.sheet_state.active_sheet,
+        self.sheet_state.selected_row,
+        self.sheet_state.selected_col,
+      )
+    None => None
+  }
+}
+
+///|
+pub fn Model::selected_cell_edit_text(self : Model) -> String {
+  match self.selected_cell_value() {
+    Some(cell) => cell.edit_text()
+    None => ""
+  }
+}
+
+///|
+pub fn Model::sheet_is_editing(self : Model) -> Bool {
+  self.sheet_state.edit_open
+}
+
+///|
+pub fn Model::sheet_formula_draft(self : Model) -> String {
+  self.sheet_state.formula_draft
+}
+
+///|
+pub fn Model::sheet_cell(
+  self : Model,
+  sheet_index : Int32,
+  row : Int32,
+  col : Int32,
+) -> @xlsx_engine.MoCell? {
+  match self.sheet_state.workbook {
+    Some(workbook) => workbook.cell_at(sheet_index, row, col)
+    None => None
+  }
+}
+
+///|
+pub fn Model::sheet_zoom(self : Model) -> Double {
+  self.sheet_state.zoom
+}
+
+///|
+fn selected_sheet_cell(state : SheetState) -> @xlsx_engine.MoCell? {
+  match state.workbook {
+    Some(workbook) =>
+      workbook.cell_at(
+        state.active_sheet,
+        state.selected_row,
+        state.selected_col,
+      )
+    None => None
+  }
+}
+
+///|
+fn cell_edit_text(state : SheetState) -> String {
+  match selected_sheet_cell(state) {
+    Some(cell) => cell.edit_text()
+    None => ""
+  }
+}
+
+///|
+fn refresh_formula_draft(state : SheetState) -> SheetState {
+  { ..state, formula_draft: cell_edit_text(state), }
 }
 
 ///|
@@ -420,6 +767,19 @@ fn document_label(model : Model) -> String {
     model.source_path
   } else {
     "内置演示 · mooffice-demo.pptx"
+  }
+}
+
+///|
+fn active_document_label(model : Model) -> String {
+  match model.kind {
+    MoSlide => document_label(model)
+    MoSheet =>
+      if model.sheet_state.source_path != "" {
+        model.sheet_state.source_path
+      } else {
+        "内置演示 · mooffice-demo.xlsx"
+      }
   }
 }
 
@@ -1593,6 +1953,718 @@ fn Model::keyboard(self : Model, key : CanvasKeyInput) -> Model {
 }
 
 ///|
+fn Model::switch_document(self : Model, kind : DocKind) -> Model {
+  let self = if self.kind == MoSheet && kind == MoSlide {
+    {
+      ..self,
+      sheet_state: commit_formula_if_dirty(commit_cell_edit(self.sheet_state)),
+    }
+  } else {
+    self
+  }
+  let self = if self.edit_open { self.commit_text() } else { self }
+  match kind {
+    MoSlide =>
+      if self.document is None {
+        self.load_demo()
+      } else {
+        { ..self, kind: MoSlide, status: "已切换到 MoSlide", error: None, }
+      }
+    MoSheet =>
+      if self.sheet_state.workbook is None {
+        self.load_sheet_demo()
+      } else {
+        {
+          ..self,
+          kind: MoSheet,
+          sheet_state: { ..self.sheet_state, error: None, },
+        }
+      }
+  }
+}
+
+///|
+fn ensure_selection_visible(state : SheetState) -> SheetState {
+  match state.workbook {
+    None => state
+    Some(workbook) => {
+      let sheet = workbook.sheet_at(state.active_sheet) catch {
+        _ => return state
+      }
+      let viewport = @sheet_renderer.GridViewport::new(
+        state.grid_width,
+        state.grid_height,
+        scroll_x=state.scroll_x,
+        scroll_y=state.scroll_y,
+        zoom=state.zoom,
+      )
+      let (scroll_x, scroll_y) = @sheet_renderer.ensure_visible(
+        viewport,
+        state.selected_row,
+        state.selected_col,
+        sheet.row_count,
+        sheet.col_count,
+      )
+      { ..state, scroll_x, scroll_y, }
+    }
+  }
+}
+
+///|
+fn select_sheet_state_cell(
+  state : SheetState,
+  row : Int32,
+  col : Int32,
+) -> SheetState {
+  let state = commit_formula_if_dirty(commit_cell_edit(state))
+  match state.workbook {
+    None =>
+      {
+        ..state,
+        status: "没有可选择的 XLSX 文档",
+        error: Some("workbook is not loaded"),
+      }
+    Some(workbook) => {
+      let sheet = workbook.sheet_at(state.active_sheet) catch {
+        error =>
+          return {
+            ..state,
+            status: "无法定位工作表",
+            error: Some(error.to_string()),
+          }
+      }
+      let row = @sheet_renderer.clamp_i32(row, 1, sheet.row_count)
+      let col = @sheet_renderer.clamp_i32(col, 1, sheet.col_count)
+      let address : @xlsx_engine.MoCellAddress = { row, col, }
+      let next = {
+        ..state,
+        selected_row: row,
+        selected_col: col,
+        edit_open: false,
+        edit_draft: "",
+        status: "已选择单元格 " + address.ref_name(),
+        error: None,
+      }
+      refresh_formula_draft(ensure_selection_visible(next))
+    }
+  }
+}
+
+///|
+fn apply_cell_edit(
+  state : SheetState,
+  text : String,
+  status : String,
+) -> SheetState {
+  let workbook = match state.workbook {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 XLSX 文档",
+        error: Some("workbook is not loaded"),
+      }
+    Some(workbook) => workbook
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  workbook.set_cell(
+    state.active_sheet,
+    state.selected_row,
+    state.selected_col,
+    text,
+  ) catch {
+    error =>
+      return {
+        ..state,
+        status: "单元格修改失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let next = {
+    ..state,
+    dirty: true,
+    edit_open: false,
+    edit_draft: "",
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status,
+    error: None,
+  }
+  refresh_formula_draft(next)
+}
+
+///|
+fn commit_cell_edit(state : SheetState) -> SheetState {
+  if !state.edit_open {
+    return state
+  }
+  apply_cell_edit(state, state.edit_draft, "单元格已修改（未保存）")
+}
+
+///|
+fn commit_formula_edit(state : SheetState) -> SheetState {
+  if state.formula_draft == cell_edit_text(state) {
+    state
+  } else {
+    apply_cell_edit(
+      state,
+      state.formula_draft,
+      "公式栏已提交（未保存）",
+    )
+  }
+}
+
+///|
+fn commit_formula_if_dirty(state : SheetState) -> SheetState {
+  commit_formula_edit(state)
+}
+
+///|
+fn start_cell_edit_state(state : SheetState, initial : String) -> SheetState {
+  let state = commit_formula_if_dirty(state)
+  match state.workbook {
+    None =>
+      {
+        ..state,
+        status: "没有可编辑的 XLSX 文档",
+        error: Some("workbook is not loaded"),
+      }
+    Some(_) => {
+      let draft = if initial == "" { cell_edit_text(state) } else { initial }
+      {
+        ..state,
+        edit_open: true,
+        edit_draft: draft,
+        status: "正在编辑单元格 " +
+        @xlsx_engine.MoCellAddress::new(state.selected_row, state.selected_col).ref_name(),
+        error: None,
+      }
+    }
+  }
+}
+
+///|
+fn Model::select_sheet(self : Model, index : Int32) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "没有可选择的 XLSX 文档",
+          error: Some("workbook is not loaded"),
+        },
+      }
+    Some(workbook) => workbook
+  }
+  if index < 0 || index >= workbook.sheet_count() {
+    return invalid_sheet_state(
+      self, "工作表索引超出范围", "sheet index out of range",
+    )
+  }
+  let sheet = workbook.sheet_at(index) catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "工作表索引超出范围",
+        error.to_string(),
+      )
+  }
+  let row = @sheet_renderer.clamp_i32(state.selected_row, 1, sheet.row_count)
+  let col = @sheet_renderer.clamp_i32(state.selected_col, 1, sheet.col_count)
+  let next = {
+    ..state,
+    active_sheet: index,
+    selected_row: row,
+    selected_col: col,
+    edit_open: false,
+    edit_draft: "",
+    status: "已切换到工作表 " + sheet.name,
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+  }
+}
+
+///|
+fn Model::select_sheet_cell(self : Model, row : Int32, col : Int32) -> Model {
+  let state = commit_cell_edit(self.sheet_state)
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: select_sheet_state_cell(state, row, col),
+  }
+}
+
+///|
+fn invalid_sheet_state(model : Model, status : String, error : String) -> Model {
+  {
+    ..model,
+    kind: MoSheet,
+    sheet_state: { ..model.sheet_state, status, error: Some(error), },
+  }
+}
+
+///|
+fn Model::sheet_pointer(self : Model, input : SheetPointerInput) -> Model {
+  let mut state = {
+    ..self.sheet_state,
+    grid_width: input.width.max(1.0),
+    grid_height: input.height.max(1.0),
+  }
+  let workbook = match state.workbook {
+    None => return { ..self, kind: MoSheet, sheet_state: state, }
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch {
+    _ => return { ..self, kind: MoSheet, sheet_state: state, }
+  }
+  if input.wheel_x != 0.0 || input.wheel_y != 0.0 {
+    if input.control {
+      let step = if input.wheel_y > 0.0 { 0.1 } else { -0.1 }
+      state = {
+        ..state,
+        zoom: @sheet_renderer.clamp_zoom(state.zoom + step),
+        status: "缩放 " + (state.zoom * 100.0).to_int().to_string() + "%",
+        error: None,
+      }
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: ensure_selection_visible(state),
+      }
+    }
+    let delta_x = if input.shift { input.wheel_y } else { input.wheel_x }
+    let delta_y = if input.shift { 0.0 } else { input.wheel_y }
+    let viewport = @sheet_renderer.GridViewport::new(
+      state.grid_width,
+      state.grid_height,
+      scroll_x=(state.scroll_x - delta_x * 48.0).max(0.0),
+      scroll_y=(state.scroll_y - delta_y * 48.0).max(0.0),
+      zoom=state.zoom,
+    )
+    let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll(
+      viewport,
+      sheet.row_count,
+      sheet.col_count,
+    )
+    state = { ..state, scroll_x, scroll_y, }
+    return { ..self, kind: MoSheet, sheet_state: state, }
+  }
+  match input.phase {
+    @core.Down => {
+      let viewport = @sheet_renderer.GridViewport::new(
+        state.grid_width,
+        state.grid_height,
+        scroll_x=state.scroll_x,
+        scroll_y=state.scroll_y,
+        zoom=state.zoom,
+      )
+      let hit = @sheet_renderer.hit_test_cell(
+        viewport,
+        sheet.row_count,
+        sheet.col_count,
+        input.x,
+        input.y,
+      )
+      let committed = commit_formula_if_dirty(commit_cell_edit(state))
+      let next = match hit {
+        Some(address) =>
+          select_sheet_state_cell(committed, address.row, address.col)
+        None => committed
+      }
+      { ..self, kind: MoSheet, sheet_state: next, }
+    }
+    @core.Up | @core.Move | @core.Cancel | @core.Exit =>
+      { ..self, kind: MoSheet, sheet_state: state, }
+  }
+}
+
+///|
+fn Model::sheet_scroll(
+  self : Model,
+  delta_x : Double,
+  delta_y : Double,
+) -> Model {
+  let mut state = { ..self.sheet_state, }
+  match state.workbook {
+    None => ()
+    Some(workbook) => {
+      let sheet = workbook.sheet_at(state.active_sheet) catch {
+        _ => return { ..self, kind: MoSheet, sheet_state: state, }
+      }
+      let viewport = @sheet_renderer.GridViewport::new(
+        state.grid_width,
+        state.grid_height,
+        scroll_x=(state.scroll_x + delta_x).max(0.0),
+        scroll_y=(state.scroll_y + delta_y).max(0.0),
+        zoom=state.zoom,
+      )
+      let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll(
+        viewport,
+        sheet.row_count,
+        sheet.col_count,
+      )
+      state = { ..state, scroll_x, scroll_y, }
+    }
+  }
+  { ..self, kind: MoSheet, sheet_state: state, }
+}
+
+///|
+fn Model::sheet_zoom_by(self : Model, delta : Double) -> Model {
+  let state = {
+    ..self.sheet_state,
+    zoom: @sheet_renderer.clamp_zoom(self.sheet_state.zoom + delta),
+    status: "缩放 " +
+    (@sheet_renderer.clamp_zoom(self.sheet_state.zoom + delta) * 100.0)
+    .to_int()
+    .to_string() +
+    "%",
+    error: None,
+  }
+  { ..self, kind: MoSheet, sheet_state: ensure_selection_visible(state), }
+}
+
+///|
+fn Model::sheet_keyboard(self : Model, key : CanvasKeyInput) -> Model {
+  if !key.pressed {
+    return self
+  }
+  let command = key.control || key.meta
+  let state = self.sheet_state
+  if command && (key.key == "z" || key.key == "Z") {
+    return if key.shift { self.redo_sheet() } else { self.undo_sheet() }
+  }
+  if command && (key.key == "y" || key.key == "Y") {
+    return self.redo_sheet()
+  }
+  if state.edit_open {
+    if key.key == "Escape" {
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          edit_open: false,
+          edit_draft: "",
+          status: "已取消单元格编辑",
+          error: None,
+        },
+      }
+    }
+    if key.key == "Enter" || key.key == "Tab" {
+      return { ..self, kind: MoSheet, sheet_state: commit_cell_edit(state), }
+    }
+    return self
+  }
+  let state = commit_formula_if_dirty(state)
+  match key.key {
+    "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" => {
+      let step = if key.shift { 5 } else { 1 }
+      let (dr, dc) = match key.key {
+        "ArrowLeft" => (0, -step)
+        "ArrowRight" => (0, step)
+        "ArrowUp" => (-step, 0)
+        _ => (step, 0)
+      }
+      match state.workbook {
+        None => self
+        Some(workbook) => {
+          let sheet = workbook.sheet_at(state.active_sheet) catch {
+            _ => return self
+          }
+          let address : @xlsx_engine.MoCellAddress = {
+            row: state.selected_row,
+            col: state.selected_col,
+          }
+          let moved = @sheet_renderer.move_address(
+            address,
+            dr,
+            dc,
+            sheet.row_count,
+            sheet.col_count,
+          )
+          {
+            ..self,
+            kind: MoSheet,
+            sheet_state: select_sheet_state_cell(state, moved.row, moved.col),
+          }
+        }
+      }
+    }
+    "Enter" | "F2" =>
+      { ..self, kind: MoSheet, sheet_state: start_cell_edit_state(state, ""), }
+    "Delete" | "Backspace" =>
+      {
+        ..self,
+        kind: MoSheet,
+        sheet_state: apply_cell_edit(
+          state, "", "已清空单元格（未保存）",
+        ),
+      }
+    "Escape" =>
+      {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          edit_open: false,
+          edit_draft: "",
+          status: "已取消单元格编辑",
+          error: None,
+        },
+      }
+    _ =>
+      if !command && !key.alt && key.key.length() == 1 && key.key != " " {
+        {
+          ..self,
+          kind: MoSheet,
+          sheet_state: start_cell_edit_state(state, key.key),
+        }
+      } else {
+        self
+      }
+  }
+}
+
+///|
+fn Model::undo_sheet(self : Model) -> Model {
+  let stack = self.sheet_state.undo.copy()
+  match stack.pop() {
+    None =>
+      {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..self.sheet_state,
+          status: "没有可撤销的操作",
+          error: None,
+        },
+      }
+    Some(snapshot) => {
+      let restored = @xlsx_engine.MoWorkbook::load(snapshot) catch {
+        error =>
+          return invalid_sheet_state(self, "撤销失败", error.to_string())
+      }
+      let current = match self.sheet_state.workbook {
+        Some(workbook) =>
+          workbook.save() catch {
+            error =>
+              return invalid_sheet_state(
+                self,
+                "撤销失败",
+                error.to_string(),
+              )
+          }
+        None => FixedArray::make(0, b'\x00')
+      }
+      let max_sheet = (restored.sheet_count() - 1).max(0)
+      let active = @sheet_renderer.clamp_i32(
+        self.sheet_state.active_sheet,
+        0,
+        max_sheet,
+      )
+      let sheet = restored.sheet_at(active) catch {
+        _ =>
+          restored.sheet_at(0) catch {
+            error =>
+              return invalid_sheet_state(
+                self,
+                "撤销失败",
+                error.to_string(),
+              )
+          }
+      }
+      let row = @sheet_renderer.clamp_i32(
+        self.sheet_state.selected_row,
+        1,
+        sheet.row_count,
+      )
+      let col = @sheet_renderer.clamp_i32(
+        self.sheet_state.selected_col,
+        1,
+        sheet.col_count,
+      )
+      let next : SheetState = {
+        ..self.sheet_state,
+        workbook: Some(restored),
+        active_sheet: active,
+        selected_row: row,
+        selected_col: col,
+        dirty: true,
+        edit_open: false,
+        edit_draft: "",
+        undo: stack,
+        redo: push_bounded(self.sheet_state.redo, current),
+        status: "已撤销（未保存）",
+        error: None,
+      }
+      {
+        ..self,
+        kind: MoSheet,
+        sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+      }
+    }
+  }
+}
+
+///|
+fn Model::redo_sheet(self : Model) -> Model {
+  let stack = self.sheet_state.redo.copy()
+  match stack.pop() {
+    None =>
+      {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..self.sheet_state,
+          status: "没有可重做的操作",
+          error: None,
+        },
+      }
+    Some(snapshot) => {
+      let restored = @xlsx_engine.MoWorkbook::load(snapshot) catch {
+        error =>
+          return invalid_sheet_state(self, "重做失败", error.to_string())
+      }
+      let current = match self.sheet_state.workbook {
+        Some(workbook) =>
+          workbook.save() catch {
+            error =>
+              return invalid_sheet_state(
+                self,
+                "重做失败",
+                error.to_string(),
+              )
+          }
+        None => FixedArray::make(0, b'\x00')
+      }
+      let max_sheet = (restored.sheet_count() - 1).max(0)
+      let active = @sheet_renderer.clamp_i32(
+        self.sheet_state.active_sheet,
+        0,
+        max_sheet,
+      )
+      let sheet = restored.sheet_at(active) catch {
+        _ =>
+          restored.sheet_at(0) catch {
+            error =>
+              return invalid_sheet_state(
+                self,
+                "重做失败",
+                error.to_string(),
+              )
+          }
+      }
+      let row = @sheet_renderer.clamp_i32(
+        self.sheet_state.selected_row,
+        1,
+        sheet.row_count,
+      )
+      let col = @sheet_renderer.clamp_i32(
+        self.sheet_state.selected_col,
+        1,
+        sheet.col_count,
+      )
+      let next : SheetState = {
+        ..self.sheet_state,
+        workbook: Some(restored),
+        active_sheet: active,
+        selected_row: row,
+        selected_col: col,
+        dirty: true,
+        edit_open: false,
+        edit_draft: "",
+        undo: push_bounded(self.sheet_state.undo, current),
+        redo: stack,
+        status: "已重做（未保存）",
+        error: None,
+      }
+      {
+        ..self,
+        kind: MoSheet,
+        sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+      }
+    }
+  }
+}
+
+///|
+fn save_sheet_document(
+  model : Model,
+  save : (String, FixedArray[Byte]) -> Result[Unit, String],
+) -> Model {
+  let workbook = match model.sheet_state.workbook {
+    None =>
+      return invalid_sheet_state(
+        model, "没有可保存的 XLSX 文档", "workbook is not loaded",
+      )
+    Some(workbook) => workbook
+  }
+  let bytes = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(model, "序列化失败", error.to_string())
+  }
+  let path = if model.sheet_state.save_path == "" {
+    default_sheet_save_path()
+  } else {
+    model.sheet_state.save_path
+  }
+  match save(path, bytes) {
+    Ok(_) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          dirty: false,
+          source_path: if model.sheet_state.source_path == "" {
+            path
+          } else {
+            model.sheet_state.source_path
+          },
+          save_path: path,
+          status: "已保存到 " + path,
+          error: None,
+        },
+      }
+    Err(message) => invalid_sheet_state(model, "保存失败", message)
+  }
+}
+
+///|
+fn save_active_document(
+  model : Model,
+  save : (String, FixedArray[Byte]) -> Result[Unit, String],
+) -> Model {
+  match model.kind {
+    MoSlide => save_document(model, save)
+    MoSheet =>
+      save_sheet_document(
+        {
+          ..model,
+          sheet_state: commit_formula_if_dirty(
+            commit_cell_edit(model.sheet_state),
+          ),
+        },
+        save,
+      )
+  }
+}
+
+///|
 fn save_document(
   model : Model,
   save : (String, FixedArray[Byte]) -> Result[Unit, String],
@@ -1639,6 +2711,57 @@ pub fn update_with_save(
   match message {
     LoadDemo => model.load_demo()
     LoadBytes(bytes) => model.load_initial_bytes(bytes, "")
+    LoadSheetDemo => model.load_sheet_demo()
+    LoadSheetBytes(bytes) => model.load_sheet_initial_bytes(bytes, "")
+    SwitchDocument(kind) => model.switch_document(kind)
+    SelectSheet(index) => model.select_sheet(index)
+    SelectCell(row, col) => model.select_sheet_cell(row, col)
+    SheetPointer(input) => model.sheet_pointer(input)
+    SheetKey(input) => model.sheet_keyboard(input)
+    SheetScroll(dx, dy) => model.sheet_scroll(dx, dy)
+    SheetZoomBy(delta) => model.sheet_zoom_by(delta)
+    StartCellEdit =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: start_cell_edit_state(model.sheet_state, ""),
+      }
+    CellDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, edit_draft: text, },
+      }
+    CommitCell =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: commit_cell_edit(model.sheet_state),
+      }
+    CancelCellEdit =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          edit_open: false,
+          edit_draft: "",
+          status: "已取消单元格编辑",
+          error: None,
+        },
+      }
+    FormulaDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, formula_draft: text, },
+      }
+    CommitFormula =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: commit_formula_edit(model.sheet_state),
+      }
     SelectSlide(index) => model.select_slide(index)
     CanvasPointer(input) => model.pointer(input)
     CanvasKey(input) => model.keyboard(input)
@@ -1667,9 +2790,17 @@ pub fn update_with_save(
     DeleteSlide => model.delete_slide()
     MoveSlideUp => model.move_slide(-1)
     MoveSlideDown => model.move_slide(1)
-    Undo => model.undo_command()
-    Redo => model.redo_command()
-    Save => save_document(model, save)
+    Undo =>
+      match model.kind {
+        MoSlide => model.undo_command()
+        MoSheet => model.undo_sheet()
+      }
+    Redo =>
+      match model.kind {
+        MoSlide => model.redo_command()
+        MoSheet => model.redo_sheet()
+      }
+    Save => save_active_document(model, save)
   }
 }
 
@@ -1695,23 +2826,40 @@ fn action_button(
 
 ///|
 fn title_bar(model : Model, width : Double) -> @moui.View[Msg] {
-  let dirty_label = if model.dirty { "● 未保存" } else { "● 已保存" }
+  let dirty = model.is_dirty()
+  let dirty_label = if dirty { "● 未保存" } else { "● 已保存" }
+  let kind_id = match model.kind {
+    MoSlide => "slide"
+    MoSheet => "sheet"
+  }
+  let document_width = if width > 760.0 { width - 452.0 } else { 180.0 }
   @views.container(
     @views.row(
       [
         @views.row(
           [
             @views.text(
-              "MoSlide",
+              "MoOffice",
               role=@views.TextRole::Title,
-              width=88.0,
+              width=92.0,
               height=30.0,
               align=@core.TextAlign::TextStart,
             ).foreground(@core.Color::white()),
+            @views.segmented_control(
+              [
+                @views.choice_item("slide", "MoSlide"),
+                @views.choice_item("sheet", "MoSheet"),
+              ],
+              selected=kind_id,
+              on_select=id => {
+                SwitchDocument(if id == "sheet" { MoSheet } else { MoSlide })
+              },
+              width=168.0,
+            ),
             @views.text(
-              document_label(model),
+              active_document_label(model),
               role=@views.TextRole::Body,
-              width=if width > 560.0 { width - 360.0 } else { 240.0 },
+              width=document_width,
               height=28.0,
               align=@core.TextAlign::TextStart,
               ellipsis=true,
@@ -1727,7 +2875,7 @@ fn title_bar(model : Model, width : Double) -> @moui.View[Msg] {
           height=24.0,
           align=@core.TextAlign::TextEnd,
         ).foreground(
-          if model.dirty {
+          if dirty {
             @core.Color::rgba(r=1.0, g=0.77, b=0.38)
           } else {
             @core.Color::rgba(r=0.62, g=0.82, b=0.72)
@@ -2155,7 +3303,350 @@ fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
 }
 
 ///|
-pub fn view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
+fn sheet_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
+  let zoom = model.sheet_zoom()
+  @views.container(
+    @views.toolbar(
+      [
+        action_button("打开演示", LoadSheetDemo, 78.0),
+        action_button("编辑", StartCellEdit, 54.0),
+        action_button(
+          "保存",
+          Save,
+          54.0,
+          variant=@views.ButtonVariant::Primary,
+        ),
+        action_button("撤销", Undo, 50.0),
+        action_button("重做", Redo, 50.0),
+        action_button("缩小", SheetZoomBy(-0.1), 54.0),
+        action_button("100%", SheetZoomBy(1.0 - zoom), 58.0),
+        action_button("放大", SheetZoomBy(0.1), 54.0),
+      ],
+      width=if width > 24.0 { width - 24.0 } else { width },
+      height=40.0,
+    ),
+    width~,
+    height=50.0,
+    background=@core.Color::rgba(r=0.97, g=0.98, b=0.99),
+    padding=8.0,
+  )
+}
+
+///|
+fn formula_bar(model : Model, width : Double) -> @moui.View[Msg] {
+  let address = model.selected_cell().ref_name()
+  let value = match model.selected_cell_value() {
+    Some(cell) => cell.display
+    None => ""
+  }
+  let field_width = (width - 252.0).max(280.0)
+  @views.container(
+    @views.row(
+      [
+        @views.text(
+          "fx",
+          role=@views.TextRole::Overline,
+          width=28.0,
+          height=28.0,
+          align=@core.TextAlign::TextCenter,
+        ).foreground(@core.Color::rgba(r=0.20, g=0.42, b=0.72)),
+        @views.text(
+          address,
+          role=@views.TextRole::Caption,
+          width=58.0,
+          height=28.0,
+          align=@core.TextAlign::TextStart,
+        ).foreground(@core.Color::rgba(r=0.12, g=0.15, b=0.20)),
+        @views.text_field(
+          model.sheet_formula_draft(),
+          on_input=text => FormulaDraftChanged(text),
+          on_submit=Some(CommitFormula),
+          key="mooffice-sheet-formula-bar",
+          placeholder="输入值或以 = 开头的公式",
+          variant=@views.TextFieldVariant::Outline,
+          width=field_width,
+          height=30.0,
+        ),
+        @views.text(
+          "值 " + value,
+          role=@views.TextRole::Caption,
+          width=142.0,
+          height=26.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.36, g=0.42, b=0.50)),
+      ],
+      spacing=8.0,
+      align=@views.CrossAlign::Center,
+    ),
+    width~,
+    height=44.0,
+    background=@core.Color::rgba(r=0.94, g=0.97, b=1.0),
+    padding=6.0,
+  )
+}
+
+///|
+fn sheet_rail(model : Model) -> @moui.View[Msg] {
+  let names = model.sheet_names()
+  let children : Array[@moui.View[Msg]] = [
+    @views.text(
+      "工作表",
+      role=@views.TextRole::Overline,
+      width=156.0,
+      height=24.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  ]
+  for index in 0..<names.length() {
+    let selected = index == model.active_sheet_index()
+    children.push(
+      @views.container(
+        @views.text(
+          "\{(index + 1).to_string()}. " + names[index],
+          role=@views.TextRole::Body,
+          width=144.0,
+          height=28.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(
+          if selected {
+            @core.Color::white()
+          } else {
+            @core.Color::rgba(r=0.16, g=0.20, b=0.27)
+          },
+        ),
+        width=156.0,
+        height=34.0,
+        background=if selected {
+          @core.Color::rgba(r=0.10, g=0.48, b=0.91)
+        } else {
+          @core.Color::rgba(r=0.93, g=0.95, b=0.98)
+        },
+        padding=4.0,
+      ).on_tap(SelectSheet(index)),
+    )
+  }
+  if names.length() == 0 {
+    children.push(
+      @views.text(
+        "未加载工作簿",
+        role=@views.TextRole::Caption,
+        width=156.0,
+        height=26.0,
+        align=@core.TextAlign::TextStart,
+      ),
+    )
+  }
+  @views.container(
+    @views.column(children, spacing=5.0, align=@views.CrossAlign::Stretch),
+    width=180.0,
+    background=@core.Color::rgba(r=0.91, g=0.94, b=0.97),
+    padding=8.0,
+  )
+}
+
+///|
+fn draw_sheet_canvas(
+  ctx : @views.PaintContext,
+  model : Model,
+  frame : @core.Rect,
+) -> Unit {
+  @views.fill_rect(ctx, frame, @core.Color::rgba(r=0.86, g=0.89, b=0.93))
+  match model.sheet_state.workbook {
+    Some(workbook) => {
+      let viewport = @sheet_renderer.GridViewport::new(
+        frame.size.width.max(1.0),
+        frame.size.height.max(1.0),
+        scroll_x=model.sheet_state.scroll_x,
+        scroll_y=model.sheet_state.scroll_y,
+        zoom=model.sheet_state.zoom,
+      )
+      @sheet_renderer.draw_sheet(
+        ctx,
+        workbook,
+        model.sheet_state.active_sheet,
+        model.sheet_state.selected_row,
+        model.sheet_state.selected_col,
+        viewport,
+        frame,
+      )
+    }
+    None => ()
+  }
+}
+
+///|
+fn sheet_pointer_message(event : @core.PointerEvent, frame : @core.Rect) -> Msg {
+  SheetPointer({
+    x: event.position.x - frame.origin.x,
+    y: event.position.y - frame.origin.y,
+    width: frame.size.width,
+    height: frame.size.height,
+    phase: event.phase,
+    wheel_x: event.wheel_delta.x,
+    wheel_y: event.wheel_delta.y,
+    control: event.modifiers.control,
+    shift: event.modifiers.shift,
+  })
+}
+
+///|
+fn sheet_key_message(event : @core.KeyboardEvent) -> Msg {
+  SheetKey({
+    key: event.key,
+    code: event.code,
+    pressed: event.pressed,
+    repeat: event.repeat,
+    shift: event.modifiers.shift,
+    control: event.modifiers.control,
+    alt: event.modifiers.alt,
+    meta: event.modifiers.meta,
+  })
+}
+
+///|
+fn sheet_canvas_surface(model : Model) -> @moui.View[Msg] {
+  @views.measured_canvas(
+    measure=(constraints, _text_system) => {
+      constraints.constrain(
+        @core.Size::new(
+          width=constraints.max.width,
+          height=constraints.max.height,
+        ),
+      )
+    },
+    draw=(ctx, frame) => draw_sheet_canvas(ctx, model, frame),
+    semantics_label="MoSheet 虚拟表格画布",
+  )
+  .on_pointer(sheet_pointer_message)
+  .on_key(sheet_key_message)
+  .on_double_tap(StartCellEdit)
+}
+
+///|
+fn sheet_in_place_editor(
+  model : Model,
+  width : Double,
+  height : Double,
+) -> @moui.View[Msg]? {
+  if !model.sheet_is_editing() {
+    return None
+  }
+  if model.sheet_state.workbook is None {
+    return None
+  }
+  let viewport = @sheet_renderer.GridViewport::new(
+    width.max(1.0),
+    height.max(1.0),
+    scroll_x=model.sheet_state.scroll_x,
+    scroll_y=model.sheet_state.scroll_y,
+    zoom=model.sheet_state.zoom,
+  )
+  let rect = @sheet_renderer.cell_rect(
+    viewport,
+    model.sheet_state.selected_row,
+    model.sheet_state.selected_col,
+  )
+  Some(
+    @views.text_field(
+      model.sheet_state.edit_draft,
+      on_input=text => CellDraftChanged(text),
+      on_submit=Some(CommitCell),
+      on_cancel=CancelCellEdit,
+      key="mooffice-sheet-inline-cell-edit",
+      placeholder="输入单元格内容",
+      variant=@views.TextFieldVariant::Outline,
+      width=(rect.size.width - 4.0).max(80.0),
+      height=(rect.size.height + 6.0).max(30.0),
+    ).offset(dx=rect.origin.x + 1.0, dy=(rect.origin.y - 3.0).max(0.0)),
+  )
+}
+
+///|
+fn sheet_canvas_area(
+  model : Model,
+  width : Double,
+  height : Double,
+) -> @moui.View[Msg] {
+  let children : Array[@moui.View[Msg]] = [sheet_canvas_surface(model)]
+  match sheet_in_place_editor(model, width, height) {
+    Some(editor) => children.push(editor)
+    None => ()
+  }
+  @views.expanded(@views.stack(children), weight=1.0)
+}
+
+///|
+fn sheet_workspace(
+  model : Model,
+  canvas_width : Double,
+  canvas_height : Double,
+) -> @moui.View[Msg] {
+  @views.row(
+    [sheet_rail(model), sheet_canvas_area(model, canvas_width, canvas_height)],
+    spacing=0.0,
+    align=@views.CrossAlign::Stretch,
+  )
+}
+
+///|
+fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
+  let names = model.sheet_names()
+  let active = model.active_sheet_index()
+  let sheet_name = if active >= 0 && active < names.length() {
+    names[active]
+  } else {
+    "无工作表"
+  }
+  let items : Array[String] = [
+    "MoSheet · \{sheet_name} (\{(active + 1).to_string()}/\{names.length().to_string()})",
+    "单元格 " + model.selected_cell().ref_name(),
+    if model.is_dirty() {
+      "未保存"
+    } else {
+      "已保存"
+    },
+    "撤销 \{model.undo_length().to_string()} / 重做 \{model.redo_length().to_string()}",
+    "缩放 \{(model.sheet_zoom() * 100.0).to_int().to_string()}%",
+  ]
+  match model.sheet_state.error {
+    Some(message) => items.push("错误：" + message)
+    None => items.push(model.sheet_state.status)
+  }
+  @views.status_bar(items, width~, height=32.0)
+}
+
+///|
+fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
+  let width = viewport.width.max(720.0)
+  let height = viewport.height.max(480.0)
+  let canvas_width = (width - 180.0).max(480.0)
+  let canvas_height = (height - 46.0 - 50.0 - 44.0 - 32.0).max(300.0)
+  @views.container(
+    @views.column(
+      [
+        title_bar(model, width),
+        sheet_toolbar(model, width),
+        formula_bar(model, width),
+        @views.expanded(
+          sheet_workspace(model, canvas_width, canvas_height),
+          weight=1.0,
+        ),
+        sheet_status_line(model, width),
+      ],
+      spacing=0.0,
+      align=@views.CrossAlign::Stretch,
+    ).frame(width~, height~),
+    width~,
+    height~,
+    background=@core.Color::rgba(r=0.95, g=0.96, b=0.98),
+    padding=0.0,
+  )
+}
+
+///|
+fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
   let canvas_width = (width - 208.0).max(480.0)
@@ -2180,6 +3671,14 @@ pub fn view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
     background=@core.Color::rgba(r=0.95, g=0.96, b=0.98),
     padding=0.0,
   )
+}
+
+///|
+pub fn view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
+  match model.kind {
+    MoSlide => slide_view(model, viewport)
+    MoSheet => sheet_view(model, viewport)
+  }
 }
 
 ///|

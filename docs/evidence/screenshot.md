@@ -1,4 +1,74 @@
-# MoSlide screenshot evidence
+# MoOffice screenshot evidence
+
+## MoSheet M0 result
+
+- Artifact: `docs/images/mosheet-m0.png`
+- Format: PNG, 2160×1440, RGBA
+- Renderer reported by MoUI: `skia`
+- MoUI diagnostics: `[]`
+- SHA-256: `84d0bf6df4891e32fcdf1121dae47f41a1cf69ef3aa22abc01e3edf8eca85b2d`
+- Seeded through the public `Msg`/`update` path: switch to MoSheet, select the
+  `数据` sheet, select `A4`, start inline editing, type
+  `CJK 已编辑 · MoSheet M0`, commit, and leave `A4` selected. The capture shows
+  the virtual grid, row/column headers, selected-cell frame, formula bar,
+  sheet tabs, dirty status, zoom/undo state, and the edited CJK cell.
+- OCR sanity check sees `A4`, `CJK 已编辑 · MoSheet M0`, `-SUM(B2:B`,
+  `MoSheet · 2/2`, the `概览`/`数据` tabs, and the formula cells.
+
+The screenshot app is `tools/screenshot_sheet_m0`. The requested command is:
+
+```sh
+moui agent screenshot --project . --app tools/screenshot_sheet_m0 \
+  --out docs/images/mosheet-m0.png --json
+```
+
+On this machine the default link line needs the Skia development name
+`libvulkan.so`; only the runtime name `libvulkan.so.1` is installed. The
+successful offscreen command reused the cached Skia release/stub and a local
+linker alias (`/tmp/mooffice-vulkan-dev/libvulkan.so`):
+
+```sh
+ROOT="$PWD"
+SKIA_CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+
+MOUI_SKIA_SKIA_INCLUDE="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package" \
+MOUI_SKIA_SKIA_LIB_DIR="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64" \
+MOUI_SKIA_STUB_LIB="$SKIA_CACHE/stub-build/linux-skia-392403-10-291/libmoui_skia_stub.a" \
+LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+moui agent screenshot --project "$ROOT" --app tools/screenshot_sheet_m0 \
+  --out "$ROOT/docs/images/mosheet-m0.png" --json
+```
+
+The command returned:
+
+```json
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "tool": "agent.screenshot",
+  "toolVersion": "0.10.7",
+  "project": {
+    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-m0",
+    "module": "moui-mbt/mooffice",
+    "app": "tools/screenshot_sheet_m0"
+  },
+  "artifact": {
+    "path": "/home/chuang/orca/workspaces/mooffice/mooffice-m0/docs/images/mosheet-m0.png",
+    "width": 2160,
+    "height": 1440,
+    "renderer": "skia",
+    "scheme": "light"
+  },
+  "diagnostics": []
+}
+```
+
+The raw response is stored in
+`docs/evidence/mosheet-m0-screenshot-skia.txt`. This is a real offscreen Skia
+render, not a mocked image. CI does not run this screenshot command because the
+GitHub runner does not install the full Skia/Vulkan link toolchain.
 
 ## M1 result
 

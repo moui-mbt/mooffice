@@ -1,4 +1,6 @@
 members = [
   ".",
   "engines/pptx",
+  "engines/xlsx",
+  "engines/xlsx_stub",
 ]
