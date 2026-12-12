@@ -877,3 +877,245 @@ test "MoSlide commands still work after a sheet session" {
   }
   inspect(shape_text(current, 2), content="M0 回归")
 }
+
+///|
+test "switching to MoWrite loads real DOCX pages, paragraphs, and selection" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  inspect(model.document_kind() == @app.MoWrite, content="true")
+  inspect(model.write_page_count() >= 2, content="true")
+  inspect(model.write_paragraph_count(), content="47")
+  inspect(model.write_page_index(), content="0")
+  inspect(model.write_selected_paragraph() == Some(0), content="true")
+  inspect(
+    model.write_selected_paragraph_address() == Some("p[1]"),
+    content="true",
+  )
+  inspect(model.write_selected_page() == Some(0), content="true")
+
+  let body = @app.update(model, @app.SelectWriteParagraph(1))
+  inspect(body.write_selected_paragraph() == Some(1), content="true")
+  inspect(
+    body.write_selected_paragraph_address() == Some("p[2]"),
+    content="true",
+  )
+  inspect(
+    body.write_selected_run_address() == Some("p[2]/r[1]"),
+    content="true",
+  )
+  inspect(
+    body
+    .write_selected_paragraph_text()
+    .has_prefix("华南办公室季度纪要"),
+    content="true",
+  )
+}
+
+///|
+test "select a paragraph on page two and follow its real pagelayout page" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let count = model.write_paragraph_count()
+  let mut candidate = 1
+  let mut found = false
+  let mut selected = model
+  while candidate < count {
+    selected = @app.update(model, @app.SelectWriteParagraph(candidate))
+    if selected.write_selected_page() == Some(1) {
+      found = true
+      break
+    }
+    candidate = candidate + 1
+  }
+  inspect(found, content="true")
+  inspect(selected.write_page_index(), content="1")
+}
+
+///|
+test "edit a CJK DOCX paragraph through messages and save then reopen it" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let body = @app.update(model, @app.SelectWriteParagraph(1))
+  let editing = @app.update(body, @app.StartWriteParagraphEdit)
+  inspect(editing.write_is_editing(), content="true")
+  let typed = @app.update(
+    editing,
+    @app.WriteDraftChanged(
+      "华南办公室季度纪要：CJK 已编辑 · MoWrite M0",
+    ),
+  )
+  let committed = @app.update(typed, @app.CommitWriteParagraph)
+  inspect(committed.write_is_editing(), content="false")
+  inspect(committed.is_dirty(), content="true")
+  inspect(committed.history_length(), content="1")
+  inspect(
+    committed.write_selected_paragraph_text(),
+    content="华南办公室季度纪要：CJK 已编辑 · MoWrite M0",
+  )
+
+  let paths : Array[String] = []
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (path, bytes) => {
+    paths.push(path)
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(committed, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  inspect(paths.length(), content="1")
+  inspect(paths[0], content="mowrite-demo-edited.docx")
+  inspect(payloads.length(), content="1")
+
+  let reopened = @docx_engine.MoDoc::load(payloads[0]) catch {
+    error => fail("docx reopen failed: " + error.to_string())
+  }
+  let paragraph = match reopened.paragraph_at(1) {
+    Some(paragraph) => paragraph
+    None => fail("edited paragraph missing after reopen")
+  }
+  inspect(
+    paragraph.plain_text,
+    content="华南办公室季度纪要：CJK 已编辑 · MoWrite M0",
+  )
+  inspect(reopened.page_count() >= 2, content="true")
+}
+
+///|
+test "switching paragraphs commits the pending DOCX edit before selecting" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let body = @app.update(model, @app.SelectWriteParagraph(1))
+  let editing = @app.update(body, @app.StartWriteParagraphEdit)
+  let typed = @app.update(
+    editing,
+    @app.WriteDraftChanged("切换段落前提交的 CJK 文本"),
+  )
+  let switched = @app.update(typed, @app.SelectWriteParagraph(2))
+  inspect(switched.write_is_editing(), content="false")
+  inspect(switched.write_selected_paragraph() == Some(2), content="true")
+  let back = @app.update(switched, @app.SelectWriteParagraph(1))
+  inspect(
+    back.write_selected_paragraph_text(),
+    content="切换段落前提交的 CJK 文本",
+  )
+  inspect(back.history_length(), content="1")
+}
+
+///|
+test "DOCX edit undo and redo restore the spliced paragraph text" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let body = @app.update(model, @app.SelectWriteParagraph(1))
+  let original = body.write_selected_paragraph_text()
+  let editing = @app.update(body, @app.StartWriteParagraphEdit)
+  let typed = @app.update(editing, @app.WriteDraftChanged("CJK undo redo"))
+  let committed = @app.update(typed, @app.CommitWriteParagraph)
+  inspect(committed.write_selected_paragraph_text(), content="CJK undo redo")
+  let undone = @app.update(committed, @app.Undo)
+  inspect(undone.write_selected_paragraph_text(), content=original)
+  inspect(undone.redo_length(), content="1")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(redone.write_selected_paragraph_text(), content="CJK undo redo")
+}
+
+///|
+test "CLI-shaped DOCX bytes open MoWrite and save back to the source path" {
+  let bytes = @docx_engine.demo_bytes() catch {
+    error => fail("docx demo failed: " + error.to_string())
+  }
+  let model = @app.Model::new(
+    initial_path="fixtures/mooffice-demo.docx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+  )
+  inspect(model.document_kind() == @app.MoWrite, content="true")
+  inspect(model.write_page_count() >= 2, content="true")
+  inspect(model.save_path_value(), content="fixtures/mooffice-demo.docx")
+  inspect(model.is_dirty(), content="false")
+
+  let body = @app.update(model, @app.SelectWriteParagraph(1))
+  let editing = @app.update(body, @app.StartWriteParagraphEdit)
+  let typed = @app.update(
+    editing,
+    @app.WriteDraftChanged("CLI 来源路径 CJK"),
+  )
+  let committed = @app.update(typed, @app.CommitWriteParagraph)
+  let paths : Array[String] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (path, _bytes) => {
+    paths.push(path)
+    Ok(())
+  }
+  let saved = @app.update_with_save(committed, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  inspect(paths[0], content="fixtures/mooffice-demo.docx")
+  inspect(saved.save_path_value(), content="fixtures/mooffice-demo.docx")
+}
+
+///|
+test "DOCX save failure reports the callback error and stays dirty" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let body = @app.update(model, @app.SelectWriteParagraph(1))
+  let editing = @app.update(body, @app.StartWriteParagraphEdit)
+  let typed = @app.update(editing, @app.WriteDraftChanged("保存失败 CJK"))
+  let committed = @app.update(typed, @app.CommitWriteParagraph)
+  let failed = @app.update_with_save(committed, @app.Save, (_path, _bytes) => {
+    Err("disk full")
+  })
+  inspect(failed.is_dirty(), content="true")
+  inspect(failed.write_error() == Some("disk full"), content="true")
+  inspect(failed.write_selected_paragraph_text(), content="保存失败 CJK")
+}
+
+///|
+test "MoWrite undo history is bounded at 50 snapshots" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let body = @app.update(model, @app.SelectWriteParagraph(1))
+  let mut current = body
+  for index in 0..<55 {
+    let editing = @app.update(current, @app.StartWriteParagraphEdit)
+    let text = "CJK 历史 " + index.to_string()
+    let typed = @app.update(editing, @app.WriteDraftChanged(text))
+    current = @app.update(typed, @app.CommitWriteParagraph)
+  }
+  inspect(current.undo_length(), content="50")
+  inspect(current.write_selected_paragraph_text(), content="CJK 历史 54")
+  let undone = @app.update(current, @app.Undo)
+  inspect(undone.redo_length(), content="1")
+  inspect(undone.write_selected_paragraph_text(), content="CJK 历史 53")
+}
+
+///|
+test "MoWrite, MoSheet, and MoSlide sessions keep isolated document state" {
+  let write = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let body = @app.update(write, @app.SelectWriteParagraph(1))
+  let editing = @app.update(body, @app.StartWriteParagraphEdit)
+  let typed = @app.update(editing, @app.WriteDraftChanged("会话隔离 CJK"))
+  let committed = @app.update(typed, @app.CommitWriteParagraph)
+  inspect(committed.is_dirty(), content="true")
+
+  let sheet = @app.update(committed, @app.SwitchDocument(@app.MoSheet))
+  inspect(sheet.document_kind() == @app.MoSheet, content="true")
+  inspect(sheet.sheet_count(), content="2")
+  inspect(sheet.is_dirty(), content="false")
+
+  let slide = @app.update(sheet, @app.SwitchDocument(@app.MoSlide))
+  inspect(slide.document_kind() == @app.MoSlide, content="true")
+  inspect(slide.slide_count(), content="2")
+  let selected = click_shape(slide, 0, 2)
+  let slide_editing = @app.update(selected, @app.StartTextEditSelected)
+  let slide_typed = @app.update(
+    slide_editing,
+    @app.TextDraftChanged("MoSlide 回归 CJK"),
+  )
+  let slide_committed = @app.update(slide_typed, @app.CommitText)
+  let current = match slide_committed.current_slide() {
+    Some(current) => current
+    None => fail("slide missing after write regression")
+  }
+  inspect(shape_text(current, 2), content="MoSlide 回归 CJK")
+
+  let write_back = @app.update(
+    slide_committed,
+    @app.SwitchDocument(@app.MoWrite),
+  )
+  inspect(write_back.document_kind() == @app.MoWrite, content="true")
+  inspect(write_back.is_dirty(), content="true")
+  inspect(
+    write_back.write_selected_paragraph_text(),
+    content="会话隔离 CJK",
+  )
+}

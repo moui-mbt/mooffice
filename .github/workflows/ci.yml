@@ -60,8 +60,10 @@ jobs:
           moon test
           -p moui-mbt/mooffice_pptx
           -p moui-mbt/mooffice_xlsx
+          -p moui-mbt/mooffice_docx
           -p moui-mbt/mooffice/editors/moslide
           -p moui-mbt/mooffice/editors/mosheet
+          -p moui-mbt/mooffice/editors/mowrite
           -p moui-mbt/mooffice/app
           --target native
 

@@ -8,6 +8,7 @@ pub struct Model {
   priv document : @engine.PptxDocument?
   priv kind : DocKind
   priv sheet_state : SheetState
+  priv write_state : WriteState
   priv selected : Int32
   priv selected_shape_id : Int32?
   priv zoom : Double
@@ -32,6 +33,7 @@ pub struct Model {
 pub(all) enum DocKind {
   MoSlide
   MoSheet
+  MoWrite
 }
 
 ///|
@@ -49,6 +51,27 @@ priv struct SheetState {
   edit_open : Bool
   edit_draft : String
   formula_draft : String
+  source_path : String
+  save_path : String
+  status : String
+  error : String?
+  undo : Array[FixedArray[Byte]]
+  redo : Array[FixedArray[Byte]]
+}
+
+///|
+priv struct WriteState {
+  doc : @docx_engine.MoDoc?
+  page_index : Int32
+  selected_paragraph : Int32?
+  zoom : Double
+  scroll_x : Double
+  scroll_y : Double
+  canvas_width : Double
+  canvas_height : Double
+  dirty : Bool
+  edit_open : Bool
+  edit_draft : String
   source_path : String
   save_path : String
   status : String
@@ -111,11 +134,26 @@ pub(all) struct SheetPointerInput {
 }
 
 ///|
+pub(all) struct WritePointerInput {
+  x : Double
+  y : Double
+  width : Double
+  height : Double
+  phase : @core.PointerPhase
+  wheel_x : Double
+  wheel_y : Double
+  control : Bool
+  shift : Bool
+}
+
+///|
 pub(all) enum Msg {
   LoadDemo
   LoadBytes(Bytes)
   LoadSheetDemo
   LoadSheetBytes(Bytes)
+  LoadWriteDemo
+  LoadWriteBytes(Bytes)
   SwitchDocument(DocKind)
   SelectSheet(Int32)
   SelectCell(Int32, Int32)
@@ -123,6 +161,15 @@ pub(all) enum Msg {
   SheetKey(CanvasKeyInput)
   SheetScroll(Double, Double)
   SheetZoomBy(Double)
+  SelectWritePage(Int32)
+  SelectWriteParagraph(Int32)
+  WritePointer(WritePointerInput)
+  WriteKey(CanvasKeyInput)
+  WriteZoomBy(Double)
+  StartWriteParagraphEdit
+  WriteDraftChanged(String)
+  CommitWriteParagraph
+  CancelWriteParagraphEdit
   StartCellEdit
   CellDraftChanged(String)
   CommitCell
@@ -173,6 +220,11 @@ fn default_sheet_save_path() -> String {
 }
 
 ///|
+fn default_write_save_path() -> String {
+  "mowrite-demo-edited.docx"
+}
+
+///|
 fn empty_sheet_state() -> SheetState {
   {
     workbook: None,
@@ -198,11 +250,35 @@ fn empty_sheet_state() -> SheetState {
 }
 
 ///|
+fn empty_write_state() -> WriteState {
+  {
+    doc: None,
+    page_index: 0,
+    selected_paragraph: None,
+    zoom: 1.0,
+    scroll_x: 0.0,
+    scroll_y: 0.0,
+    canvas_width: 900.0,
+    canvas_height: 520.0,
+    dirty: false,
+    edit_open: false,
+    edit_draft: "",
+    source_path: "",
+    save_path: default_write_save_path(),
+    status: "正在加载 MoWrite 演示",
+    error: None,
+    undo: [],
+    redo: [],
+  }
+}
+
+///|
 fn empty_model() -> Model {
   {
     document: None,
     kind: MoSlide,
     sheet_state: empty_sheet_state(),
+    write_state: empty_write_state(),
     selected: 0,
     selected_shape_id: None,
     zoom: 1.0,
@@ -271,13 +347,27 @@ pub fn Model::new(
   let base = empty_model()
   match initial_bytes {
     Some(bytes) =>
-      if is_xlsx_path(initial_path) {
+      if is_docx_path(initial_path) {
+        base.load_write_initial_bytes(bytes, initial_path)
+      } else if is_xlsx_path(initial_path) {
         base.load_sheet_initial_bytes(bytes, initial_path)
       } else {
         base.load_initial_bytes(bytes, initial_path)
       }
     None =>
-      if is_xlsx_path(initial_path) {
+      if is_docx_path(initial_path) {
+        {
+          ..base,
+          kind: MoWrite,
+          write_state: {
+            ..empty_write_state(),
+            source_path: initial_path,
+            save_path: initial_path,
+            status: "打开文件失败",
+            error: Some("CLI 路径没有提供文件字节"),
+          },
+        }
+      } else if is_xlsx_path(initial_path) {
         {
           ..base,
           kind: MoSheet,
@@ -299,6 +389,12 @@ pub fn Model::new(
 fn is_xlsx_path(path : String) -> Bool {
   let lower = path.to_lower()
   lower.has_suffix(".xlsx") || lower.has_suffix(".xlsm")
+}
+
+///|
+fn is_docx_path(path : String) -> Bool {
+  let lower = path.to_lower()
+  lower.has_suffix(".docx")
 }
 
 ///|
@@ -457,6 +553,143 @@ fn Model::load_sheet_initial_bytes(
 }
 
 ///|
+fn write_state_for_document(
+  doc : @docx_engine.MoDoc,
+  source_path : String,
+  save_path : String,
+  status : String,
+) -> WriteState {
+  let (selected_paragraph, page_index) = match doc.first_editable_paragraph() {
+    Some(index) => {
+      let page = match doc.page_for_paragraph(index) {
+        Some(page) => page
+        None => 0
+      }
+      (Some(index), page)
+    }
+    None => (None, 0)
+  }
+  let edit_draft = match selected_paragraph {
+    Some(index) =>
+      match doc.paragraph_at(index) {
+        Some(paragraph) => paragraph.plain_text
+        None => ""
+      }
+    None => ""
+  }
+  {
+    ..empty_write_state(),
+    doc: Some(doc),
+    page_index,
+    selected_paragraph,
+    edit_draft,
+    source_path,
+    save_path,
+    status,
+    error: None,
+  }
+}
+
+///|
+fn load_write_document(
+  model : Model,
+  doc : @docx_engine.MoDoc,
+  source_path : String,
+  save_path : String,
+  status : String,
+) -> Model {
+  {
+    ..model,
+    kind: MoWrite,
+    write_state: write_state_for_document(doc, source_path, save_path, status),
+  }
+}
+
+///|
+fn write_demo_error(model : Model, message : String) -> Model {
+  {
+    ..model,
+    kind: MoWrite,
+    write_state: {
+      ..empty_write_state(),
+      status: "内置 MoWrite 演示加载失败",
+      error: Some(message),
+    },
+  }
+}
+
+///|
+#cfg(target="native")
+fn write_demo_result() -> Result[@docx_engine.MoDoc, String] {
+  let doc = @docx_engine.MoDoc::demo() catch {
+    error => return Err(error.to_string())
+  }
+  Ok(doc)
+}
+
+///|
+#cfg(target="wasm-gc")
+fn write_demo_result() -> Result[@docx_engine.MoDoc, String] {
+  Ok(@docx_engine.MoDoc::demo())
+}
+
+///|
+fn Model::load_write_demo(self : Model) -> Model {
+  match write_demo_result() {
+    Ok(doc) =>
+      load_write_document(
+        self,
+        doc,
+        "",
+        default_write_save_path(),
+        "已加载 MoWrite 内置演示",
+      )
+    Err(message) => write_demo_error(self, message)
+  }
+}
+
+///|
+fn Model::load_write_initial_bytes(
+  self : Model,
+  bytes : Bytes,
+  source_path : String,
+) -> Model {
+  let doc = @docx_engine.MoDoc::load(bytes.to_fixedarray()) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoWrite,
+        write_state: {
+          ..empty_write_state(),
+          source_path,
+          save_path: if source_path == "" {
+            default_write_save_path()
+          } else {
+            source_path
+          },
+          status: "打开 DOCX 文件失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  load_write_document(
+    self,
+    doc,
+    source_path,
+    if source_path == "" {
+      default_write_save_path()
+    } else {
+      source_path
+    },
+    if source_path == "" {
+      "已从字节加载 MoWrite 演示"
+    } else {
+      "已打开 " + source_path
+    },
+  )
+}
+
+///|
 fn document_slide_count(model : Model) -> Int32 {
   match model.document {
     Some(document) => document.slide_count()
@@ -512,6 +745,7 @@ pub fn Model::is_dirty(self : Model) -> Bool {
   match self.kind {
     MoSlide => self.dirty
     MoSheet => self.sheet_state.dirty
+    MoWrite => self.write_state.dirty
   }
 }
 
@@ -520,6 +754,7 @@ pub fn Model::is_editing(self : Model) -> Bool {
   match self.kind {
     MoSlide => self.edit_open
     MoSheet => self.sheet_state.edit_open
+    MoWrite => self.write_state.edit_open
   }
 }
 
@@ -533,6 +768,7 @@ pub fn Model::history_length(self : Model) -> Int32 {
   match self.kind {
     MoSlide => self.undo.length()
     MoSheet => self.sheet_state.undo.length()
+    MoWrite => self.write_state.undo.length()
   }
 }
 
@@ -541,6 +777,7 @@ pub fn Model::undo_length(self : Model) -> Int32 {
   match self.kind {
     MoSlide => self.undo.length()
     MoSheet => self.sheet_state.undo.length()
+    MoWrite => self.write_state.undo.length()
   }
 }
 
@@ -549,6 +786,7 @@ pub fn Model::redo_length(self : Model) -> Int32 {
   match self.kind {
     MoSlide => self.redo.length()
     MoSheet => self.sheet_state.redo.length()
+    MoWrite => self.write_state.redo.length()
   }
 }
 
@@ -557,6 +795,7 @@ pub fn Model::save_path_value(self : Model) -> String {
   match self.kind {
     MoSlide => self.save_path
     MoSheet => self.sheet_state.save_path
+    MoWrite => self.write_state.save_path
   }
 }
 
@@ -664,6 +903,167 @@ pub fn Model::sheet_cell(
 ///|
 pub fn Model::sheet_zoom(self : Model) -> Double {
   self.sheet_state.zoom
+}
+
+///|
+pub fn Model::write_page_count(self : Model) -> Int32 {
+  match self.write_state.doc {
+    Some(doc) => doc.page_count()
+    None => 0
+  }
+}
+
+///|
+pub fn Model::write_page_index(self : Model) -> Int32 {
+  self.write_state.page_index
+}
+
+///|
+pub fn Model::write_paragraph_count(self : Model) -> Int32 {
+  match self.write_state.doc {
+    Some(doc) => doc.paragraph_count()
+    None => 0
+  }
+}
+
+///|
+pub fn Model::write_selected_paragraph(self : Model) -> Int32? {
+  self.write_state.selected_paragraph
+}
+
+///|
+pub fn Model::write_selected_paragraph_address(self : Model) -> String? {
+  let index = match self.write_state.selected_paragraph {
+    Some(index) => index
+    None => return None
+  }
+  match self.write_state.doc {
+    Some(doc) =>
+      match doc.paragraph_at(index) {
+        Some(paragraph) => Some(paragraph.address)
+        None => None
+      }
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_selected_run_address(self : Model) -> String? {
+  let index = match self.write_state.selected_paragraph {
+    Some(index) => index
+    None => return None
+  }
+  match self.write_state.doc {
+    Some(doc) =>
+      match doc.paragraph_at(index) {
+        Some(paragraph) => paragraph.run_address()
+        None => None
+      }
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_selected_paragraph_editable(self : Model) -> Bool {
+  let index = match self.write_state.selected_paragraph {
+    Some(index) => index
+    None => return false
+  }
+  match self.write_state.doc {
+    Some(doc) =>
+      match doc.paragraph_at(index) {
+        Some(paragraph) => paragraph.editable
+        None => false
+      }
+    None => false
+  }
+}
+
+///|
+pub fn Model::write_selected_unsupported_reason(self : Model) -> String? {
+  let index = match self.write_state.selected_paragraph {
+    Some(index) => index
+    None => return None
+  }
+  match self.write_state.doc {
+    Some(doc) =>
+      match doc.paragraph_at(index) {
+        Some(paragraph) => paragraph.unsupported_reason
+        None => None
+      }
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_selected_paragraph_text(self : Model) -> String {
+  match
+    self.write_paragraph_text_value(
+      match self.write_state.selected_paragraph {
+        Some(index) => index
+        None => -1
+      },
+    ) {
+    Some(text) => text
+    None => ""
+  }
+}
+
+///|
+fn Model::write_paragraph_text_value(self : Model, index : Int32) -> String? {
+  match self.write_state.doc {
+    Some(doc) =>
+      match doc.paragraph_at(index) {
+        Some(paragraph) => Some(paragraph.plain_text)
+        None => None
+      }
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_paragraph_text(self : Model, index : Int32) -> String? {
+  self.write_paragraph_text_value(index)
+}
+
+///|
+pub fn Model::write_edit_draft(self : Model) -> String {
+  self.write_state.edit_draft
+}
+
+///|
+pub fn Model::write_is_editing(self : Model) -> Bool {
+  self.write_state.edit_open
+}
+
+///|
+pub fn Model::write_zoom(self : Model) -> Double {
+  self.write_state.zoom
+}
+
+///|
+pub fn Model::write_unsupported(self : Model) -> Array[String] {
+  match self.write_state.doc {
+    Some(doc) => doc.unsupported()
+    None => []
+  }
+}
+
+///|
+pub fn Model::write_error(self : Model) -> String? {
+  self.write_state.error
+}
+
+///|
+pub fn Model::write_selected_page(self : Model) -> Int32? {
+  let index = match self.write_state.selected_paragraph {
+    Some(index) => index
+    None => return None
+  }
+  match self.write_state.doc {
+    Some(doc) => doc.page_for_paragraph(index)
+    None => None
+  }
 }
 
 ///|
@@ -779,6 +1179,12 @@ fn active_document_label(model : Model) -> String {
         model.sheet_state.source_path
       } else {
         "内置演示 · mooffice-demo.xlsx"
+      }
+    MoWrite =>
+      if model.write_state.source_path != "" {
+        model.write_state.source_path
+      } else {
+        "内置演示 · mooffice-demo.docx"
       }
   }
 }
@@ -1954,15 +2360,21 @@ fn Model::keyboard(self : Model, key : CanvasKeyInput) -> Model {
 
 ///|
 fn Model::switch_document(self : Model, kind : DocKind) -> Model {
-  let self = if self.kind == MoSheet && kind == MoSlide {
-    {
-      ..self,
-      sheet_state: commit_formula_if_dirty(commit_cell_edit(self.sheet_state)),
-    }
+  let self = match self.kind {
+    MoSheet =>
+      {
+        ..self,
+        sheet_state: commit_formula_if_dirty(commit_cell_edit(self.sheet_state)),
+      }
+    MoWrite =>
+      { ..self, write_state: commit_write_edit_state(self.write_state), }
+    MoSlide => self
+  }
+  let self = if self.kind == MoSlide && self.edit_open {
+    self.commit_text()
   } else {
     self
   }
-  let self = if self.edit_open { self.commit_text() } else { self }
   match kind {
     MoSlide =>
       if self.document is None {
@@ -1978,6 +2390,16 @@ fn Model::switch_document(self : Model, kind : DocKind) -> Model {
           ..self,
           kind: MoSheet,
           sheet_state: { ..self.sheet_state, error: None, },
+        }
+      }
+    MoWrite =>
+      if self.write_state.doc is None {
+        self.load_write_demo()
+      } else {
+        {
+          ..self,
+          kind: MoWrite,
+          write_state: { ..self.write_state, error: None, },
         }
       }
   }
@@ -2602,6 +3024,660 @@ fn Model::redo_sheet(self : Model) -> Model {
 }
 
 ///|
+fn invalid_write_state(model : Model, status : String, error : String) -> Model {
+  {
+    ..model,
+    kind: MoWrite,
+    write_state: { ..model.write_state, status, error: Some(error), },
+  }
+}
+
+///|
+fn write_clamp_page(doc : @docx_engine.MoDoc, page_index : Int32) -> Int32 {
+  if doc.page_count() == 0 {
+    0
+  } else if page_index < 0 {
+    0
+  } else if page_index >= doc.page_count() {
+    doc.page_count() - 1
+  } else {
+    page_index
+  }
+}
+
+///|
+fn write_selected_text(
+  doc : @docx_engine.MoDoc,
+  selected_paragraph : Int32?,
+) -> String {
+  match selected_paragraph {
+    Some(index) =>
+      match doc.paragraph_at(index) {
+        Some(paragraph) => paragraph.plain_text
+        None => ""
+      }
+    None => ""
+  }
+}
+
+///|
+fn commit_write_edit_state(state : WriteState) -> WriteState {
+  if !state.edit_open {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        edit_open: false,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let selected = match state.selected_paragraph {
+    None =>
+      return {
+        ..state,
+        edit_open: false,
+        status: "没有可编辑的段落",
+        error: Some("select a paragraph before editing"),
+      }
+    Some(index) => index
+  }
+  let paragraph = match doc.paragraph_at(selected) {
+    Some(paragraph) => paragraph
+    None =>
+      return {
+        ..state,
+        edit_open: false,
+        status: "段落索引超出范围",
+        error: Some("paragraph index \{selected} is out of range"),
+      }
+  }
+  if !paragraph.editable {
+    let reason = match paragraph.unsupported_reason {
+      Some(message) => message
+      None => "paragraph is not editable"
+    }
+    return {
+      ..state,
+      edit_open: false,
+      status: "该段落暂不支持编辑",
+      error: Some(paragraph.address + "： " + reason),
+    }
+  }
+  if state.edit_draft == paragraph.plain_text {
+    return {
+      ..state,
+      edit_open: false,
+      edit_draft: paragraph.plain_text,
+      status: "段落未改变",
+      error: None,
+    }
+  }
+  let snapshot = doc.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let edited = doc.replace_paragraph_text(selected, state.edit_draft) catch {
+    error =>
+      return {
+        ..state,
+        status: "段落修改失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let selected_paragraph = if selected < edited.paragraph_count() {
+    Some(selected)
+  } else {
+    None
+  }
+  let page_index = match selected_paragraph {
+    Some(index) =>
+      match edited.page_for_paragraph(index) {
+        Some(page) => page
+        None => write_clamp_page(edited, state.page_index)
+      }
+    None => write_clamp_page(edited, state.page_index)
+  }
+  {
+    ..state,
+    doc: Some(edited),
+    page_index,
+    selected_paragraph,
+    dirty: true,
+    edit_open: false,
+    edit_draft: write_selected_text(edited, selected_paragraph),
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "段落 " + paragraph.address + " 已修改（未保存）",
+    error: None,
+  }
+}
+
+///|
+fn start_write_edit_state(state : WriteState) -> WriteState {
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let index = match state.selected_paragraph {
+    None =>
+      return {
+        ..state,
+        status: "请先选择一个段落",
+        error: Some("select a paragraph before editing"),
+      }
+    Some(index) => index
+  }
+  let paragraph = match doc.paragraph_at(index) {
+    None =>
+      return {
+        ..state,
+        status: "段落索引超出范围",
+        error: Some("paragraph index \{index} is out of range"),
+      }
+    Some(paragraph) => paragraph
+  }
+  if !paragraph.editable {
+    let reason = match paragraph.unsupported_reason {
+      Some(message) => message
+      None => "paragraph is not editable"
+    }
+    return {
+      ..state,
+      status: "该段落暂不支持编辑",
+      error: Some(paragraph.address + "： " + reason),
+    }
+  }
+  let page_index = match doc.page_for_paragraph(index) {
+    Some(page) => page
+    None => state.page_index
+  }
+  {
+    ..state,
+    page_index,
+    edit_open: true,
+    edit_draft: paragraph.plain_text,
+    status: "正在编辑段落 " + paragraph.address,
+    error: None,
+  }
+}
+
+///|
+fn cancel_write_edit_state(state : WriteState) -> WriteState {
+  let draft = match state.doc {
+    Some(doc) => write_selected_text(doc, state.selected_paragraph)
+    None => ""
+  }
+  {
+    ..state,
+    edit_open: false,
+    edit_draft: draft,
+    status: "已取消段落编辑",
+    error: None,
+  }
+}
+
+///|
+fn select_write_paragraph_state(
+  state : WriteState,
+  index : Int32,
+) -> WriteState {
+  let state = commit_write_edit_state(state)
+  if state.edit_open {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可选择的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let paragraph = match doc.paragraph_at(index) {
+    None =>
+      return {
+        ..state,
+        status: "段落索引超出范围",
+        error: Some("paragraph index \{index} is out of range"),
+      }
+    Some(paragraph) => paragraph
+  }
+  let page_index = match doc.page_for_paragraph(index) {
+    Some(page) => page
+    None => state.page_index
+  }
+  let status = if paragraph.editable {
+    "已选择段落 " + paragraph.address
+  } else {
+    let reason = match paragraph.unsupported_reason {
+      Some(message) => message
+      None => "paragraph is not editable"
+    }
+    "已选择段落 " +
+    paragraph.address +
+    "（不可编辑：" +
+    reason +
+    "）"
+  }
+  {
+    ..state,
+    page_index,
+    selected_paragraph: Some(index),
+    edit_open: false,
+    edit_draft: paragraph.plain_text,
+    status,
+    error: None,
+  }
+}
+
+///|
+fn select_write_page_state(state : WriteState, index : Int32) -> WriteState {
+  let state = commit_write_edit_state(state)
+  if state.edit_open {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可选择的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  if index < 0 || index >= doc.page_count() {
+    return {
+      ..state,
+      status: "页码超出范围",
+      error: Some("page index \{index} is out of range"),
+    }
+  }
+  {
+    ..state,
+    page_index: index,
+    scroll_x: 0.0,
+    scroll_y: 0.0,
+    status: "已切换到第 \{(index + 1).to_string()} 页",
+    error: None,
+  }
+}
+
+///|
+fn write_page_viewport(
+  state : WriteState,
+  width : Double,
+  height : Double,
+) -> @write_renderer.WritePageViewport {
+  @write_renderer.WritePageViewport::new(
+    width,
+    height,
+    scroll_x=state.scroll_x,
+    scroll_y=state.scroll_y,
+    zoom=state.zoom,
+  )
+}
+
+///|
+fn write_clamped_scroll(
+  state : WriteState,
+  width : Double,
+  height : Double,
+  scroll_x : Double,
+  scroll_y : Double,
+) -> (Double, Double) {
+  let doc = match state.doc {
+    None => return (scroll_x.max(0.0), scroll_y.max(0.0))
+    Some(doc) => doc
+  }
+  let page = match doc.page_at(state.page_index) {
+    None => return (scroll_x.max(0.0), scroll_y.max(0.0))
+    Some(page) => page
+  }
+  let viewport = @write_renderer.WritePageViewport::new(
+    width,
+    height,
+    scroll_x~,
+    scroll_y~,
+    zoom=state.zoom,
+  )
+  @write_renderer.clamp_scroll(page.width_pt, page.height_pt, viewport)
+}
+
+///|
+fn write_zoom_state(state : WriteState, delta : Double) -> WriteState {
+  let zoom = @write_renderer.clamp_zoom(state.zoom + delta)
+  let (scroll_x, scroll_y) = write_clamped_scroll(
+    { ..state, zoom, },
+    state.canvas_width,
+    state.canvas_height,
+    state.scroll_x,
+    state.scroll_y,
+  )
+  {
+    ..state,
+    zoom,
+    scroll_x,
+    scroll_y,
+    status: "缩放 \{(zoom * 100.0).to_int().to_string()}%",
+    error: None,
+  }
+}
+
+///|
+fn write_pointer_state(
+  state : WriteState,
+  input : WritePointerInput,
+) -> WriteState {
+  let width = input.width.max(1.0)
+  let height = input.height.max(1.0)
+  let mut state = { ..state, canvas_width: width, canvas_height: height, }
+  if input.wheel_x != 0.0 || input.wheel_y != 0.0 {
+    if input.control {
+      let step = if input.wheel_y > 0.0 { 0.1 } else { -0.1 }
+      return write_zoom_state(state, step)
+    }
+    let delta_x = if input.shift { input.wheel_y } else { input.wheel_x }
+    let delta_y = if input.shift { 0.0 } else { input.wheel_y }
+    let (scroll_x, scroll_y) = write_clamped_scroll(
+      state,
+      width,
+      height,
+      (state.scroll_x - delta_x * 48.0).max(0.0),
+      (state.scroll_y - delta_y * 48.0).max(0.0),
+    )
+    return { ..state, scroll_x, scroll_y, }
+  }
+  match input.phase {
+    @core.Down => {
+      state = commit_write_edit_state(state)
+      if state.edit_open {
+        return state
+      }
+      let doc = match state.doc {
+        None => return state
+        Some(doc) => doc
+      }
+      let page = match doc.page_at(state.page_index) {
+        None => return state
+        Some(page) => page
+      }
+      let viewport = write_page_viewport(state, width, height)
+      match
+        @write_renderer.hit_test_paragraph(page, viewport, input.x, input.y) {
+        Some(index) => select_write_paragraph_state(state, index)
+        None =>
+          { ..state, status: "未命中可映射的正文段落", error: None, }
+      }
+    }
+    @core.Up | @core.Move | @core.Cancel | @core.Exit => state
+  }
+}
+
+///|
+fn Model::undo_write(self : Model) -> Model {
+  let state = commit_write_edit_state(self.write_state)
+  if state.edit_open {
+    return { ..self, kind: MoWrite, write_state: state, }
+  }
+  let stack = state.undo.copy()
+  match stack.pop() {
+    None =>
+      {
+        ..self,
+        kind: MoWrite,
+        write_state: {
+          ..state,
+          status: "没有可撤销的操作",
+          error: None,
+        },
+      }
+    Some(snapshot) => {
+      let current = match state.doc {
+        Some(doc) =>
+          doc.save() catch {
+            error =>
+              return invalid_write_state(
+                { ..self, write_state: state, },
+                "撤销失败",
+                error.to_string(),
+              )
+          }
+        None =>
+          return invalid_write_state(
+            { ..self, write_state: state, },
+            "撤销失败",
+            "document is not loaded",
+          )
+      }
+      let restored = @docx_engine.MoDoc::load(snapshot) catch {
+        error =>
+          return invalid_write_state(
+            { ..self, write_state: state, },
+            "撤销失败",
+            error.to_string(),
+          )
+      }
+      let selected_paragraph = match state.selected_paragraph {
+        Some(index) if index < restored.paragraph_count() => Some(index)
+        _ => restored.first_editable_paragraph()
+      }
+      let page_index = match selected_paragraph {
+        Some(index) =>
+          match restored.page_for_paragraph(index) {
+            Some(page) => page
+            None => write_clamp_page(restored, state.page_index)
+          }
+        None => write_clamp_page(restored, state.page_index)
+      }
+      let next : WriteState = {
+        ..state,
+        doc: Some(restored),
+        page_index,
+        selected_paragraph,
+        dirty: true,
+        edit_open: false,
+        edit_draft: write_selected_text(restored, selected_paragraph),
+        undo: stack,
+        redo: push_bounded(state.redo, current),
+        status: "已撤销（未保存）",
+        error: None,
+      }
+      { ..self, kind: MoWrite, write_state: next, }
+    }
+  }
+}
+
+///|
+fn Model::redo_write(self : Model) -> Model {
+  let state = commit_write_edit_state(self.write_state)
+  if state.edit_open {
+    return { ..self, kind: MoWrite, write_state: state, }
+  }
+  let stack = state.redo.copy()
+  match stack.pop() {
+    None =>
+      {
+        ..self,
+        kind: MoWrite,
+        write_state: {
+          ..state,
+          status: "没有可重做的操作",
+          error: None,
+        },
+      }
+    Some(snapshot) => {
+      let current = match state.doc {
+        Some(doc) =>
+          doc.save() catch {
+            error =>
+              return invalid_write_state(
+                { ..self, write_state: state, },
+                "重做失败",
+                error.to_string(),
+              )
+          }
+        None =>
+          return invalid_write_state(
+            { ..self, write_state: state, },
+            "重做失败",
+            "document is not loaded",
+          )
+      }
+      let restored = @docx_engine.MoDoc::load(snapshot) catch {
+        error =>
+          return invalid_write_state(
+            { ..self, write_state: state, },
+            "重做失败",
+            error.to_string(),
+          )
+      }
+      let selected_paragraph = match state.selected_paragraph {
+        Some(index) if index < restored.paragraph_count() => Some(index)
+        _ => restored.first_editable_paragraph()
+      }
+      let page_index = match selected_paragraph {
+        Some(index) =>
+          match restored.page_for_paragraph(index) {
+            Some(page) => page
+            None => write_clamp_page(restored, state.page_index)
+          }
+        None => write_clamp_page(restored, state.page_index)
+      }
+      let next : WriteState = {
+        ..state,
+        doc: Some(restored),
+        page_index,
+        selected_paragraph,
+        dirty: true,
+        edit_open: false,
+        edit_draft: write_selected_text(restored, selected_paragraph),
+        undo: push_bounded(state.undo, current),
+        redo: stack,
+        status: "已重做（未保存）",
+        error: None,
+      }
+      { ..self, kind: MoWrite, write_state: next, }
+    }
+  }
+}
+
+///|
+fn Model::write_keyboard(self : Model, key : CanvasKeyInput) -> Model {
+  if !key.pressed {
+    return self
+  }
+  let command = key.control || key.meta
+  if command && (key.key == "z" || key.key == "Z") {
+    return if key.shift { self.redo_write() } else { self.undo_write() }
+  }
+  if command && (key.key == "y" || key.key == "Y") {
+    return self.redo_write()
+  }
+  let state = self.write_state
+  if state.edit_open {
+    if key.key == "Escape" {
+      return {
+        ..self,
+        kind: MoWrite,
+        write_state: cancel_write_edit_state(state),
+      }
+    }
+    if key.key == "Enter" || key.key == "Tab" {
+      return {
+        ..self,
+        kind: MoWrite,
+        write_state: commit_write_edit_state(state),
+      }
+    }
+    return self
+  }
+  match key.key {
+    "PageUp" => {
+      let index = (state.page_index - 1).max(0)
+      {
+        ..self,
+        kind: MoWrite,
+        write_state: select_write_page_state(state, index),
+      }
+    }
+    "PageDown" => {
+      let index = state.page_index + 1
+      {
+        ..self,
+        kind: MoWrite,
+        write_state: select_write_page_state(state, index),
+      }
+    }
+    "Enter" | "F2" =>
+      { ..self, kind: MoWrite, write_state: start_write_edit_state(state), }
+    "Escape" =>
+      {
+        ..self,
+        kind: MoWrite,
+        write_state: {
+          ..state,
+          selected_paragraph: None,
+          edit_open: false,
+          edit_draft: "",
+          status: "已清除段落选择",
+          error: None,
+        },
+      }
+    _ => self
+  }
+}
+
+///|
+fn Model::select_write_page(self : Model, index : Int32) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: select_write_page_state(self.write_state, index),
+  }
+}
+
+///|
+fn Model::select_write_paragraph(self : Model, index : Int32) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: select_write_paragraph_state(self.write_state, index),
+  }
+}
+
+///|
+fn Model::write_pointer(self : Model, input : WritePointerInput) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: write_pointer_state(self.write_state, input),
+  }
+}
+
+///|
+fn Model::write_zoom_by(self : Model, delta : Double) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: write_zoom_state(self.write_state, delta),
+  }
+}
+
+///|
 fn save_sheet_document(
   model : Model,
   save : (String, FixedArray[Byte]) -> Result[Unit, String],
@@ -2645,6 +3721,74 @@ fn save_sheet_document(
 }
 
 ///|
+fn save_write_document(
+  model : Model,
+  save : (String, FixedArray[Byte]) -> Result[Unit, String],
+) -> Model {
+  let committed = commit_write_edit_state(model.write_state)
+  if committed.edit_open {
+    let commit_status = match committed.error {
+      Some(_) => "段落提交失败，未保存"
+      None => "段落仍在编辑中，未保存"
+    }
+    let commit_error = match committed.error {
+      Some(message) => message
+      None => "commit the pending paragraph edit before saving"
+    }
+    return invalid_write_state(
+      { ..model, write_state: committed, },
+      commit_status,
+      commit_error,
+    )
+  }
+  let doc = match committed.doc {
+    None =>
+      return invalid_write_state(
+        model, "没有可保存的 DOCX 文档", "document is not loaded",
+      )
+    Some(doc) => doc
+  }
+  let bytes = doc.save() catch {
+    error =>
+      return invalid_write_state(
+        { ..model, write_state: committed, },
+        "序列化失败",
+        error.to_string(),
+      )
+  }
+  let path = if committed.save_path == "" {
+    default_write_save_path()
+  } else {
+    committed.save_path
+  }
+  match save(path, bytes) {
+    Ok(_) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: {
+          ..committed,
+          dirty: false,
+          source_path: if committed.source_path == "" {
+            path
+          } else {
+            committed.source_path
+          },
+          save_path: path,
+          status: "已保存到 " + path,
+          error: None,
+        },
+      }
+    Err(message) =>
+      invalid_write_state(
+        { ..model, write_state: committed, },
+        "保存失败",
+        message,
+      )
+  }
+}
+
+///|
 fn save_active_document(
   model : Model,
   save : (String, FixedArray[Byte]) -> Result[Unit, String],
@@ -2661,6 +3805,7 @@ fn save_active_document(
         },
         save,
       )
+    MoWrite => save_write_document(model, save)
   }
 }
 
@@ -2713,6 +3858,8 @@ pub fn update_with_save(
     LoadBytes(bytes) => model.load_initial_bytes(bytes, "")
     LoadSheetDemo => model.load_sheet_demo()
     LoadSheetBytes(bytes) => model.load_sheet_initial_bytes(bytes, "")
+    LoadWriteDemo => model.load_write_demo()
+    LoadWriteBytes(bytes) => model.load_write_initial_bytes(bytes, "")
     SwitchDocument(kind) => model.switch_document(kind)
     SelectSheet(index) => model.select_sheet(index)
     SelectCell(row, col) => model.select_sheet_cell(row, col)
@@ -2720,6 +3867,35 @@ pub fn update_with_save(
     SheetKey(input) => model.sheet_keyboard(input)
     SheetScroll(dx, dy) => model.sheet_scroll(dx, dy)
     SheetZoomBy(delta) => model.sheet_zoom_by(delta)
+    SelectWritePage(index) => model.select_write_page(index)
+    SelectWriteParagraph(index) => model.select_write_paragraph(index)
+    WritePointer(input) => model.write_pointer(input)
+    WriteKey(input) => model.write_keyboard(input)
+    WriteZoomBy(delta) => model.write_zoom_by(delta)
+    StartWriteParagraphEdit =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: start_write_edit_state(model.write_state),
+      }
+    WriteDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: { ..model.write_state, edit_draft: text, },
+      }
+    CommitWriteParagraph =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: commit_write_edit_state(model.write_state),
+      }
+    CancelWriteParagraphEdit =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: cancel_write_edit_state(model.write_state),
+      }
     StartCellEdit =>
       {
         ..model,
@@ -2794,11 +3970,13 @@ pub fn update_with_save(
       match model.kind {
         MoSlide => model.undo_command()
         MoSheet => model.undo_sheet()
+        MoWrite => model.undo_write()
       }
     Redo =>
       match model.kind {
         MoSlide => model.redo_command()
         MoSheet => model.redo_sheet()
+        MoWrite => model.redo_write()
       }
     Save => save_active_document(model, save)
   }
@@ -2831,8 +4009,9 @@ fn title_bar(model : Model, width : Double) -> @moui.View[Msg] {
   let kind_id = match model.kind {
     MoSlide => "slide"
     MoSheet => "sheet"
+    MoWrite => "write"
   }
-  let document_width = if width > 760.0 { width - 452.0 } else { 180.0 }
+  let document_width = if width > 900.0 { width - 560.0 } else { 180.0 }
   @views.container(
     @views.row(
       [
@@ -2849,12 +4028,21 @@ fn title_bar(model : Model, width : Double) -> @moui.View[Msg] {
               [
                 @views.choice_item("slide", "MoSlide"),
                 @views.choice_item("sheet", "MoSheet"),
+                @views.choice_item("write", "MoWrite"),
               ],
               selected=kind_id,
               on_select=id => {
-                SwitchDocument(if id == "sheet" { MoSheet } else { MoSlide })
+                SwitchDocument(
+                  if id == "sheet" {
+                    MoSheet
+                  } else if id == "write" {
+                    MoWrite
+                  } else {
+                    MoSlide
+                  },
+                )
               },
-              width=168.0,
+              width=252.0,
             ),
             @views.text(
               active_document_label(model),
@@ -3646,6 +4834,404 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
 }
 
 ///|
+fn write_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
+  let page_count = model.write_page_count()
+  let page_index = model.write_page_index()
+  let can_previous = page_index > 0
+  let can_next = page_index + 1 < page_count
+  @views.container(
+    @views.toolbar(
+      [
+        action_button("打开演示", LoadWriteDemo, 78.0),
+        action_button("编辑段落", StartWriteParagraphEdit, 78.0),
+        action_button(
+          "保存",
+          Save,
+          54.0,
+          variant=@views.ButtonVariant::Primary,
+        ),
+        action_button("撤销", Undo, 50.0),
+        action_button("重做", Redo, 50.0),
+        action_button("缩小", WriteZoomBy(-0.1), 54.0),
+        action_button("100%", WriteZoomBy(1.0 - model.write_zoom()), 58.0),
+        action_button("放大", WriteZoomBy(0.1), 54.0),
+        action_button(
+          "上一页",
+          SelectWritePage(page_index - 1),
+          62.0,
+          enabled=can_previous,
+        ),
+        action_button(
+          "下一页",
+          SelectWritePage(page_index + 1),
+          62.0,
+          enabled=can_next,
+        ),
+      ],
+      width=if width > 24.0 { width - 24.0 } else { width },
+      height=40.0,
+    ),
+    width~,
+    height=50.0,
+    background=@core.Color::rgba(r=0.97, g=0.98, b=0.99),
+    padding=8.0,
+  )
+}
+
+///|
+fn write_rail(model : Model) -> @moui.View[Msg] {
+  let children : Array[@moui.View[Msg]] = [
+    @views.text(
+      "页面",
+      role=@views.TextRole::Overline,
+      width=156.0,
+      height=24.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  ]
+  let page_count = model.write_page_count()
+  for index in 0..<page_count {
+    let selected = index == model.write_page_index()
+    children.push(
+      @views.container(
+        @views.text(
+          "第 \{(index + 1).to_string()} 页",
+          role=@views.TextRole::Body,
+          width=144.0,
+          height=28.0,
+          align=@core.TextAlign::TextStart,
+        ).foreground(
+          if selected {
+            @core.Color::white()
+          } else {
+            @core.Color::rgba(r=0.16, g=0.20, b=0.27)
+          },
+        ),
+        width=156.0,
+        height=34.0,
+        background=if selected {
+          @core.Color::rgba(r=0.10, g=0.48, b=0.91)
+        } else {
+          @core.Color::rgba(r=0.93, g=0.95, b=0.98)
+        },
+        padding=4.0,
+      ).on_tap(SelectWritePage(index)),
+    )
+  }
+  if page_count == 0 {
+    children.push(
+      @views.text(
+        "未加载 DOCX",
+        role=@views.TextRole::Caption,
+        width=156.0,
+        height=26.0,
+        align=@core.TextAlign::TextStart,
+      ),
+    )
+  }
+  let unsupported = model.write_unsupported()
+  if unsupported.length() > 0 {
+    children.push(
+      @views.text(
+        "M0 限制 \{unsupported.length()} 项",
+        role=@views.TextRole::Overline,
+        width=156.0,
+        height=24.0,
+        align=@core.TextAlign::TextStart,
+      ).foreground(@core.Color::rgba(r=0.66, g=0.42, b=0.16)),
+    )
+    let mut shown = 0
+    for note in unsupported {
+      if shown >= 3 {
+        break
+      }
+      children.push(
+        @views.text(
+          note,
+          role=@views.TextRole::Caption,
+          width=156.0,
+          height=36.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.38, g=0.32, b=0.24)),
+      )
+      shown = shown + 1
+    }
+  }
+  @views.container(
+    @views.column(children, spacing=5.0, align=@views.CrossAlign::Stretch),
+    width=180.0,
+    background=@core.Color::rgba(r=0.91, g=0.94, b=0.97),
+    padding=8.0,
+  )
+}
+
+///|
+fn draw_write_canvas(
+  ctx : @views.PaintContext,
+  model : Model,
+  frame : @core.Rect,
+) -> Unit {
+  @views.fill_rect(ctx, frame, @core.Color::rgba(r=0.86, g=0.89, b=0.93))
+  let doc = match model.write_state.doc {
+    None => return ()
+    Some(doc) => doc
+  }
+  let viewport = @write_renderer.WritePageViewport::new(
+    frame.size.width.max(1.0),
+    frame.size.height.max(1.0),
+    scroll_x=model.write_state.scroll_x,
+    scroll_y=model.write_state.scroll_y,
+    zoom=model.write_state.zoom,
+  )
+  @write_renderer.draw_page(
+    ctx,
+    doc,
+    model.write_state.page_index,
+    model.write_state.selected_paragraph,
+    viewport,
+    frame,
+  )
+}
+
+///|
+fn write_pointer_message(event : @core.PointerEvent, frame : @core.Rect) -> Msg {
+  WritePointer({
+    x: event.position.x - frame.origin.x,
+    y: event.position.y - frame.origin.y,
+    width: frame.size.width,
+    height: frame.size.height,
+    phase: event.phase,
+    wheel_x: event.wheel_delta.x,
+    wheel_y: event.wheel_delta.y,
+    control: event.modifiers.control,
+    shift: event.modifiers.shift,
+  })
+}
+
+///|
+fn write_key_message(event : @core.KeyboardEvent) -> Msg {
+  WriteKey({
+    key: event.key,
+    code: event.code,
+    pressed: event.pressed,
+    repeat: event.repeat,
+    shift: event.modifiers.shift,
+    control: event.modifiers.control,
+    alt: event.modifiers.alt,
+    meta: event.modifiers.meta,
+  })
+}
+
+///|
+fn write_canvas_surface(model : Model) -> @moui.View[Msg] {
+  @views.measured_canvas(
+    measure=(constraints, _text_system) => {
+      constraints.constrain(
+        @core.Size::new(
+          width=constraints.max.width,
+          height=constraints.max.height,
+        ),
+      )
+    },
+    draw=(ctx, frame) => draw_write_canvas(ctx, model, frame),
+    semantics_label="MoWrite DOCX 首页画布",
+  )
+  .on_pointer(write_pointer_message)
+  .on_key(write_key_message)
+  .on_double_tap(StartWriteParagraphEdit)
+}
+
+///|
+fn write_editor_panel(model : Model, width : Double) -> @moui.View[Msg] {
+  let address = match model.write_selected_paragraph_address() {
+    Some(address) => address
+    None => "未选择段落"
+  }
+  let run_address = match model.write_selected_run_address() {
+    Some(address) => address
+    None => "—"
+  }
+  let editable = model.write_selected_paragraph_editable()
+  let has_selection = model.write_selected_paragraph() is Some(_)
+  let reason = match model.write_selected_unsupported_reason() {
+    Some(reason) => "不可编辑：" + reason
+    None =>
+      if has_selection {
+        "仅正文单 run 纯文本段落可编辑"
+      } else {
+        "点击画布中的段落以选择"
+      }
+  }
+  let field_width = (width - 360.0).max(280.0)
+  let header = @views.row(
+    [
+      @views.text(
+        "段落编辑",
+        role=@views.TextRole::Overline,
+        width=64.0,
+        height=24.0,
+        align=@core.TextAlign::TextStart,
+      ),
+      @views.text(
+        address,
+        role=@views.TextRole::Body,
+        width=110.0,
+        height=24.0,
+        align=@core.TextAlign::TextStart,
+      ).foreground(@core.Color::rgba(r=0.10, g=0.30, b=0.56)),
+      @views.text(
+        "run " + run_address,
+        role=@views.TextRole::Caption,
+        width=150.0,
+        height=24.0,
+        align=@core.TextAlign::TextStart,
+      ).foreground(@core.Color::rgba(r=0.34, g=0.40, b=0.48)),
+      @views.text(
+        reason,
+        role=@views.TextRole::Caption,
+        width=(width - 380.0).max(220.0),
+        height=24.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ).foreground(@core.Color::rgba(r=0.48, g=0.38, b=0.24)),
+    ],
+    spacing=8.0,
+    align=@views.CrossAlign::Center,
+  )
+  let body = if !has_selection {
+    @views.row(
+      [
+        @views.text(
+          "选择首页中的正文段落后可在此编辑纯文本",
+          role=@views.TextRole::Caption,
+          width=field_width,
+          height=32.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.42, g=0.48, b=0.56)),
+      ],
+      spacing=8.0,
+      align=@views.CrossAlign::Center,
+    )
+  } else if model.write_is_editing() {
+    @views.row(
+      [
+        @views.text_field(
+          model.write_edit_draft(),
+          on_input=text => WriteDraftChanged(text),
+          on_submit=Some(CommitWriteParagraph),
+          on_cancel=CancelWriteParagraphEdit,
+          key="mooffice-write-paragraph-edit",
+          placeholder="输入段落纯文本",
+          variant=@views.TextFieldVariant::Outline,
+          width=field_width,
+          height=34.0,
+        ),
+        action_button(
+          "提交",
+          CommitWriteParagraph,
+          58.0,
+          variant=@views.ButtonVariant::Primary,
+          enabled=editable,
+        ),
+        action_button("取消", CancelWriteParagraphEdit, 58.0),
+      ],
+      spacing=8.0,
+      align=@views.CrossAlign::Center,
+    )
+  } else {
+    @views.row(
+      [
+        @views.text(
+          model.write_selected_paragraph_text(),
+          role=@views.TextRole::Body,
+          width=field_width,
+          height=32.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.16, g=0.20, b=0.27)),
+        action_button("编辑", StartWriteParagraphEdit, 58.0, enabled=editable),
+      ],
+      spacing=8.0,
+      align=@views.CrossAlign::Center,
+    )
+  }
+  @views.container(
+    @views.column([header, body], spacing=6.0, align=@views.CrossAlign::Stretch),
+    width~,
+    height=88.0,
+    background=@core.Color::rgba(r=0.95, g=0.97, b=1.0),
+    padding=8.0,
+  )
+}
+
+///|
+fn write_workspace(model : Model) -> @moui.View[Msg] {
+  @views.row(
+    [
+      write_rail(model),
+      @views.expanded(write_canvas_surface(model), weight=1.0),
+    ],
+    spacing=0.0,
+    align=@views.CrossAlign::Stretch,
+  )
+}
+
+///|
+fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
+  let page_count = model.write_page_count()
+  let page_index = model.write_page_index()
+  let paragraph = match model.write_selected_paragraph_address() {
+    Some(address) => address
+    None => "无段落选择"
+  }
+  let run = match model.write_selected_run_address() {
+    Some(address) => address
+    None => "—"
+  }
+  let items : Array[String] = [
+    "MoWrite · 第 \{(page_index + 1).to_string()}/\{page_count.to_string()} 页",
+    if model.write_state.dirty {
+      "未保存"
+    } else {
+      "已保存"
+    },
+    "段落 " + paragraph + " · run " + run,
+    "撤销 \{model.write_state.undo.length().to_string()} / 重做 \{model.write_state.redo.length().to_string()}",
+    "缩放 \{(model.write_state.zoom * 100.0).to_int().to_string()}%",
+  ]
+  match model.write_state.error {
+    Some(message) => items.push("错误：" + message)
+    None => items.push(model.write_state.status)
+  }
+  @views.status_bar(items, width~, height=32.0)
+}
+
+///|
+fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
+  let width = viewport.width.max(720.0)
+  let height = viewport.height.max(480.0)
+  @views.container(
+    @views.column(
+      [
+        title_bar(model, width),
+        write_toolbar(model, width),
+        @views.expanded(write_workspace(model), weight=1.0),
+        write_editor_panel(model, width),
+        write_status_line(model, width),
+      ],
+      spacing=0.0,
+      align=@views.CrossAlign::Stretch,
+    ).frame(width~, height~),
+    width~,
+    height~,
+    background=@core.Color::rgba(r=0.95, g=0.96, b=0.98),
+    padding=0.0,
+  )
+}
+
+///|
 fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
@@ -3678,6 +5264,7 @@ pub fn view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   match model.kind {
     MoSlide => slide_view(model, viewport)
     MoSheet => sheet_view(model, viewport)
+    MoWrite => write_view(model, viewport)
   }
 }
 

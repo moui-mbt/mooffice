@@ -1,0 +1,51 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moui-mbt/mooffice/editors/mowrite"
+
+import {
+  "moonbitlang/core/debug",
+  "moui-mbt/mooffice_docx",
+  "wzzc-dev/moui/core",
+  "wzzc-dev/moui/views/common",
+}
+
+// Values
+pub fn clamp_scroll(Double, Double, WritePageViewport) -> (Double, Double)
+
+pub fn clamp_zoom(Double) -> Double
+
+pub fn content_size(Double, Double, WritePageViewport) -> (Double, Double)
+
+pub fn draw_page(@common.PaintContext, @mooffice_docx.MoDoc, Int32, Int32?, WritePageViewport, @core.Rect) -> Unit
+
+pub fn fit_scale(Double, Double, WritePageViewport) -> Double
+
+pub fn hit_test_paragraph(@mooffice_docx.MoDocPage, WritePageViewport, Double, Double) -> Int32?
+
+pub let max_zoom : Double
+
+pub let min_zoom : Double
+
+pub let page_margin_px : Double
+
+pub fn page_rect(Double, Double, WritePageViewport) -> @core.Rect
+
+pub fn page_scale(Double, Double, WritePageViewport) -> Double
+
+pub fn text_rect(@mooffice_docx.MoDocTextItem, Double, Double, Double) -> @core.Rect
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct WritePageViewport {
+  width : Double
+  height : Double
+  scroll_x : Double
+  scroll_y : Double
+  zoom : Double
+}
+pub fn WritePageViewport::new(Double, Double, scroll_x? : Double, scroll_y? : Double, zoom? : Double) -> Self
+
+// Type aliases
+
+// Traits

@@ -51,6 +51,7 @@ pub(all) struct CanvasPointerInput {
 pub(all) enum DocKind {
   MoSlide
   MoSheet
+  MoWrite
 }
 
 pub struct Model {
@@ -84,12 +85,30 @@ pub fn Model::slide_count(Self) -> Int32
 pub fn Model::thumbnail_cache_revision(Self) -> Int32
 pub fn Model::thumbnail_slide(Self, Int32) -> @mooffice_pptx.MoSlide?
 pub fn Model::undo_length(Self) -> Int32
+pub fn Model::write_edit_draft(Self) -> String
+pub fn Model::write_error(Self) -> String?
+pub fn Model::write_is_editing(Self) -> Bool
+pub fn Model::write_page_count(Self) -> Int32
+pub fn Model::write_page_index(Self) -> Int32
+pub fn Model::write_paragraph_count(Self) -> Int32
+pub fn Model::write_paragraph_text(Self, Int32) -> String?
+pub fn Model::write_selected_page(Self) -> Int32?
+pub fn Model::write_selected_paragraph(Self) -> Int32?
+pub fn Model::write_selected_paragraph_address(Self) -> String?
+pub fn Model::write_selected_paragraph_editable(Self) -> Bool
+pub fn Model::write_selected_paragraph_text(Self) -> String
+pub fn Model::write_selected_run_address(Self) -> String?
+pub fn Model::write_selected_unsupported_reason(Self) -> String?
+pub fn Model::write_unsupported(Self) -> Array[String]
+pub fn Model::write_zoom(Self) -> Double
 
 pub(all) enum Msg {
   LoadDemo
   LoadBytes(Bytes)
   LoadSheetDemo
   LoadSheetBytes(Bytes)
+  LoadWriteDemo
+  LoadWriteBytes(Bytes)
   SwitchDocument(DocKind)
   SelectSheet(Int32)
   SelectCell(Int32, Int32)
@@ -97,6 +116,15 @@ pub(all) enum Msg {
   SheetKey(CanvasKeyInput)
   SheetScroll(Double, Double)
   SheetZoomBy(Double)
+  SelectWritePage(Int32)
+  SelectWriteParagraph(Int32)
+  WritePointer(WritePointerInput)
+  WriteKey(CanvasKeyInput)
+  WriteZoomBy(Double)
+  StartWriteParagraphEdit
+  WriteDraftChanged(String)
+  CommitWriteParagraph
+  CancelWriteParagraphEdit
   StartCellEdit
   CellDraftChanged(String)
   CommitCell
@@ -137,6 +165,18 @@ pub(all) enum Msg {
 }
 
 pub(all) struct SheetPointerInput {
+  x : Double
+  y : Double
+  width : Double
+  height : Double
+  phase : @core.PointerPhase
+  wheel_x : Double
+  wheel_y : Double
+  control : Bool
+  shift : Bool
+}
+
+pub(all) struct WritePointerInput {
   x : Double
   y : Double
   width : Double

@@ -1,0 +1,11 @@
+import {
+  "moonbitlang/docx2html",
+  "moonbitlang/docx2html/docx",
+  "moonbitlang/docx2html/document",
+  "moonbitlang/docx2html/splice",
+  "moonbitlang/pagelayout",
+  "moonbitlang/pagelayout/docx" @pagelayout_docx,
+  "moonbitlang/core/debug",
+}
+
+supported_targets = "native"
