@@ -2,14 +2,19 @@
 package "moui-mbt/mooffice/app"
 
 import {
+  "moui-mbt/mooffice/editors/moslide",
   "moui-mbt/mooffice_pptx",
   "wzzc-dev/moui/core",
 }
 
 // Values
+pub fn move_frame(@mooffice_pptx.MoFrame, Int64, Int64, Int64, Int64) -> @mooffice_pptx.MoFrame
+
 pub fn program() -> @core.Program[Model, Msg]
 
 pub fn program_with_file(initial_path? : String, initial_bytes? : Bytes?, save~ : (String, FixedArray[Byte]) -> Result[Unit, String]) -> @core.Program[Model, Msg]
+
+pub fn resize_frame(@mooffice_pptx.MoFrame, @moslide.MoHandle, Int64, Int64, Int64, Int64, Bool) -> @mooffice_pptx.MoFrame
 
 pub fn update(Model, Msg) -> Model
 
@@ -20,6 +25,26 @@ pub fn view(Model, @core.Size) -> @core.View[Msg]
 // Errors
 
 // Types and methods
+pub(all) struct CanvasKeyInput {
+  key : String
+  code : String
+  pressed : Bool
+  repeat : Bool
+  shift : Bool
+  control : Bool
+  alt : Bool
+  meta : Bool
+}
+
+pub(all) struct CanvasPointerInput {
+  x : Double
+  y : Double
+  width : Double
+  height : Double
+  phase : @core.PointerPhase
+  shift : Bool
+}
+
 pub struct Model {
   // private fields
 }
@@ -31,19 +56,50 @@ pub fn Model::history_length(Self) -> Int32
 pub fn Model::is_dirty(Self) -> Bool
 pub fn Model::is_editing(Self) -> Bool
 pub fn Model::new(initial_path? : String, initial_bytes? : Bytes?) -> Self
+pub fn Model::redo_length(Self) -> Int32
+pub fn Model::revision_value(Self) -> Int32
 pub fn Model::save_path_value(Self) -> String
+pub fn Model::selected_shape(Self) -> @mooffice_pptx.MoShape?
+pub fn Model::selected_shape_id(Self) -> Int32?
 pub fn Model::slide_count(Self) -> Int32
+pub fn Model::thumbnail_cache_revision(Self) -> Int32
+pub fn Model::thumbnail_slide(Self, Int32) -> @mooffice_pptx.MoSlide?
+pub fn Model::undo_length(Self) -> Int32
 
 pub(all) enum Msg {
   LoadDemo
   LoadBytes(Bytes)
   SelectSlide(Int32)
+  CanvasPointer(CanvasPointerInput)
+  CanvasKey(CanvasKeyInput)
+  ClearSelection
+  DeleteSelected
+  NudgeSelected(Int64, Int64)
+  DuplicateShape
+  BringForward
+  SendBackward
   StartTitleEdit
+  StartTextEditSelected
+  TextDraftChanged(String)
   TitleDraftChanged(String)
   CommitTitle
+  CommitText
   CancelTitleEdit
-  Save
+  CancelTextEdit
+  ToggleBold
+  ToggleItalic
+  ChangeFontSize(Double)
+  SetTextColor(Int32)
+  SetAlignment(@mooffice_pptx.MoAlign)
+  InsertShape(@mooffice_pptx.MoInsertKind)
+  AddSlide
+  DuplicateSlide
+  DeleteSlide
+  MoveSlideUp
+  MoveSlideDown
   Undo
+  Redo
+  Save
 }
 
 // Type aliases

@@ -370,3 +370,457 @@ pub fn PptxDocument::edit_text(
   let slides_data = rebuilt_slides(self.prs)
   { ..self, slides_data, }
 }
+
+///|
+fn refresh_document(
+  document : PptxDocument,
+) -> PptxDocument raise MoOfficeError {
+  let slides_data = rebuilt_slides(document.prs)
+  { ..document, slides_data, }
+}
+
+///|
+fn transform_from_frame(frame : MoFrame) -> @slide.Transform {
+  let rotation = if frame.rotation_deg == 0.0 {
+    None
+  } else {
+    Some(@units.Angle(frame.rotation_deg))
+  }
+  @slide.Transform::new(
+    offset={ x: @units.Emu(frame.x_emu), y: @units.Emu(frame.y_emu), },
+    extent={ cx: @units.Emu(frame.cx_emu), cy: @units.Emu(frame.cy_emu), },
+    rotation~,
+    flip_h=frame.flip_h,
+    flip_v=frame.flip_v,
+  )
+}
+
+///|
+fn replace_shape_frame(shape : @slide.Shape, frame : MoFrame) -> @slide.Shape {
+  let transform = Some(transform_from_frame(frame))
+  match shape {
+    @slide.AutoShape(value) => @slide.AutoShape({ ..value, transform, })
+    @slide.Picture(value) => @slide.Picture({ ..value, transform, })
+    @slide.Connector(value) => @slide.Connector({ ..value, transform, })
+    @slide.Group(value) => @slide.Group({ ..value, transform, })
+    @slide.GraphicFrame(value) => @slide.GraphicFrame({ ..value, transform, })
+    @slide.Unknown(_) => shape
+  }
+}
+
+///|
+/// Persist a frame (position, size, rotation, flips) into the upstream shape
+/// model. The DTO frame is reconstructed through public pptx builders; no
+/// upstream type crosses the adapter boundary.
+pub fn PptxDocument::set_shape_frame(
+  self : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+  frame : MoFrame,
+) -> PptxDocument raise MoOfficeError {
+  self.prs.update_shape_by_id_mut(slide_index, shape_id, shape => {
+    replace_shape_frame(shape, frame)
+  }) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  refresh_document(self)
+}
+
+///|
+pub fn PptxDocument::delete_shape(
+  self : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+) -> PptxDocument raise MoOfficeError {
+  let slide = self.prs.slides()[slide_index] catch {
+      error => raise EditFailed(error.to_string())
+    }
+  let trimmed = slide.without_shape_by_id(shape_id) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  self.prs.update_slide_mut(slide_index, trimmed) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  refresh_document(self)
+}
+
+///|
+fn shape_at(
+  document : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+) -> @slide.Shape? raise MoOfficeError {
+  let slide = document.prs.slides()[slide_index] catch {
+      error => raise EditFailed(error.to_string())
+    }
+  for shape in slide.shapes {
+    match @slide.Shape::id(shape) {
+      Some(id) if id == shape_id => return Some(shape)
+      _ => ()
+    }
+  }
+  None
+}
+
+///|
+/// Duplicate one shape, append the copy above the source, and return the new
+/// shape id. The copy gets a small offset so it is visibly distinct.
+pub fn PptxDocument::duplicate_shape(
+  self : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+) -> (PptxDocument, Int32) raise MoOfficeError {
+  let source = shape_at(self, slide_index, shape_id) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  let source = match source {
+    Some(shape) => shape
+    None => raise EditFailed("shape not found: " + shape_id.to_string())
+  }
+  let mut source_frame : MoFrame = MoFrame::empty()
+  for shape in self.slides_data[slide_index].shapes {
+    if shape.id == shape_id {
+      source_frame = shape.frame
+    }
+  }
+  let offset : MoFrame = {
+    x_emu: source_frame.x_emu + 91440L,
+    y_emu: source_frame.y_emu + 91440L,
+    cx_emu: source_frame.cx_emu,
+    cy_emu: source_frame.cy_emu,
+    rotation_deg: source_frame.rotation_deg,
+    flip_h: source_frame.flip_h,
+    flip_v: source_frame.flip_v,
+  }
+  let copy = replace_shape_frame(source, offset)
+  let slide = self.prs.slides()[slide_index] catch {
+      error => raise EditFailed(error.to_string())
+    }
+  let updated = slide.with_shape_auto_id(copy)
+  let new_id = match
+    @slide.Shape::id(updated.shapes[updated.shapes.length() - 1]) {
+    Some(id) => id
+    None => raise EditFailed("duplicated shape has no id")
+  }
+  self.prs.update_slide_mut(slide_index, updated) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  let document = refresh_document(self)
+  (document, new_id)
+}
+
+///|
+/// Reorder a shape inside one slide. `to_index` is clamped into range.
+pub fn PptxDocument::move_shape_to_index(
+  self : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+  to_index : Int32,
+) -> PptxDocument raise MoOfficeError {
+  let slide = self.prs.slides()[slide_index] catch {
+      error => raise EditFailed(error.to_string())
+    }
+  let shapes : Array[@slide.Shape] = []
+  let mut from_index = -1
+  for index, shape in slide.shapes {
+    match @slide.Shape::id(shape) {
+      Some(id) if id == shape_id => from_index = index
+      _ => ()
+    }
+    shapes.push(shape)
+  }
+  if from_index < 0 {
+    raise EditFailed("shape not found: " + shape_id.to_string())
+  }
+  let target = to_index.clamp(min=0, max=shapes.length() - 1)
+  if from_index != target {
+    let moved = shapes.remove(from_index)
+    shapes.insert(target, moved)
+    let updated = { ..slide, shapes, }
+    self.prs.update_slide_mut(slide_index, updated) catch {
+      error => raise EditFailed(error.to_string())
+    }
+  }
+  refresh_document(self)
+}
+
+///|
+fn align_to_pptx(align : MoAlign) -> @slide.TextAlignment {
+  match align {
+    Left => @slide.AlignLeft
+    Center => @slide.AlignCenter
+    Right => @slide.AlignRight
+    Justify => @slide.AlignJustify
+  }
+}
+
+///|
+fn rgb_from_color(color : MoColor) -> @units.RgbColor {
+  let channel = fn(value : Double) -> Int32 {
+    let scaled = (value * 255.0 + 0.5).to_int()
+    if scaled < 0 {
+      0
+    } else if scaled > 255 {
+      255
+    } else {
+      scaled
+    }
+  }
+  @units.RgbColor::new(channel(color.r), channel(color.g), channel(color.b))
+}
+
+///|
+fn format_run_properties(
+  properties : @slide.RunProperties,
+  format : MoRunFormat,
+) -> @slide.RunProperties {
+  let mut result = properties
+  match format.bold {
+    Some(value) => result = { ..result, bold: Some(value), }
+    None => ()
+  }
+  match format.italic {
+    Some(value) => result = { ..result, italic: Some(value), }
+    None => ()
+  }
+  match format.font_size_pt {
+    Some(value) => result = result.with_font_size(@units.Pt(value.max(1.0)))
+    None => ()
+  }
+  match format.color {
+    Some(value) => result = result.with_color(rgb_from_color(value))
+    None => ()
+  }
+  result
+}
+
+///|
+fn format_paragraph(
+  paragraph : @slide.Paragraph,
+  format : MoRunFormat,
+) -> @slide.Paragraph {
+  let content : Array[@slide.ParagraphContent] = []
+  for item in paragraph.content {
+    content.push(
+      match item {
+        @slide.RunContent(run) =>
+          @slide.RunContent({
+            ..run,
+            properties: format_run_properties(run.properties, format),
+          })
+        @slide.FieldContent(field) =>
+          @slide.FieldContent({
+            ..field,
+            properties: format_run_properties(field.properties, format),
+          })
+        other => other
+      },
+    )
+  }
+  let mut result = { ..paragraph, content, }
+  match format.align {
+    Some(value) => result = result.with_alignment(align_to_pptx(value))
+    None => ()
+  }
+  result
+}
+
+///|
+fn replace_shape_format(
+  shape : @slide.Shape,
+  format : MoRunFormat,
+) -> @slide.Shape {
+  match shape {
+    @slide.AutoShape(value) => {
+      let body = match value.text_body {
+        Some(existing) => {
+          let paragraphs : Array[@slide.Paragraph] = []
+          for paragraph in existing.paragraphs {
+            paragraphs.push(format_paragraph(paragraph, format))
+          }
+          Some({ ..existing, paragraphs, })
+        }
+        None => None
+      }
+      @slide.AutoShape({ ..value, text_body: body, })
+    }
+    other => other
+  }
+}
+
+///|
+/// Apply a whole-shape formatting patch (all runs and paragraphs).
+pub fn PptxDocument::format_shape(
+  self : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+  format : MoRunFormat,
+) -> PptxDocument raise MoOfficeError {
+  self.prs.update_shape_by_id_mut(slide_index, shape_id, shape => {
+    replace_shape_format(shape, format)
+  }) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  refresh_document(self)
+}
+
+///|
+fn default_stroke() -> @oxml.Stroke {
+  {
+    width: Some(@units.Emu(25400L)),
+    cap: None,
+    compound: None,
+    alignment: None,
+    fill: Some(
+      @oxml.SolidFill(@oxml.Color::srgb(@units.RgbColor::new(38, 48, 61))),
+    ),
+    dash: None,
+    join: None,
+    head_end: None,
+    tail_end: None,
+    extension: [],
+  }
+}
+
+///|
+fn new_auto_shape(
+  kind : MoInsertKind,
+  frame : MoFrame,
+  text : String,
+) -> @slide.AutoShape {
+  match kind {
+    InsertTextBox => {
+      let properties = @slide.RunProperties::default().with_font_size(
+        @units.Pt(24.0),
+      )
+      @slide.AutoShape::textbox(
+        id=0,
+        name="Text box",
+        x=@units.Emu(frame.x_emu),
+        y=@units.Emu(frame.y_emu),
+        cx=@units.Emu(frame.cx_emu),
+        cy=@units.Emu(frame.cy_emu),
+        "",
+      ).with_text_body(
+        @slide.TextBody::of_paragraphs([
+          @slide.Paragraph::of_styled_text(
+            if text == "" {
+              "双击编辑文本"
+            } else {
+              text
+            },
+            properties,
+          ),
+        ]),
+      )
+    }
+    InsertRectangle =>
+      @slide.AutoShape::rect(
+        id=0,
+        name="Rectangle",
+        x=@units.Emu(frame.x_emu),
+        y=@units.Emu(frame.y_emu),
+        cx=@units.Emu(frame.cx_emu),
+        cy=@units.Emu(frame.cy_emu),
+      )
+    InsertEllipse =>
+      @slide.AutoShape::ellipse(
+        id=0,
+        name="Ellipse",
+        x=@units.Emu(frame.x_emu),
+        y=@units.Emu(frame.y_emu),
+        cx=@units.Emu(frame.cx_emu),
+        cy=@units.Emu(frame.cy_emu),
+      )
+    InsertLine =>
+      @slide.AutoShape::of_preset(
+        id=0,
+        name="Line",
+        Line,
+        x=@units.Emu(frame.x_emu),
+        y=@units.Emu(frame.y_emu),
+        cx=@units.Emu(frame.cx_emu),
+        cy=@units.Emu(frame.cy_emu),
+      ).with_stroke(default_stroke())
+  }
+}
+
+///|
+/// Append a new text box / rectangle / ellipse / line. Returns the document
+/// and the auto-assigned shape id.
+pub fn PptxDocument::insert_shape(
+  self : PptxDocument,
+  slide_index : Int32,
+  kind : MoInsertKind,
+  frame : MoFrame,
+  text : String,
+) -> (PptxDocument, Int32) raise MoOfficeError {
+  let shape = new_auto_shape(kind, frame, text)
+  let slide = self.prs.slides()[slide_index] catch {
+      error => raise EditFailed(error.to_string())
+    }
+  let updated = slide.with_shape_auto_id(@slide.AutoShape(shape))
+  let new_id = match
+    @slide.Shape::id(updated.shapes[updated.shapes.length() - 1]) {
+    Some(id) => id
+    None => raise EditFailed("inserted shape has no id")
+  }
+  self.prs.update_slide_mut(slide_index, updated) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  let document = refresh_document(self)
+  (document, new_id)
+}
+
+///|
+pub fn PptxDocument::add_blank_slide(
+  self : PptxDocument,
+) -> (PptxDocument, Int32) raise MoOfficeError {
+  let index = self.slides_data.length()
+  let _ = self.prs.add_slide_mut(0) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+  (refresh_document(self), index)
+}
+
+///|
+pub fn PptxDocument::duplicate_slide(
+  self : PptxDocument,
+  slide_index : Int32,
+) -> (PptxDocument, Int32) raise MoOfficeError {
+  let old_count = self.slides_data.length()
+  let _ = self.prs.duplicate_slide_mut(slide_index) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+  let target = slide_index + 1
+  self.prs.move_slide_mut(old_count, target) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+  (refresh_document(self), target)
+}
+
+///|
+pub fn PptxDocument::remove_slide(
+  self : PptxDocument,
+  slide_index : Int32,
+) -> PptxDocument raise MoOfficeError {
+  if self.slides_data.length() <= 1 {
+    raise EditFailed("cannot remove the last slide")
+  }
+  self.prs.remove_slide_mut(slide_index) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  refresh_document(self)
+}
+
+///|
+pub fn PptxDocument::move_slide(
+  self : PptxDocument,
+  from_index : Int32,
+  to_index : Int32,
+) -> PptxDocument raise MoOfficeError {
+  self.prs.move_slide_mut(from_index, to_index) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  refresh_document(self)
+}
