@@ -1,4 +1,4 @@
-$ MOUI_SKIA_SKIA_INCLUDE=<cache> MOUI_SKIA_SKIA_LIB_DIR=<cache> MOUI_SKIA_STUB_LIB=<cache> LIBRARY_PATH=/tmp/mooffice-vulkan-dev moui agent screenshot --project . --out docs/images/moslide-m0.png --json
+$ ROOT="$PWD"; SKIA_CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"; MOUI_SKIA_SKIA_INCLUDE="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package" MOUI_SKIA_SKIA_LIB_DIR="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64" MOUI_SKIA_STUB_LIB="$SKIA_CACHE/stub-build/linux-skia-392403-10-291/libmoui_skia_stub.a" LIBRARY_PATH=/tmp/mooffice-vulkan-dev moui agent screenshot --project "$ROOT" --out "$ROOT/docs/images/moslide-m0.png" --json
 {
   "schemaVersion": 1,
   "ok": true,

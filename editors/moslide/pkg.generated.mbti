@@ -16,6 +16,8 @@ pub fn shape_px_rect(@mooffice_pptx.MoShape, Double, Double, Double) -> @core.Re
 
 pub fn slide_rect(Int64, Int64, @core.Rect) -> @core.Rect
 
+pub fn text_font(@mooffice_pptx.MoRun?, Double) -> @core.FontSpec
+
 // Errors
 
 // Types and methods

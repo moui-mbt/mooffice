@@ -295,7 +295,9 @@ fn text_color(run : @engine.MoRun?) -> @core.Color {
 }
 
 ///|
-fn text_font(run : @engine.MoRun?, font_px : Double) -> @core.FontSpec {
+/// Map a DTO run to a MoUI font spec, preserving size, weight, style, and
+/// the run's preferred font family.
+pub fn text_font(run : @engine.MoRun?, font_px : Double) -> @core.FontSpec {
   let families = match run {
     Some(run) =>
       match run.font_family {
@@ -351,6 +353,7 @@ fn draw_text_in_rect(
   font_px : Double,
   color : @core.Color,
   align : @core.TextAlign,
+  run : @engine.MoRun?,
 ) -> Unit {
   if text != "" && rect.size.width > 1.0 && rect.size.height > 1.0 {
     @views.draw_text(
@@ -358,7 +361,7 @@ fn draw_text_in_rect(
       @core.TextRun::new(
         text~,
         frame=rect,
-        font=text_font(None, font_px),
+        font=text_font(run, font_px),
         color~,
         align~,
       ),
@@ -405,6 +408,7 @@ fn draw_shape_text(
         font_px,
         text_color(first_run),
         text_align(paragraph.align),
+        first_run,
       )
     }
   }
@@ -444,6 +448,7 @@ fn draw_placeholder(
     12.0,
     @core.Color::rgba(r=0.34, g=0.39, b=0.47, a=1.0),
     @core.TextAlign::TextStart,
+    None,
   )
 }
 

@@ -45,7 +45,8 @@ app 逻辑可用于 native 与 wasm-gc。
 ## 渲染
 
 `editors/moslide/renderer.mbt` 只消费 DTO，将 EMU 几何按 canvas frame 等比缩放，使用
-MoUI `canvas` paint commands 绘制背景、填充、边框、椭圆/圆角矩形/线段、文本与旋转/翻转。
+MoUI `canvas` paint commands 绘制背景、填充、边框、椭圆/圆角矩形/线段、文本与旋转/翻转；
+文本保留字号、颜色、首个 run 的粗体/斜体/font family 与段落 alignment。
 交互渲染不使用 `pagelayout`；`pagelayout` 只保留给未来的只读/PDF 路径。
 
 图片在 M0 明确绘制占位框，不解码媒体；未知 shape 绘制标记，不假装支持。

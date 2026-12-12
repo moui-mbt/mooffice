@@ -88,7 +88,7 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
 裸 `moon test` 在 Linux 上会连带编译 MoUI 依赖里的 macOS/Windows C/Objective-C
 transient，本机缺少 Objective-C 前端时会以 `cannot execute 'cc1obj'` 失败。M0
 支持的 native 测试门禁是上面的三个 headless 包命令（engine、renderer、app）；
-CI 也使用同一条命令，结果为 10 passed / 0 failed。
+CI 也使用同一条命令，结果为 11 passed / 0 failed。
 
 已提交的 fixture 由 `tools/fixture/` 程序化生成，不依赖网络：
 
@@ -121,22 +121,27 @@ pptx model 能保留的未知部分，但不声明 full fidelity。
 
 - 图片/媒体不解码，canvas 只画占位框；M0 不解码视频、音频或嵌入对象。
 - 组合、表格、图表、SmartArt、复杂自定义几何、主题色精确回退等未实现。
-- 文本布局简化：每段只渲染拼接后的 run 文本，支持字号、颜色、粗体/斜体、
-  alignment；不实现 bullet、行距、autofit、竖排、艺术字等高级排版。
+- 文本布局简化：每段拼接为一段文本，采用首个 run 的字号、颜色、粗体/斜体、
+  font family 与段落 alignment；不实现 run 内混排、bullet、行距、autofit、
+  竖排、艺术字等高级排版。
 - 旋转与水平/垂直翻转按解析到的 transform 近似渲染；其他变换细节可能简化。
 - 渐变、pattern、theme/preset 颜色的精确解析受限；无法解析时使用中性回退。
+- `moonbitlang/pptx@0.2.1` 的 transform/颜色部分字段没有公开访问器，适配器通过其
+  `Show`/`Debug` 文本表示解析；升级上游版本时需要回归 fixture 与 renderer 测试。
 - 未知 OOXML 部分仅在上游 `moonbitlang/pptx` 能保留的范围内保留；不是完整保真编辑器。
 - 原生文件对话框不在 M0；打开文件依赖 CLI 参数，保存路径自动跟随来源或使用默认文件名。
-- 本机已验证 Linux native headless 包、wasm-gc check 与脚本入口；macOS/Windows
-  Skia 窗口未在当前机器实际启动验证。
+- 本机已验证 Linux headless 包、wasm-gc check 与 offscreen Skia 截图；Linux/macOS/
+  Windows 原生窗口入口未实际启动，实际窗口还需对应显示/GPU 与 Skia/Vulkan 依赖。
 
 ### CI 说明
 
 GitHub Actions 在 push/PR 上安装 pinned MoonBit 工具链，设置
 `MOUI_SKIA_DISABLE_PREBUILD_SKIA=1`，运行 `moon check --deny-warn`、wasm-gc check、
 三个 headless 包的 native `moon test` 与 `moon fmt --check`。CI 不打开原生窗口；
-Linux 上真实 Skia 链接所需的系统包可能因 runner 而异，因此 headless
-engine/app/renderer 测试是主要门禁。裸 `moon test` 不作为 CI 命令（原因见上）。
+runner 会安装 `pkg-config`、`wayland-protocols`、`libwayland-dev` 与 X11 头文件，
+供 MoUI 的 native prebuild 生成 Wayland 协议。Linux 上真实 Skia 链接所需的系统包
+可能因 runner 而异，因此 headless engine/app/renderer 测试是主要门禁。裸
+`moon test` 不作为 CI 命令（原因见上）。
 若后续需要真实窗口证据，应单独增加带 Skia 系统依赖的平台 job。
 
 ## English Summary
