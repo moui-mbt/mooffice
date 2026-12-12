@@ -1,0 +1,8 @@
+import {
+  "wzzc-dev/moui/views",
+  "wzzc-dev/moui/core",
+  "moonbitlang/core/math",
+  "moui-mbt/mooffice_pptx" @engine,
+}
+
+supported_targets = "+native+wasm-gc"

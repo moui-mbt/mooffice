@@ -1,0 +1,21 @@
+$ MOUI_SKIA_SKIA_INCLUDE=<cache> MOUI_SKIA_SKIA_LIB_DIR=<cache> MOUI_SKIA_STUB_LIB=<cache> LIBRARY_PATH=/tmp/mooffice-vulkan-dev moui agent screenshot --project . --out docs/images/moslide-m0.png --json
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "tool": "agent.screenshot",
+  "toolVersion": "0.10.7",
+  "project": {
+    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-m0",
+    "module": "moui-mbt/mooffice",
+    "app": "app"
+  },
+  "artifact": {
+    "path": "/home/chuang/orca/workspaces/mooffice/mooffice-m0/docs/images/moslide-m0.png",
+    "width": 2160,
+    "height": 1440,
+    "renderer": "skia",
+    "scheme": "light"
+  },
+  "diagnostics": []
+}
+[exit_code=0]

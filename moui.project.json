@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "mooffice",
+  "title": "MoSlide",
+  "module": "moui-mbt/mooffice",
+  "mouiVersion": "0.10.7",
+  "platforms": ["web", "macos", "windows", "linux"]
+}

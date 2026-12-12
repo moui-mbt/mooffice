@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/pptx/presentation",
+  "moonbitlang/pptx/slide",
+  "moonbitlang/pptx/oxml",
+  "moonbitlang/pptx/units",
+  "moonbitlang/x/fs",
+}
+
+supported_targets = "+native+wasm-gc"

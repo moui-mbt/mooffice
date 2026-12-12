@@ -1,0 +1,16 @@
+$ xvfb-run -a env MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moui agent screenshot --project . --out docs/images/moslide-m0.png --json
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "tool": "agent.screenshot",
+  "toolVersion": "0.10.7",
+  "error": {
+    "code": "screenshot_failed",
+    "message": "offscreen render failed (moon exit 134):\nWarning: [0029]\n   ╭─[ /home/chuang/orca/workspaces/mooffice/mooffice-m0/moui_screenshot_tmp/moon.pkg:4:3 ]\n   │\n 4 │   \"moonbitlang/core/json\",\n   │   ───────────┬───────────  \n   │              ╰───────────── Warning (unused_package): Unused package 'moonbitlang/core/json'\n───╯\nmoui screenshot: could not create the skia renderer\nPanicError\n    at moonbit_main (/home/chuang/orca/workspaces/mooffice/mooffice-m0/moui_screenshot_tmp/main.mbt:84)\n    at main (/home/chuang/orca/workspaces/mooffice/mooffice-m0/moui_screenshot_tmp/main.mbt:92)\n    at ??? (???:0)",
+    "hint": "",
+    "docs": [
+      "docs/agent-semantics.md"
+    ]
+  }
+}
+[exit_code=1]
