@@ -39,7 +39,15 @@ jobs:
         run: moon update
 
       - name: Install headless window build dependencies
-        run: sudo apt-get update && sudo apt-get install -y wayland-protocols
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            wayland-protocols \
+            libwayland-dev \
+            libx11-dev \
+            libxext-dev \
+            libxrandr-dev
 
       - name: Check native packages
         run: moon check --deny-warn
