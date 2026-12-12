@@ -38,6 +38,9 @@ jobs:
       - name: Resolve dependencies
         run: moon update
 
+      - name: Install headless window build dependencies
+        run: sudo apt-get update && sudo apt-get install -y wayland-protocols
+
       - name: Check native packages
         run: moon check --deny-warn
 
