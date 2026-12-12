@@ -87,6 +87,22 @@ pub(all) struct MoRun {
 }
 
 ///|
+/// Patch used by the editor toolbar. `None` means "leave unchanged".
+#derive(Eq, Debug)
+pub(all) struct MoRunFormat {
+  bold : Bool?
+  italic : Bool?
+  font_size_pt : Double?
+  color : MoColor?
+  align : MoAlign?
+}
+
+///|
+pub fn MoRunFormat::empty() -> MoRunFormat {
+  { bold: None, italic: None, font_size_pt: None, color: None, align: None, }
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct MoParagraph {
   runs : Array[MoRun]
@@ -137,6 +153,15 @@ pub(all) enum MoShapeKind {
   Line
   Image
   Unsupported(String)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoInsertKind {
+  InsertTextBox
+  InsertRectangle
+  InsertEllipse
+  InsertLine
 }
 
 ///|

@@ -86,6 +86,122 @@ pub fn shape_px_rect(
 }
 
 ///|
+/// The eight selection handles, in clockwise order from the top-left.
+#derive(Eq, Debug)
+pub(all) enum MoHandle {
+  TopLeft
+  Top
+  TopRight
+  Right
+  BottomRight
+  Bottom
+  BottomLeft
+  Left
+}
+
+///|
+pub fn handle_points(rect : @core.Rect) -> Array[(MoHandle, @core.Point)] {
+  let mid_x = rect.origin.x + rect.size.width / 2.0
+  let mid_y = rect.origin.y + rect.size.height / 2.0
+  [
+    (TopLeft, @core.Point::new(x=rect.origin.x, y=rect.origin.y)),
+    (Top, @core.Point::new(x=mid_x, y=rect.origin.y)),
+    (TopRight, @core.Point::new(x=rect.max_x(), y=rect.origin.y)),
+    (Right, @core.Point::new(x=rect.max_x(), y=mid_y)),
+    (BottomRight, @core.Point::new(x=rect.max_x(), y=rect.max_y())),
+    (Bottom, @core.Point::new(x=mid_x, y=rect.max_y())),
+    (BottomLeft, @core.Point::new(x=rect.origin.x, y=rect.max_y())),
+    (Left, @core.Point::new(x=rect.origin.x, y=mid_y)),
+  ]
+}
+
+///|
+/// Hit-test the topmost shape under a canvas-local point. Iteration runs in
+/// reverse so the visually topmost shape wins. A small pixel tolerance keeps
+/// zero-height lines selectable.
+pub fn hit_test_shape(
+  slide : @engine.MoSlide,
+  x : Double,
+  y : Double,
+  scale : Double,
+  origin_x : Double,
+  origin_y : Double,
+) -> Int32? {
+  let point = @core.Point::new(x~, y~)
+  let mut index = slide.shapes.length() - 1
+  while index >= 0 {
+    let shape = slide.shapes[index]
+    let rect = shape_px_rect(shape, scale, origin_x, origin_y)
+    let hit_rect = if shape.kind == @engine.Line {
+      rect.inflate(5.0)
+    } else {
+      rect
+    }
+    if hit_rect.contains(point) {
+      return Some(shape.id)
+    }
+    index = index - 1
+  }
+  None
+}
+
+///|
+pub fn hit_test_handle(
+  shape : @engine.MoShape,
+  x : Double,
+  y : Double,
+  scale : Double,
+  origin_x : Double,
+  origin_y : Double,
+) -> MoHandle? {
+  let rect = shape_px_rect(shape, scale, origin_x, origin_y)
+  let radius = 8.0
+  for entry in handle_points(rect) {
+    let (handle, point) = entry
+    let dx = x - point.x
+    let dy = y - point.y
+    if dx * dx + dy * dy <= radius * radius {
+      return Some(handle)
+    }
+  }
+  None
+}
+
+///|
+fn handle_cursor_color(handle : MoHandle) -> @core.Color {
+  match handle {
+    TopLeft | BottomRight => @core.Color::rgba(r=0.08, g=0.48, b=0.78, a=1.0)
+    _ => @core.Color::rgba(r=0.08, g=0.48, b=0.78, a=1.0)
+  }
+}
+
+///|
+/// Draw the selection frame and eight resize handles above slide content.
+/// This is a paint-only overlay; it never enters the document model.
+pub fn draw_selection(
+  ctx : @views.PaintContext,
+  shape : @engine.MoShape,
+  scale : Double,
+  origin_x : Double,
+  origin_y : Double,
+) -> Unit {
+  let rect = shape_px_rect(shape, scale, origin_x, origin_y)
+  let accent = @core.Color::rgba(r=0.05, g=0.48, b=0.78, a=1.0)
+  @views.stroke_rect(ctx, rect, accent, 1.5)
+  for entry in handle_points(rect) {
+    let (handle, point) = entry
+    let handle_rect = @core.Rect::new(
+      x=point.x - 4.5,
+      y=point.y - 4.5,
+      width=9.0,
+      height=9.0,
+    )
+    @views.fill_rect(ctx, handle_rect, @core.Color::white())
+    @views.stroke_rect(ctx, handle_rect, handle_cursor_color(handle), 1.5)
+  }
+}
+
+///|
 fn ellipse_verbs(rect : @core.Rect) -> Array[@core.PathVerb] {
   let rx = rect.size.width / 2.0
   let ry = rect.size.height / 2.0
@@ -505,8 +621,41 @@ pub fn draw_slide(
   slide_height_emu : Int64,
   frame : @core.Rect,
 ) -> Unit {
-  let page = slide_rect(slide_width_emu, slide_height_emu, frame)
-  let scale = fit_scale(slide_width_emu, slide_height_emu, frame, 28.0)
+  draw_slide_with_margin(
+    ctx, slide, slide_width_emu, slide_height_emu, frame, 28.0,
+  )
+}
+
+///|
+fn draw_slide_with_margin(
+  ctx : @views.PaintContext,
+  slide : @engine.MoSlide,
+  slide_width_emu : Int64,
+  slide_height_emu : Int64,
+  frame : @core.Rect,
+  margin : Double,
+) -> Unit {
+  let page = @core.Rect::new(
+    x=frame.origin.x +
+      (
+        frame.size.width -
+        slide_width_emu.to_double() *
+        fit_scale(slide_width_emu, slide_height_emu, frame, margin)
+      ) /
+      2.0,
+    y=frame.origin.y +
+      (
+        frame.size.height -
+        slide_height_emu.to_double() *
+        fit_scale(slide_width_emu, slide_height_emu, frame, margin)
+      ) /
+      2.0,
+    width=slide_width_emu.to_double() *
+      fit_scale(slide_width_emu, slide_height_emu, frame, margin),
+    height=slide_height_emu.to_double() *
+      fit_scale(slide_width_emu, slide_height_emu, frame, margin),
+  )
+  let scale = fit_scale(slide_width_emu, slide_height_emu, frame, margin)
   @views.push_clip(ctx, page)
   @views.fill_rect(ctx, page, slide_background(slide))
   for shape in slide.shapes {
@@ -518,5 +667,21 @@ pub fn draw_slide(
     page,
     @core.Color::rgba(r=0.72, g=0.76, b=0.82, a=1.0),
     1.0,
+  )
+}
+
+///|
+/// Render a real scaled slide thumbnail. `revision` is only used by the app
+/// cache; the paint path itself is deterministic from the DTO.
+pub fn draw_thumbnail(
+  ctx : @views.PaintContext,
+  slide : @engine.MoSlide,
+  slide_width_emu : Int64,
+  slide_height_emu : Int64,
+  frame : @core.Rect,
+) -> Unit {
+  @views.fill_rect(ctx, frame, @core.Color::rgba(r=0.88, g=0.90, b=0.94))
+  draw_slide_with_margin(
+    ctx, slide, slide_width_emu, slide_height_emu, frame, 2.0,
   )
 }

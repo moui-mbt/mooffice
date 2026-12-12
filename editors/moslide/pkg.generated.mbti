@@ -2,15 +2,26 @@
 package "moui-mbt/mooffice/editors/moslide"
 
 import {
+  "moonbitlang/core/debug",
   "moui-mbt/mooffice_pptx",
   "wzzc-dev/moui/core",
   "wzzc-dev/moui/views/common",
 }
 
 // Values
+pub fn draw_selection(@common.PaintContext, @mooffice_pptx.MoShape, Double, Double, Double) -> Unit
+
 pub fn draw_slide(@common.PaintContext, @mooffice_pptx.MoSlide, Int64, Int64, @core.Rect) -> Unit
 
+pub fn draw_thumbnail(@common.PaintContext, @mooffice_pptx.MoSlide, Int64, Int64, @core.Rect) -> Unit
+
 pub fn fit_scale(Int64, Int64, @core.Rect, Double) -> Double
+
+pub fn handle_points(@core.Rect) -> Array[(MoHandle, @core.Point)]
+
+pub fn hit_test_handle(@mooffice_pptx.MoShape, Double, Double, Double, Double, Double) -> MoHandle?
+
+pub fn hit_test_shape(@mooffice_pptx.MoSlide, Double, Double, Double, Double, Double) -> Int32?
 
 pub fn shape_px_rect(@mooffice_pptx.MoShape, Double, Double, Double) -> @core.Rect
 
@@ -21,6 +32,17 @@ pub fn text_font(@mooffice_pptx.MoRun?, Double) -> @core.FontSpec
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum MoHandle {
+  TopLeft
+  Top
+  TopRight
+  Right
+  BottomRight
+  Bottom
+  BottomLeft
+  Left
+}
 
 // Type aliases
 

@@ -83,3 +83,550 @@ test "undo restores the serialized pre-edit snapshot" {
   inspect(shape_text(slide, 2), content="MoOffice M0")
   inspect(undone.is_dirty(), content="true")
 }
+
+///|
+fn test_pointer(
+  x : Double,
+  y : Double,
+  phase : @core.PointerPhase,
+) -> @app.CanvasPointerInput {
+  { x, y, width: 1000.0, height: 700.0, phase, shift: false, }
+}
+
+///|
+fn test_key(key : String, shift : Bool) -> @app.CanvasKeyInput {
+  {
+    key,
+    code: "",
+    pressed: true,
+    repeat: false,
+    shift,
+    control: false,
+    alt: false,
+    meta: false,
+  }
+}
+
+///|
+fn test_canvas_slide_rect(model : @app.Model) -> @core.Rect {
+  let document = match model.document_opt() {
+    Some(document) => document
+    None => abort("document is not loaded")
+  }
+  @renderer.slide_rect(
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    @core.Rect::new(x=0.0, y=0.0, width=1000.0, height=700.0),
+  )
+}
+
+///|
+fn test_shape_frame(
+  model : @app.Model,
+  slide_index : Int32,
+  shape_id : Int32,
+) -> @engine.MoFrame? {
+  let document = match model.document_opt() {
+    Some(document) => document
+    None => return None
+  }
+  let slide = document.slide_at(slide_index) catch { _ => return None }
+  for shape in slide.shapes {
+    if shape.id == shape_id {
+      return Some(shape.frame)
+    }
+  }
+  None
+}
+
+///|
+fn test_shape_center(
+  model : @app.Model,
+  slide_index : Int32,
+  shape_id : Int32,
+) -> @core.Point {
+  let document = match model.document_opt() {
+    Some(document) => document
+    None => abort("document is not loaded")
+  }
+  let slide = document.slide_at(slide_index) catch {
+    _ => abort("slide is out of range")
+  }
+  let mut found : @engine.MoShape? = None
+  for shape in slide.shapes {
+    if shape.id == shape_id {
+      found = Some(shape)
+    }
+  }
+  let shape = match found {
+    Some(shape) => shape
+    None => abort("shape not found: " + shape_id.to_string())
+  }
+  let frame = @core.Rect::new(x=0.0, y=0.0, width=1000.0, height=700.0)
+  let scale = @renderer.fit_scale(
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    frame,
+    28.0,
+  )
+  let page = @renderer.slide_rect(
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    frame,
+  )
+  @core.Point::new(
+    x=page.origin.x +
+      (shape.frame.x_emu + shape.frame.cx_emu / 2L).to_double() * scale,
+    y=page.origin.y +
+      (shape.frame.y_emu + shape.frame.cy_emu / 2L).to_double() * scale,
+  )
+}
+
+///|
+fn click_at(model : @app.Model, point : @core.Point) -> @app.Model {
+  let down = @app.update(
+    model,
+    @app.CanvasPointer(test_pointer(point.x, point.y, @core.Down)),
+  )
+  @app.update(
+    down,
+    @app.CanvasPointer(test_pointer(point.x, point.y, @core.Up)),
+  )
+}
+
+///|
+fn click_shape(
+  model : @app.Model,
+  slide_index : Int32,
+  shape_id : Int32,
+) -> @app.Model {
+  let on_slide = @app.update(model, @app.SelectSlide(slide_index))
+  let point = test_shape_center(on_slide, slide_index, shape_id)
+  click_at(on_slide, point)
+}
+
+///|
+test "click selects a shape and clicking empty slide area clears selection" {
+  let model = @app.Model::new()
+  let selected = click_shape(model, 0, 2)
+  inspect(selected.selected_shape_id() == Some(2), content="true")
+  let page = test_canvas_slide_rect(selected)
+  let empty = @core.Point::new(
+    x=page.origin.x + page.size.width * 0.92,
+    y=page.origin.y + page.size.height * 0.92,
+  )
+  let cleared = click_at(selected, empty)
+  inspect(cleared.selected_shape_id() is None, content="true")
+}
+
+///|
+test "pointer drag moves a shape, records one undo step, and undo/redo return frames" {
+  let model = click_shape(@app.Model::new(), 0, 2)
+  let initial = match test_shape_frame(model, 0, 2) {
+    Some(frame) => frame
+    None => fail("title shape missing")
+  }
+  let center = test_shape_center(model, 0, 2)
+  let down = @app.update(
+    model,
+    @app.CanvasPointer(test_pointer(center.x, center.y, @core.Down)),
+  )
+  let moved = @app.update(
+    down,
+    @app.CanvasPointer(
+      test_pointer(center.x + 36.0, center.y + 24.0, @core.Move),
+    ),
+  )
+  let released = @app.update(
+    moved,
+    @app.CanvasPointer(test_pointer(center.x + 36.0, center.y + 24.0, @core.Up)),
+  )
+  let moved_frame = match test_shape_frame(released, 0, 2) {
+    Some(frame) => frame
+    None => fail("title shape missing after drag")
+  }
+  inspect(moved_frame.x_emu > initial.x_emu, content="true")
+  inspect(moved_frame.y_emu > initial.y_emu, content="true")
+  inspect(released.undo_length(), content="1")
+  inspect(released.is_dirty(), content="true")
+
+  let undone = @app.update(released, @app.Undo)
+  let restored = match test_shape_frame(undone, 0, 2) {
+    Some(frame) => frame
+    None => fail("title shape missing after undo")
+  }
+  inspect(restored == initial, content="true")
+  inspect(undone.redo_length(), content="1")
+
+  let redone = @app.update(undone, @app.Redo)
+  let again = match test_shape_frame(redone, 0, 2) {
+    Some(frame) => frame
+    None => fail("title shape missing after redo")
+  }
+  inspect(again == moved_frame, content="true")
+}
+
+///|
+test "resize math enforces minimum size and preserves image aspect" {
+  let initial : @engine.MoFrame = {
+    x_emu: 100000L,
+    y_emu: 200000L,
+    cx_emu: 1000000L,
+    cy_emu: 500000L,
+    rotation_deg: 0.0,
+    flip_h: false,
+    flip_v: false,
+  }
+  let minimum = @app.resize_frame(
+    initial,
+    @renderer.BottomRight,
+    -5000000L,
+    -5000000L,
+    127000L,
+    127000L,
+    false,
+  )
+  inspect(minimum.cx_emu, content="127000")
+  inspect(minimum.cy_emu, content="127000")
+  inspect(minimum.x_emu, content="100000")
+  inspect(minimum.y_emu, content="200000")
+
+  let aspect = @app.resize_frame(
+    initial,
+    @renderer.BottomRight,
+    1000000L,
+    0L,
+    127000L,
+    127000L,
+    true,
+  )
+  inspect(aspect.cx_emu, content="2000000")
+  inspect(aspect.cy_emu, content="1000000")
+}
+
+///|
+test "corner handle drag resizes the selected shape and undo restores it" {
+  let selected = click_shape(@app.Model::new(), 0, 3)
+  let shape = match selected.selected_shape() {
+    Some(shape) => shape
+    None => fail("subtitle shape not selected")
+  }
+  let document = match selected.document_opt() {
+    Some(document) => document
+    None => fail("document is not loaded")
+  }
+  let frame = @core.Rect::new(x=0.0, y=0.0, width=1000.0, height=700.0)
+  let scale = @renderer.fit_scale(
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    frame,
+    28.0,
+  )
+  let page = @renderer.slide_rect(
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    frame,
+  )
+  let shape_rect = @renderer.shape_px_rect(
+    shape,
+    scale,
+    page.origin.x,
+    page.origin.y,
+  )
+  let handle = @core.Point::new(x=shape_rect.max_x(), y=shape_rect.max_y())
+  let initial = shape.frame
+  let down = @app.update(
+    selected,
+    @app.CanvasPointer(test_pointer(handle.x, handle.y, @core.Down)),
+  )
+  let resized = @app.update(
+    down,
+    @app.CanvasPointer(
+      test_pointer(handle.x + 24.0, handle.y + 12.0, @core.Move),
+    ),
+  )
+  let released = @app.update(
+    resized,
+    @app.CanvasPointer(test_pointer(handle.x + 24.0, handle.y + 12.0, @core.Up)),
+  )
+  let updated = match test_shape_frame(released, 0, 3) {
+    Some(frame) => frame
+    None => fail("subtitle shape missing after resize")
+  }
+  inspect(updated.cx_emu > initial.cx_emu, content="true")
+  inspect(updated.cy_emu > initial.cy_emu, content="true")
+  inspect(released.undo_length(), content="1")
+  let undone = @app.update(released, @app.Undo)
+  let restored = match test_shape_frame(undone, 0, 3) {
+    Some(frame) => frame
+    None => fail("subtitle shape missing after undo")
+  }
+  inspect(restored == initial, content="true")
+}
+
+///|
+test "arrow keys nudge small and Shift+arrow nudge larger" {
+  let selected = click_shape(@app.Model::new(), 0, 2)
+  let initial = match test_shape_frame(selected, 0, 2) {
+    Some(frame) => frame
+    None => fail("title shape missing")
+  }
+  let small = @app.update(
+    selected,
+    @app.CanvasKey(test_key("ArrowRight", false)),
+  )
+  let small_frame = match test_shape_frame(small, 0, 2) {
+    Some(frame) => frame
+    None => fail("title shape missing after nudge")
+  }
+  inspect(small_frame.x_emu - initial.x_emu, content="127000")
+  inspect(small_frame.y_emu == initial.y_emu, content="true")
+
+  let large = @app.update(small, @app.CanvasKey(test_key("ArrowDown", true)))
+  let large_frame = match test_shape_frame(large, 0, 2) {
+    Some(frame) => frame
+    None => fail("title shape missing after large nudge")
+  }
+  inspect(large_frame.y_emu - small_frame.y_emu, content="635000")
+}
+
+///|
+test "Delete removes the selected shape and undo restores it" {
+  let selected = click_shape(@app.Model::new(), 0, 2)
+  let deleted = @app.update(selected, @app.CanvasKey(test_key("Delete", false)))
+  let slide = match deleted.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared")
+  }
+  inspect(shape_text(slide, 2), content="")
+  inspect(deleted.undo_length(), content="1")
+  let restored = @app.update(deleted, @app.Undo)
+  let restored_slide = match restored.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared after undo")
+  }
+  inspect(shape_text(restored_slide, 2), content="MoOffice M0")
+}
+
+///|
+test "duplicate selects a new shape and z-order commands change shape order" {
+  let selected = click_shape(@app.Model::new(), 1, 3)
+  let duplicated = @app.update(selected, @app.DuplicateShape)
+  let duplicated_id = match duplicated.selected_shape_id() {
+    Some(id) => id
+    None => fail("duplicate did not select a shape")
+  }
+  inspect(duplicated_id == 3, content="false")
+  let slide = match duplicated.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared")
+  }
+  inspect(slide.shapes.length(), content="7")
+  let mut duplicate_z = -1
+  for shape in slide.shapes {
+    if shape.id == duplicated_id {
+      duplicate_z = shape.z
+    }
+  }
+  inspect(duplicate_z, content="6")
+
+  let sent_back = @app.update(duplicated, @app.SendBackward)
+  let slide = match sent_back.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared after z-order command")
+  }
+  inspect(slide.shapes[5].id, content=duplicated_id.to_string())
+  let forwarded = @app.update(sent_back, @app.BringForward)
+  let slide = match forwarded.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared after bring forward")
+  }
+  inspect(slide.shapes[6].id, content=duplicated_id.to_string())
+}
+
+///|
+test "any non-title text shape can be edited in place and canceled safely" {
+  let selected = click_shape(@app.Model::new(), 1, 3)
+  let editing = @app.update(selected, @app.StartTextEditSelected)
+  inspect(editing.is_editing(), content="true")
+  inspect(editing.editing_shape(), content="3")
+  let typed = @app.update(editing, @app.TextDraftChanged("正文 M1 已编辑"))
+  let committed = @app.update(typed, @app.CommitText)
+  inspect(committed.is_editing(), content="false")
+  let slide = match committed.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared")
+  }
+  inspect(shape_text(slide, 3), content="正文 M1 已编辑")
+  inspect(shape_text(slide, 2), content="M0 vertical spike")
+
+  let editing_again = @app.update(committed, @app.StartTextEditSelected)
+  let typed_again = @app.update(
+    editing_again,
+    @app.TextDraftChanged("不应提交"),
+  )
+  let canceled = @app.update(typed_again, @app.CancelTextEdit)
+  let slide = match canceled.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared after cancel")
+  }
+  inspect(shape_text(slide, 3), content="正文 M1 已编辑")
+  inspect(canceled.history_length(), content="1")
+}
+
+///|
+test "formatting commands apply bold italic size color and alignment" {
+  let selected = click_shape(@app.Model::new(), 0, 3)
+  let bold = @app.update(selected, @app.ToggleBold)
+  let italic = @app.update(bold, @app.ToggleItalic)
+  let sized = @app.update(italic, @app.ChangeFontSize(2.0))
+  let colored = @app.update(sized, @app.SetTextColor(1))
+  let aligned = @app.update(colored, @app.SetAlignment(@engine.Center))
+  let shape = match aligned.selected_shape() {
+    Some(shape) => shape
+    None => fail("subtitle shape disappeared")
+  }
+  inspect(shape.paragraphs[0].runs[0].bold, content="true")
+  inspect(shape.paragraphs[0].runs[0].italic, content="true")
+  inspect(shape.paragraphs[0].runs[0].font_size_pt, content="22")
+  inspect(shape.paragraphs[0].align == @engine.Center, content="true")
+  match shape.paragraphs[0].runs[0].color {
+    Some(color) => inspect(color.r > 0.7, content="true")
+    None => fail("text color was not applied")
+  }
+}
+
+///|
+test "slide add duplicate delete and move update selection and undo" {
+  let model = @app.Model::new()
+  let added = @app.update(model, @app.AddSlide)
+  inspect(added.slide_count(), content="3")
+  inspect(added.current_slide_title() != "", content="true")
+  inspect(added.is_dirty(), content="true")
+  inspect(
+    added.thumbnail_cache_revision() == added.revision_value(),
+    content="true",
+  )
+
+  let duplicated = @app.update(added, @app.DuplicateSlide)
+  inspect(duplicated.slide_count(), content="4")
+  let moved_up = @app.update(duplicated, @app.MoveSlideUp)
+  inspect(moved_up.slide_count(), content="4")
+  let moved_down = @app.update(moved_up, @app.MoveSlideDown)
+  inspect(moved_down.slide_count(), content="4")
+  let deleted = @app.update(moved_down, @app.DeleteSlide)
+  inspect(deleted.slide_count(), content="3")
+
+  let undone = @app.update(deleted, @app.Undo)
+  inspect(undone.slide_count(), content="4")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(redone.slide_count(), content="3")
+}
+
+///|
+test "last slide cannot be deleted" {
+  let one_slide = @app.update(
+    @app.update(@app.Model::new(), @app.DeleteSlide),
+    @app.DeleteSlide,
+  )
+  inspect(one_slide.slide_count(), content="1")
+  let refused = @app.update(one_slide, @app.DeleteSlide)
+  inspect(refused.slide_count(), content="1")
+}
+
+///|
+test "undo history is capped at 50 snapshots" {
+  let selected = click_shape(@app.Model::new(), 0, 3)
+  let mut model = selected
+  for _ in 0..<55 {
+    model = @app.update(model, @app.ToggleBold)
+  }
+  inspect(model.undo_length(), content="50")
+  for _ in 0..<50 {
+    model = @app.update(model, @app.Undo)
+  }
+  inspect(model.undo_length(), content="0")
+  inspect(model.redo_length(), content="50")
+}
+
+///|
+test "save after undo writes the reverted text" {
+  let selected = click_shape(@app.Model::new(), 0, 2)
+  let editing = @app.update(selected, @app.StartTextEditSelected)
+  let typed = @app.update(editing, @app.TextDraftChanged("临时标题"))
+  let committed = @app.update(typed, @app.CommitText)
+  let undone = @app.update(committed, @app.Undo)
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (_path, bytes) => {
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(undone, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @engine.PptxDocument::load(payloads[0]) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let slide = reopened.slide_at(0) catch {
+    error => fail("slide load failed: " + error.to_string())
+  }
+  inspect(shape_text(slide, 2), content="MoOffice M0")
+}
+
+///|
+test "save and reopen preserve edited text, moved frame, and added slide" {
+  let selected = click_shape(@app.Model::new(), 1, 3)
+  let editing = @app.update(selected, @app.StartTextEditSelected)
+  let typed = @app.update(editing, @app.TextDraftChanged("M1 round-trip body"))
+  let committed = @app.update(typed, @app.CommitText)
+  let center = test_shape_center(committed, 1, 3)
+  let down = @app.update(
+    committed,
+    @app.CanvasPointer(test_pointer(center.x, center.y, @core.Down)),
+  )
+  let moved = @app.update(
+    down,
+    @app.CanvasPointer(
+      test_pointer(center.x + 32.0, center.y + 20.0, @core.Move),
+    ),
+  )
+  let released = @app.update(
+    moved,
+    @app.CanvasPointer(test_pointer(center.x + 32.0, center.y + 20.0, @core.Up)),
+  )
+  let with_slide = @app.update(released, @app.AddSlide)
+  let moved_frame = match test_shape_frame(with_slide, 1, 3) {
+    Some(frame) => frame
+    None => fail("body shape missing")
+  }
+  let payloads : Array[FixedArray[Byte]] = []
+  let paths : Array[String] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (path, bytes) => {
+    paths.push(path)
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(with_slide, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  inspect(paths.length(), content="1")
+  let reopened = @engine.PptxDocument::load(payloads[0]) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  inspect(reopened.slide_count(), content="3")
+  let slide = reopened.slide_at(1) catch {
+    error => fail("body slide load failed: " + error.to_string())
+  }
+  inspect(shape_text(slide, 3), content="M1 round-trip body")
+  let roundtrip_frame = match
+    test_shape_frame(
+      @app.Model::new(initial_bytes=Some(Bytes::from_array(payloads[0]))),
+      1,
+      3,
+    ) {
+    Some(frame) => frame
+    None => fail("body shape missing after reopen")
+  }
+  inspect(roundtrip_frame.x_emu == moved_frame.x_emu, content="true")
+  inspect(roundtrip_frame.y_emu == moved_frame.y_emu, content="true")
+  inspect(roundtrip_frame.cx_emu == moved_frame.cx_emu, content="true")
+  inspect(roundtrip_frame.cy_emu == moved_frame.cy_emu, content="true")
+}

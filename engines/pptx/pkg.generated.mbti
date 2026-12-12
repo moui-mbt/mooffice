@@ -58,6 +58,14 @@ pub(all) struct MoFrame {
 pub fn MoFrame::empty() -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) enum MoInsertKind {
+  InsertTextBox
+  InsertRectangle
+  InsertEllipse
+  InsertLine
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct MoLine {
   color : MoColor
   width_emu : Int64
@@ -79,6 +87,16 @@ pub(all) struct MoRun {
   italic : Bool
   font_family : String?
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoRunFormat {
+  bold : Bool?
+  italic : Bool?
+  font_size_pt : Double?
+  color : MoColor?
+  align : MoAlign?
+}
+pub fn MoRunFormat::empty() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoShape {
@@ -114,11 +132,21 @@ pub(all) struct MoSlide {
 pub(all) struct PptxDocument {
   // private fields
 }
+pub fn PptxDocument::add_blank_slide(Self) -> (Self, Int32) raise MoOfficeError
+pub fn PptxDocument::delete_shape(Self, Int32, Int32) -> Self raise MoOfficeError
 pub fn PptxDocument::demo() -> Self raise MoOfficeError
+pub fn PptxDocument::duplicate_shape(Self, Int32, Int32) -> (Self, Int32) raise MoOfficeError
+pub fn PptxDocument::duplicate_slide(Self, Int32) -> (Self, Int32) raise MoOfficeError
 pub fn PptxDocument::edit_text(Self, Int32, Int32, String) -> Self raise MoOfficeError
+pub fn PptxDocument::format_shape(Self, Int32, Int32, MoRunFormat) -> Self raise MoOfficeError
+pub fn PptxDocument::insert_shape(Self, Int32, MoInsertKind, MoFrame, String) -> (Self, Int32) raise MoOfficeError
 pub fn PptxDocument::load(FixedArray[Byte]) -> Self raise MoOfficeError
 pub fn PptxDocument::load_path(String) -> Self raise MoOfficeError
+pub fn PptxDocument::move_shape_to_index(Self, Int32, Int32, Int32) -> Self raise MoOfficeError
+pub fn PptxDocument::move_slide(Self, Int32, Int32) -> Self raise MoOfficeError
+pub fn PptxDocument::remove_slide(Self, Int32) -> Self raise MoOfficeError
 pub fn PptxDocument::save(Self) -> FixedArray[Byte] raise MoOfficeError
+pub fn PptxDocument::set_shape_frame(Self, Int32, Int32, MoFrame) -> Self raise MoOfficeError
 pub fn PptxDocument::slide_at(Self, Int32) -> MoSlide raise MoOfficeError
 pub fn PptxDocument::slide_count(Self) -> Int32
 pub fn PptxDocument::slide_height_emu(Self) -> Int64
