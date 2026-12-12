@@ -1,0 +1,130 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moui-mbt/mooffice_pptx"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn demo_bytes() -> FixedArray[Byte] raise MoOfficeError
+
+// Errors
+pub(all) suberror MoOfficeError {
+  LoadFailed(String)
+  SaveFailed(String)
+  EditFailed(String)
+  BuildFailed(String)
+}
+pub fn MoOfficeError::to_string(Self) -> String
+pub impl Show for MoOfficeError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum MoAlign {
+  Left
+  Center
+  Right
+  Justify
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoColor {
+  r : Double
+  g : Double
+  b : Double
+  a : Double
+}
+pub fn MoColor::black() -> Self
+pub fn MoColor::new(Double, Double, Double, a? : Double) -> Self
+pub fn MoColor::white() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoFill {
+  NoFill
+  Solid(MoColor)
+  Unsupported(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoFrame {
+  x_emu : Int64
+  y_emu : Int64
+  cx_emu : Int64
+  cy_emu : Int64
+  rotation_deg : Double
+  flip_h : Bool
+  flip_v : Bool
+}
+pub fn MoFrame::empty() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoLine {
+  color : MoColor
+  width_emu : Int64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoParagraph {
+  runs : Array[MoRun]
+  align : MoAlign
+}
+pub fn MoParagraph::plain_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoRun {
+  text : String
+  font_size_pt : Double
+  color : MoColor?
+  bold : Bool
+  italic : Bool
+  font_family : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoShape {
+  id : Int32
+  name : String
+  frame : MoFrame
+  kind : MoShapeKind
+  fill : MoFill
+  line : MoLine?
+  paragraphs : Array[MoParagraph]
+  z : Int32
+}
+pub fn MoShape::plain_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoShapeKind {
+  Text
+  Rect
+  RoundRect
+  Ellipse
+  Line
+  Image
+  Unsupported(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoSlide {
+  title : String?
+  background : MoFill
+  shapes : Array[MoShape]
+}
+
+pub(all) struct PptxDocument {
+  // private fields
+}
+pub fn PptxDocument::demo() -> Self raise MoOfficeError
+pub fn PptxDocument::edit_text(Self, Int32, Int32, String) -> Self raise MoOfficeError
+pub fn PptxDocument::load(FixedArray[Byte]) -> Self raise MoOfficeError
+pub fn PptxDocument::load_path(String) -> Self raise MoOfficeError
+pub fn PptxDocument::save(Self) -> FixedArray[Byte] raise MoOfficeError
+pub fn PptxDocument::slide_at(Self, Int32) -> MoSlide raise MoOfficeError
+pub fn PptxDocument::slide_count(Self) -> Int32
+pub fn PptxDocument::slide_height_emu(Self) -> Int64
+pub fn PptxDocument::slide_width_emu(Self) -> Int64
+pub fn PptxDocument::slides(Self) -> Array[MoSlide]
+
+// Type aliases
+
+// Traits

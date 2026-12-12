@@ -1,0 +1,46 @@
+///|
+fn read_initial_bytes(path : String) -> Bytes? {
+  if path == "" {
+    return None
+  }
+  let bytes = @fs.read_file_to_bytes(path) catch {
+    @fs.IOError(message) => {
+      println("无法打开 \{path}: \{message}")
+      return None
+    }
+  }
+  Some(bytes)
+}
+
+///|
+fn write_saved_bytes(
+  path : String,
+  bytes : FixedArray[Byte],
+) -> Result[Unit, String] {
+  @fs.write_bytes_to_file(path, Bytes::from_array(bytes)) catch {
+    @fs.IOError(message) => return Err(message)
+  }
+  Ok(())
+}
+
+///|
+fn main {
+  let args = @env.args()
+  let initial_path = if args.length() > 1 { args[1] } else { "" }
+  let initial_bytes = read_initial_bytes(initial_path)
+  let runtime = @runtime.new_program_with_dimensions(
+    program=@app.program_with_file(
+      initial_path~,
+      initial_bytes~,
+      save=write_saved_bytes,
+    ),
+    width=1200.0,
+    height=760.0,
+  )
+  @apphost.run_app("MoSlide", runtime)
+  .render_all(
+    @render_skia.from_env(platform=@render_skia.NativeGpuPlatform::Linux),
+  )
+  .backend(@platform_host.entry())
+  .run()
+}

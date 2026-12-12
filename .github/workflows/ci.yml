@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MOUI_SKIA_DISABLE_PREBUILD_SKIA: "1"
+
+jobs:
+  check:
+    name: MoonBit checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up MoonBit
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import json; print(json.load(open(".moonbit-toolchain"))["moonc"])')"
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s "$version"
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+          "$HOME/.moon/bin/moon" version --all
+
+      - name: Resolve dependencies
+        run: moon update
+
+      - name: Install headless window build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            wayland-protocols \
+            libwayland-dev \
+            libx11-dev \
+            libxext-dev \
+            libxrandr-dev
+
+      - name: Check native packages
+        run: moon check --deny-warn
+
+      - name: Check wasm-gc packages
+        run: moon check --target wasm-gc --deny-warn
+
+      - name: Run native tests
+        run: >-
+          moon test
+          -p moui-mbt/mooffice_pptx
+          -p moui-mbt/mooffice/editors/moslide
+          -p moui-mbt/mooffice/app
+          --target native
+
+      - name: Check formatting
+        run: moon fmt --check

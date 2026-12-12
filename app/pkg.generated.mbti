@@ -1,0 +1,51 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moui-mbt/mooffice/app"
+
+import {
+  "moui-mbt/mooffice_pptx",
+  "wzzc-dev/moui/core",
+}
+
+// Values
+pub fn program() -> @core.Program[Model, Msg]
+
+pub fn program_with_file(initial_path? : String, initial_bytes? : Bytes?, save~ : (String, FixedArray[Byte]) -> Result[Unit, String]) -> @core.Program[Model, Msg]
+
+pub fn update(Model, Msg) -> Model
+
+pub fn update_with_save(Model, Msg, (String, FixedArray[Byte]) -> Result[Unit, String]) -> Model
+
+pub fn view(Model, @core.Size) -> @core.View[Msg]
+
+// Errors
+
+// Types and methods
+pub struct Model {
+  // private fields
+}
+pub fn Model::current_slide(Self) -> @mooffice_pptx.MoSlide?
+pub fn Model::current_slide_title(Self) -> String
+pub fn Model::document_opt(Self) -> @mooffice_pptx.PptxDocument?
+pub fn Model::editing_shape(Self) -> Int32
+pub fn Model::history_length(Self) -> Int32
+pub fn Model::is_dirty(Self) -> Bool
+pub fn Model::is_editing(Self) -> Bool
+pub fn Model::new(initial_path? : String, initial_bytes? : Bytes?) -> Self
+pub fn Model::save_path_value(Self) -> String
+pub fn Model::slide_count(Self) -> Int32
+
+pub(all) enum Msg {
+  LoadDemo
+  LoadBytes(Bytes)
+  SelectSlide(Int32)
+  StartTitleEdit
+  TitleDraftChanged(String)
+  CommitTitle
+  CancelTitleEdit
+  Save
+  Undo
+}
+
+// Type aliases
+
+// Traits

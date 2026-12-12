@@ -1,0 +1,13 @@
+name = "moui-mbt/mooffice"
+
+version = "0.1.0"
+
+preferred_target = "native"
+
+import {
+  "wzzc-dev/moui@0.10.7",
+  "wzzc-dev/moui_web_renderer@0.10.7",
+  "wzzc-dev/moui_skia_renderer@0.10.7",
+  "moui-mbt/mooffice_pptx@0.1.0",
+  "moonbitlang/x@0.5.6",
+}

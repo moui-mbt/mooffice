@@ -1,0 +1,21 @@
+$ ROOT="$PWD"; SKIA_CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"; MOUI_SKIA_SKIA_INCLUDE="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package" MOUI_SKIA_SKIA_LIB_DIR="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64" MOUI_SKIA_STUB_LIB="$SKIA_CACHE/stub-build/linux-skia-392403-10-291/libmoui_skia_stub.a" LIBRARY_PATH=/tmp/mooffice-vulkan-dev moui agent screenshot --project "$ROOT" --out "$ROOT/docs/images/moslide-m0.png" --json
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "tool": "agent.screenshot",
+  "toolVersion": "0.10.7",
+  "project": {
+    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-m0",
+    "module": "moui-mbt/mooffice",
+    "app": "app"
+  },
+  "artifact": {
+    "path": "/home/chuang/orca/workspaces/mooffice/mooffice-m0/docs/images/moslide-m0.png",
+    "width": 2160,
+    "height": 1440,
+    "renderer": "skia",
+    "scheme": "light"
+  },
+  "diagnostics": []
+}
+[exit_code=0]
