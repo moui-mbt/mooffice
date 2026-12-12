@@ -1,0 +1,6 @@
+import {
+  "wzzc-dev/moui",
+  "moui-mbt/mooffice/app",
+}
+
+supported_targets = "+native"

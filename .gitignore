@@ -3,6 +3,7 @@
 /_build/
 /.moon/
 .mooncakes/
+.repos/
 .skia-cache/
 .skia-dry-run/
 .moui/

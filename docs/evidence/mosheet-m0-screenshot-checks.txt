@@ -1,0 +1,27 @@
+MoSheet M0 screenshot checks
+
+Artifact: docs/images/mosheet-m0.png
+Geometry: 2160x1440 RGBA PNG
+SHA-256: 84d0bf6df4891e32fcdf1121dae47f41a1cf69ef3aa22abc01e3edf8eca85b2d
+
+ImageMagick identify reported:
+  PNG 2160x1440, 8-bit/color RGBA, non-interlaced
+  Colorspace: sRGB
+
+Tesseract OCR (chi_sim+eng, psm 6) excerpt:
+  WRT | RE HS = «RB = 100% )~— KK
+  fx A4 C)K 4838 - MoSheet MO {8 CJK B4R48 - MoShe
+  A B Cc D E F G H
+  SR A RH
+  2 4E%R 120 80 200
+  3 Em 95.5 104.5 200
+  oxeae - 42 58 100
+  5 Bit 257.5 242.5 500
+  6 AR TRUE
+  7 @r xt =SUM(B2:B
+  ...
+  MoSheet - 2x8 (2/2) TRA4 AiR 86H 1/ BRO }8= RK 100% 9 BREE ARF)
+
+The OCR line for the formula bar contains the selected A4 address and the
+clearly rendered CJK edited text; the grid/formula/tab/status lines are present
+as well. The committed raw JSON is in mosheet-m0-screenshot-skia.txt.

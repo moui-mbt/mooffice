@@ -37,7 +37,7 @@ fn main {
     width=1200.0,
     height=760.0,
   )
-  @apphost.run_app("MoSlide", runtime)
+  @apphost.run_app("MoOffice", runtime)
   .render_all(
     @render_skia.from_env(platform=@render_skia.NativeGpuPlatform::MacOS),
   )

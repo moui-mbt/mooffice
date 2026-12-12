@@ -1,0 +1,99 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moui-mbt/mooffice_xlsx_stub"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn demo_bytes() -> FixedArray[Byte] raise MoXlsxError
+
+pub let excel_max_cols : Int32
+
+pub let excel_max_rows : Int32
+
+// Errors
+pub(all) suberror MoXlsxError {
+  LoadFailed(String)
+  SaveFailed(String)
+  EditFailed(String)
+  BuildFailed(String)
+}
+pub fn MoXlsxError::to_string(Self) -> String
+pub impl Show for MoXlsxError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct MoCell {
+  address : MoCellAddress
+  raw : String
+  display : String
+  formula : String?
+  kind : MoCellKind
+  style : MoCellStyle
+}
+pub fn MoCell::edit_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoCellAddress {
+  row : Int32
+  col : Int32
+}
+pub fn MoCellAddress::new(Int32, Int32) -> Self
+pub fn MoCellAddress::ref_name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoCellKind {
+  Empty
+  Text
+  Number
+  Bool
+  Formula
+  ErrorCell
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoCellStyle {
+  bold : Bool
+  italic : Bool
+  font_size_pt : Double?
+  font_family : String?
+  fill_hex : String?
+  align : String?
+}
+pub fn MoCellStyle::plain() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoSheet {
+  name : String
+  row_count : Int32
+  col_count : Int32
+  hidden : Bool
+  cells : Map[String, MoCell]
+}
+pub fn MoSheet::cell(Self, Int32, Int32) -> MoCell?
+pub fn MoSheet::cell_count(Self) -> Int32
+pub fn MoSheet::last_used_col(Self) -> Int32
+pub fn MoSheet::last_used_row(Self) -> Int32
+
+pub struct MoWorkbook {
+  // private fields
+}
+pub fn MoWorkbook::active_sheet_index(Self) -> Int32
+pub fn MoWorkbook::cell_at(Self, Int32, Int32, Int32) -> MoCell?
+pub fn MoWorkbook::demo() -> Self raise MoXlsxError
+pub fn MoWorkbook::load(FixedArray[Byte]) -> Self raise MoXlsxError
+pub fn MoWorkbook::load_path(String) -> Self raise MoXlsxError
+pub fn MoWorkbook::save(Self) -> FixedArray[Byte] raise MoXlsxError
+pub fn MoWorkbook::save_path(Self, String) -> Unit raise MoXlsxError
+pub fn MoWorkbook::set_active_sheet(Self, Int32) -> Unit raise MoXlsxError
+pub fn MoWorkbook::set_cell(Self, Int32, Int32, Int32, String) -> Unit raise MoXlsxError
+pub fn MoWorkbook::set_cell_rc(Self, Int32, Int32, Int32, String) -> Unit raise MoXlsxError
+pub fn MoWorkbook::sheet_at(Self, Int32) -> MoSheet raise MoXlsxError
+pub fn MoWorkbook::sheet_count(Self) -> Int32
+pub fn MoWorkbook::sheet_names(Self) -> Array[String]
+pub fn MoWorkbook::sheets(Self) -> Array[MoSheet]
+
+// Type aliases
+
+// Traits

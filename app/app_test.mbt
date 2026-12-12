@@ -206,6 +206,39 @@ fn click_shape(
 }
 
 ///|
+fn test_sheet_pointer(
+  x : Double,
+  y : Double,
+  phase : @core.PointerPhase,
+) -> @app.SheetPointerInput {
+  {
+    x,
+    y,
+    width: 900.0,
+    height: 520.0,
+    phase,
+    wheel_x: 0.0,
+    wheel_y: 0.0,
+    control: false,
+    shift: false,
+  }
+}
+
+///|
+fn test_sheet_key(key : String, shift : Bool) -> @app.CanvasKeyInput {
+  {
+    key,
+    code: "",
+    pressed: true,
+    repeat: false,
+    shift,
+    control: false,
+    alt: false,
+    meta: false,
+  }
+}
+
+///|
 test "click selects a shape and clicking empty slide area clears selection" {
   let model = @app.Model::new()
   let selected = click_shape(model, 0, 2)
@@ -629,4 +662,218 @@ test "save and reopen preserve edited text, moved frame, and added slide" {
   inspect(roundtrip_frame.y_emu == moved_frame.y_emu, content="true")
   inspect(roundtrip_frame.cx_emu == moved_frame.cx_emu, content="true")
   inspect(roundtrip_frame.cy_emu == moved_frame.cy_emu, content="true")
+}
+
+///|
+test "document switch loads sheet demo and keeps MoSlide available" {
+  let model = @app.Model::new()
+  let sheet = @app.update(model, @app.SwitchDocument(@app.MoSheet))
+  inspect(sheet.document_kind() == @app.MoSheet, content="true")
+  inspect(sheet.sheet_count(), content="2")
+  inspect(sheet.sheet_names() == ["概览", "数据"], content="true")
+  inspect(sheet.active_sheet_index(), content="0")
+
+  let slide = @app.update(sheet, @app.SwitchDocument(@app.MoSlide))
+  inspect(slide.document_kind() == @app.MoSlide, content="true")
+  inspect(slide.slide_count(), content="2")
+  inspect(slide.current_slide_title(), content="MoOffice M0")
+}
+
+///|
+test "CLI-shaped xlsx bytes open MoSheet and keep the source save path" {
+  let bytes = @xlsx_engine.demo_bytes() catch {
+    error => fail("sheet demo failed: " + error.to_string())
+  }
+  let model = @app.Model::new(
+    initial_path="fixtures/mooffice-demo.xlsx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+  )
+  inspect(model.document_kind() == @app.MoSheet, content="true")
+  inspect(model.sheet_names() == ["概览", "数据"], content="true")
+  inspect(model.save_path_value(), content="fixtures/mooffice-demo.xlsx")
+  inspect(model.is_dirty(), content="false")
+}
+
+///|
+test "sheet pointer hit test selects a cell and updates selection state" {
+  let sheet = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoSheet))
+  let data = @app.update(sheet, @app.SelectSheet(1))
+  let viewport = @sheet_renderer.GridViewport::new(900.0, 520.0)
+  let rect = @sheet_renderer.cell_rect(viewport, 3, 2)
+  let selected = @app.update(
+    data,
+    @app.SheetPointer(
+      test_sheet_pointer(rect.origin.x + 8.0, rect.origin.y + 8.0, @core.Down),
+    ),
+  )
+  inspect(selected.selected_cell().ref_name(), content="B3")
+  inspect(selected.is_dirty(), content="false")
+}
+
+///|
+test "edit a non-title CJK cell, undo, redo, and keep the new value" {
+  let sheet = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoSheet))
+  let data = @app.update(sheet, @app.SelectSheet(1))
+  let cell = @app.update(data, @app.SelectCell(4, 1))
+  inspect(cell.selected_cell().ref_name(), content="A4")
+  inspect(cell.selected_cell_edit_text(), content="CJK 测试")
+  let editing = @app.update(cell, @app.StartCellEdit)
+  inspect(editing.sheet_is_editing(), content="true")
+  let typed = @app.update(editing, @app.CellDraftChanged("CJK 已编辑"))
+  let committed = @app.update(typed, @app.CommitCell)
+  inspect(committed.is_dirty(), content="true")
+  inspect(committed.selected_cell_edit_text(), content="CJK 已编辑")
+  inspect(committed.history_length(), content="1")
+
+  let undone = @app.update(committed, @app.Undo)
+  inspect(undone.selected_cell_edit_text(), content="CJK 测试")
+  inspect(undone.redo_length(), content="1")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(redone.selected_cell_edit_text(), content="CJK 已编辑")
+}
+
+///|
+test "formula bar commits SUM formula and updates computed display" {
+  let sheet = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoSheet))
+  let data = @app.update(sheet, @app.SelectSheet(1))
+  let formula = @app.update(data, @app.SelectCell(4, 4))
+  inspect(formula.sheet_formula_draft(), content="=SUM(B4:C4)")
+  let typed = @app.update(formula, @app.FormulaDraftChanged("=SUM(B2:B4)"))
+  let committed = @app.update(typed, @app.CommitFormula)
+  let cell = match committed.sheet_cell(1, 4, 4) {
+    Some(cell) => cell
+    None => fail("formula cell missing after commit")
+  }
+  inspect(cell.formula == Some("SUM(B2:B4)"), content="true")
+  inspect(cell.raw, content="=SUM(B2:B4)")
+  inspect(cell.display, content="257.5")
+  inspect(committed.sheet_formula_draft(), content="=SUM(B2:B4)")
+}
+
+///|
+test "sheet keyboard moves selection, starts typing, commits, and clears" {
+  let sheet = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoSheet))
+  let data = @app.update(sheet, @app.SelectSheet(1))
+  let at_b2 = @app.update(data, @app.SelectCell(2, 2))
+  let moved = @app.update(
+    at_b2,
+    @app.SheetKey(test_sheet_key("ArrowDown", false)),
+  )
+  inspect(moved.selected_cell().ref_name(), content="B3")
+  let typed = @app.update(moved, @app.SheetKey(test_sheet_key("中", false)))
+  inspect(typed.sheet_is_editing(), content="true")
+  let editing_text = @app.update(typed, @app.CellDraftChanged("华南 M0"))
+  let committed = @app.update(editing_text, @app.CommitCell)
+  let cell = match committed.sheet_cell(1, 3, 2) {
+    Some(cell) => cell
+    None => fail("B3 missing")
+  }
+  inspect(cell.display, content="华南 M0")
+  let cleared = @app.update(
+    committed,
+    @app.SheetKey(test_sheet_key("Delete", false)),
+  )
+  let cleared_cell = cleared.sheet_cell(1, 3, 2)
+  let cleared_text = match cleared_cell {
+    Some(cell) => cell.display
+    None => ""
+  }
+  inspect(cleared_text, content="")
+}
+
+///|
+test "sheet wheel scrolls and Ctrl-wheel zooms the virtual grid" {
+  let sheet = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoSheet))
+  let data = @app.update(sheet, @app.SelectSheet(1))
+  let scrolled = @app.update(
+    data,
+    @app.SheetPointer({
+      x: 200.0,
+      y: 200.0,
+      width: 900.0,
+      height: 520.0,
+      phase: @core.Move,
+      wheel_x: 0.0,
+      wheel_y: -3.0,
+      control: false,
+      shift: false,
+    }),
+  )
+  inspect(scrolled.sheet_zoom(), content="1")
+  let zoomed = @app.update(
+    data,
+    @app.SheetPointer({
+      x: 200.0,
+      y: 200.0,
+      width: 900.0,
+      height: 520.0,
+      phase: @core.Move,
+      wheel_x: 0.0,
+      wheel_y: 1.0,
+      control: true,
+      shift: false,
+    }),
+  )
+  inspect(zoomed.sheet_zoom() > 1.0, content="true")
+}
+
+///|
+test "sheet edits save and reopen with CJK cell and SUM formula intact" {
+  let sheet = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoSheet))
+  let data = @app.update(sheet, @app.SelectSheet(1))
+  let at_a4 = @app.update(data, @app.SelectCell(4, 1))
+  let editing = @app.update(at_a4, @app.StartCellEdit)
+  let typed = @app.update(editing, @app.CellDraftChanged("CJK 保存往返"))
+  let cell_committed = @app.update(typed, @app.CommitCell)
+  let at_d4 = @app.update(cell_committed, @app.SelectCell(4, 4))
+  let formula_typed = @app.update(
+    at_d4,
+    @app.FormulaDraftChanged("=SUM(B2:B4)"),
+  )
+  let committed = @app.update(formula_typed, @app.CommitFormula)
+
+  let paths : Array[String] = []
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (path, bytes) => {
+    paths.push(path)
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(committed, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  inspect(paths.length(), content="1")
+  inspect(paths[0], content="mosheet-demo-edited.xlsx")
+  inspect(payloads.length(), content="1")
+
+  let reopened = @xlsx_engine.MoWorkbook::load(payloads[0]) catch {
+    error => fail("xlsx reopen failed: " + error.to_string())
+  }
+  let a4 = match reopened.cell_at(1, 4, 1) {
+    Some(cell) => cell
+    None => fail("A4 missing after reopen")
+  }
+  inspect(a4.display, content="CJK 保存往返")
+  let d4 = match reopened.cell_at(1, 4, 4) {
+    Some(cell) => cell
+    None => fail("D4 missing after reopen")
+  }
+  inspect(d4.formula == Some("SUM(B2:B4)"), content="true")
+  inspect(d4.display, content="257.5")
+}
+
+///|
+test "MoSlide commands still work after a sheet session" {
+  let sheet = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoSheet))
+  let slide = @app.update(sheet, @app.SwitchDocument(@app.MoSlide))
+  let selected = click_shape(slide, 0, 2)
+  inspect(selected.selected_shape_id() == Some(2), content="true")
+  let edited = @app.update(selected, @app.StartTextEditSelected)
+  let typed = @app.update(edited, @app.TextDraftChanged("M0 回归"))
+  let committed = @app.update(typed, @app.CommitText)
+  inspect(committed.is_dirty(), content="true")
+  let current = match committed.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after sheet regression")
+  }
+  inspect(shape_text(current, 2), content="M0 回归")
 }

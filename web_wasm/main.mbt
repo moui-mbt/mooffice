@@ -6,7 +6,7 @@ pub fn start() -> Unit {
     width=1200.0,
     height=760.0,
   )
-  @apphost.run_app("MoSlide", runtime)
+  @apphost.run_app("MoOffice", runtime)
   .render_all(@webgpu_adapter.from_env())
   .backend(@web.entry())
   .run()
