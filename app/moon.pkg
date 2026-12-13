@@ -10,12 +10,14 @@ import {
 
 #cfg(target="native")
 import {
+  "moui-mbt/mooffice_pdf_export" @pdf_engine,
   "moui-mbt/mooffice_xlsx" @xlsx_engine,
   "moui-mbt/mooffice_docx" @docx_engine,
 }
 
 #cfg(target="wasm-gc")
 import {
+  "moui-mbt/mooffice_pdf_export_stub" @pdf_engine,
   "moui-mbt/mooffice_xlsx_stub" @xlsx_engine,
   "moui-mbt/mooffice_docx_stub" @docx_engine,
 }

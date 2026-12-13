@@ -9,6 +9,16 @@ fn shape_text(slide : @engine.MoSlide, shape_id : Int32) -> String {
 }
 
 ///|
+fn shape_by_id(slide : @engine.MoSlide, shape_id : Int32) -> @engine.MoShape? {
+  for shape in slide.shapes {
+    if shape.id == shape_id {
+      return Some(shape)
+    }
+  }
+  None
+}
+
+///|
 test "demo model exposes the expected slide count and title" {
   let model = @app.Model::new()
   inspect(model.slide_count(), content="2")
@@ -454,27 +464,27 @@ test "duplicate selects a new shape and z-order commands change shape order" {
     Some(slide) => slide
     None => fail("slide disappeared")
   }
-  inspect(slide.shapes.length(), content="7")
+  inspect(slide.shapes.length(), content="8")
   let mut duplicate_z = -1
   for shape in slide.shapes {
     if shape.id == duplicated_id {
       duplicate_z = shape.z
     }
   }
-  inspect(duplicate_z, content="6")
+  inspect(duplicate_z, content="7")
 
   let sent_back = @app.update(duplicated, @app.SendBackward)
   let slide = match sent_back.current_slide() {
     Some(slide) => slide
     None => fail("slide disappeared after z-order command")
   }
-  inspect(slide.shapes[5].id, content=duplicated_id.to_string())
+  inspect(slide.shapes[6].id, content=duplicated_id.to_string())
   let forwarded = @app.update(sent_back, @app.BringForward)
   let slide = match forwarded.current_slide() {
     Some(slide) => slide
     None => fail("slide disappeared after bring forward")
   }
-  inspect(slide.shapes[6].id, content=duplicated_id.to_string())
+  inspect(slide.shapes[7].id, content=duplicated_id.to_string())
 }
 
 ///|
@@ -483,6 +493,8 @@ test "any non-title text shape can be edited in place and canceled safely" {
   let editing = @app.update(selected, @app.StartTextEditSelected)
   inspect(editing.is_editing(), content="true")
   inspect(editing.editing_shape(), content="3")
+  inspect(editing.editing_run_mode(), content="true")
+  inspect(editing.selected_run_address() == Some((0, 0)), content="true")
   let typed = @app.update(editing, @app.TextDraftChanged("正文 M1 已编辑"))
   let committed = @app.update(typed, @app.CommitText)
   inspect(committed.is_editing(), content="false")
@@ -490,7 +502,14 @@ test "any non-title text shape can be edited in place and canceled safely" {
     Some(slide) => slide
     None => fail("slide disappeared")
   }
-  inspect(shape_text(slide, 3), content="正文 M1 已编辑")
+  let body = match shape_by_id(slide, 3) {
+    Some(shape) => shape
+    None => fail("body shape disappeared")
+  }
+  inspect(body.paragraphs[0].runs.length(), content="3")
+  inspect(body.paragraphs[0].runs[0].text, content="正文 M1 已编辑")
+  inspect(body.paragraphs[0].runs[1].text, content="渲染形状 · ")
+  inspect(body.paragraphs[0].runs[2].text, content="编辑文本框")
   inspect(shape_text(slide, 2), content="M0 vertical spike")
 
   let editing_again = @app.update(committed, @app.StartTextEditSelected)
@@ -503,14 +522,20 @@ test "any non-title text shape can be edited in place and canceled safely" {
     Some(slide) => slide
     None => fail("slide disappeared after cancel")
   }
-  inspect(shape_text(slide, 3), content="正文 M1 已编辑")
+  let body = match shape_by_id(slide, 3) {
+    Some(shape) => shape
+    None => fail("body shape disappeared after cancel")
+  }
+  inspect(body.paragraphs[0].runs[0].text, content="正文 M1 已编辑")
+  inspect(body.paragraphs[0].runs[1].text, content="渲染形状 · ")
   inspect(canceled.history_length(), content="1")
 }
 
 ///|
 test "formatting commands apply bold italic size color and alignment" {
   let selected = click_shape(@app.Model::new(), 0, 3)
-  let bold = @app.update(selected, @app.ToggleBold)
+  let run_selected = @app.update(selected, @app.SelectRun(0, 1))
+  let bold = @app.update(run_selected, @app.ToggleBold)
   let italic = @app.update(bold, @app.ToggleItalic)
   let sized = @app.update(italic, @app.ChangeFontSize(2.0))
   let colored = @app.update(sized, @app.SetTextColor(1))
@@ -520,13 +545,284 @@ test "formatting commands apply bold italic size color and alignment" {
     None => fail("subtitle shape disappeared")
   }
   inspect(shape.paragraphs[0].runs[0].bold, content="true")
-  inspect(shape.paragraphs[0].runs[0].italic, content="true")
-  inspect(shape.paragraphs[0].runs[0].font_size_pt, content="22")
+  inspect(shape.paragraphs[0].runs[0].italic, content="false")
+  inspect(shape.paragraphs[0].runs[0].font_size_pt, content="20")
+  inspect(shape.paragraphs[0].runs[1].bold, content="true")
+  inspect(shape.paragraphs[0].runs[1].italic, content="false")
+  inspect(shape.paragraphs[0].runs[1].font_size_pt, content="22")
+  inspect(shape.paragraphs[0].runs[2].underline, content="true")
   inspect(shape.paragraphs[0].align == @engine.Center, content="true")
-  match shape.paragraphs[0].runs[0].color {
+  match shape.paragraphs[0].runs[1].color {
     Some(color) => inspect(color.r > 0.7, content="true")
     None => fail("text color was not applied")
   }
+}
+
+///|
+test "demo images expose real PNG and JPEG bytes with crop and frame" {
+  let model = @app.Model::new()
+  let slide_zero = match model.thumbnail_slide(0) {
+    Some(slide) => slide
+    None => fail("slide 0 missing")
+  }
+  let png_shape = match shape_by_id(slide_zero, 8) {
+    Some(shape) => shape
+    None => fail("demo PNG shape missing")
+  }
+  inspect(png_shape.kind == @engine.Image, content="true")
+  let png = match png_shape.image {
+    Some(image) => image
+    None => fail("demo PNG image DTO missing")
+  }
+  inspect(png.bytes.length() > 1000, content="true")
+  inspect(png.mime, content="image/png")
+  inspect(png.width_px, content="240")
+  inspect(png.height_px, content="135")
+  inspect(png.crop_left == 6.0, content="true")
+  inspect(png.crop_right == 6.0, content="true")
+  inspect(png.crop_top == 4.0, content="true")
+  inspect(png.crop_bottom == 4.0, content="true")
+  inspect(png_shape.frame.rotation_deg == -3.0, content="true")
+
+  let slide_one = match model.thumbnail_slide(1) {
+    Some(slide) => slide
+    None => fail("slide 1 missing")
+  }
+  let jpeg_shape = match shape_by_id(slide_one, 8) {
+    Some(shape) => shape
+    None => fail("demo JPEG shape missing")
+  }
+  let jpeg = match jpeg_shape.image {
+    Some(image) => image
+    None => fail("demo JPEG image DTO missing")
+  }
+  inspect(jpeg.bytes.length() > 1000, content="true")
+  inspect(jpeg.mime, content="image/jpeg")
+  inspect(jpeg.width_px, content="240")
+  inspect(jpeg.height_px, content="135")
+  inspect(jpeg_shape.frame.flip_h, content="true")
+  inspect(jpeg_shape.frame.rotation_deg == 4.0, content="true")
+}
+
+///|
+test "insert picture selects image and undo redo save reopen keep media" {
+  let model = @app.Model::new()
+  let inserted = @app.update(model, @app.InsertPicture)
+  let new_id = match inserted.selected_shape_id() {
+    Some(id) => id
+    None => fail("inserted picture was not selected")
+  }
+  inspect(new_id == 8, content="false")
+  let slide = match inserted.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared after insert")
+  }
+  inspect(slide.shapes.length(), content="5")
+  let picture = match shape_by_id(slide, new_id) {
+    Some(shape) => shape
+    None => fail("inserted picture missing")
+  }
+  inspect(picture.kind == @engine.Image, content="true")
+  match picture.image {
+    Some(image) => inspect(image.mime, content="image/png")
+    None => fail("inserted picture has no image DTO")
+  }
+  inspect(inserted.undo_length(), content="1")
+  inspect(inserted.is_dirty(), content="true")
+
+  let undone = @app.update(inserted, @app.Undo)
+  let slide = match undone.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared after undo")
+  }
+  inspect(slide.shapes.length(), content="4")
+  let redone = @app.update(undone, @app.Redo)
+  let slide = match redone.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared after redo")
+  }
+  inspect(slide.shapes.length(), content="5")
+
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (_path, bytes) => {
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(redone, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @engine.PptxDocument::load(payloads[0]) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let slide = reopened.slide_at(0) catch {
+    error => fail("slide load failed: " + error.to_string())
+  }
+  inspect(slide.shapes.length(), content="5")
+  let reopened_picture = match shape_by_id(slide, new_id) {
+    Some(shape) => shape
+    None => fail("inserted picture missing after reopen")
+  }
+  match reopened_picture.image {
+    Some(image) => {
+      inspect(image.mime, content="image/png")
+      inspect(image.bytes.length() > 1000, content="true")
+    }
+    None => fail("inserted picture lost image bytes after reopen")
+  }
+  match shape_by_id(slide, 8) {
+    Some(shape) => inspect(shape.kind == @engine.Image, content="true")
+    None => fail("demo PNG was destroyed by insert")
+  }
+}
+
+///|
+test "editing a middle run saves and reopens text and run formatting" {
+  let selected = click_shape(@app.Model::new(), 1, 3)
+  let run_selected = @app.update(selected, @app.SelectRun(0, 1))
+  let editing = @app.update(run_selected, @app.StartRunEditSelected)
+  inspect(editing.editing_run_mode(), content="true")
+  inspect(editing.editing_run_address() == (0, 1), content="true")
+  let typed = @app.update(
+    editing,
+    @app.TextDraftChanged("中间 run 已编辑"),
+  )
+  let committed = @app.update(typed, @app.CommitText)
+  let bold = @app.update(committed, @app.ToggleBold)
+  let sized = @app.update(bold, @app.ChangeFontSize(4.0))
+  let colored = @app.update(sized, @app.SetTextColor(2))
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (_path, bytes) => {
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(colored, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @engine.PptxDocument::load(payloads[0]) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let slide = reopened.slide_at(1) catch {
+    error => fail("slide load failed: " + error.to_string())
+  }
+  let body = match shape_by_id(slide, 3) {
+    Some(shape) => shape
+    None => fail("body shape missing after reopen")
+  }
+  inspect(body.paragraphs[0].runs.length(), content="3")
+  inspect(body.paragraphs[0].runs[0].text, content="打开 PPTX · ")
+  inspect(body.paragraphs[0].runs[1].text, content="中间 run 已编辑")
+  inspect(body.paragraphs[0].runs[2].text, content="编辑文本框")
+  inspect(body.paragraphs[0].runs[0].font_size_pt, content="20")
+  inspect(body.paragraphs[0].runs[2].font_size_pt, content="16")
+  let middle = body.paragraphs[0].runs[1]
+  inspect(middle.font_size_pt, content="22")
+  inspect(middle.bold, content="true")
+  inspect(middle.italic, content="true")
+  inspect(middle.underline, content="false")
+  match middle.color {
+    Some(color) => inspect(color.b > 0.6, content="true")
+    None => fail("middle run color missing after reopen")
+  }
+}
+
+///|
+test "Enter commits the run and appends a new paragraph without merging" {
+  let selected = click_shape(@app.Model::new(), 0, 3)
+  let run_selected = @app.update(selected, @app.SelectRun(0, 1))
+  let editing = @app.update(run_selected, @app.StartRunEditSelected)
+  let typed = @app.update(editing, @app.TextDraftChanged("第二 run"))
+  let no_merge = @app.update(
+    typed,
+    @app.CanvasKey(test_key("Backspace", false)),
+  )
+  inspect(no_merge.is_editing(), content="true")
+  inspect(no_merge.selected_run_address() == Some((0, 1)), content="true")
+  let next_paragraph = @app.update(no_merge, @app.CommitTextAndNewParagraph)
+  inspect(next_paragraph.is_editing(), content="true")
+  inspect(next_paragraph.selected_run_address() == Some((1, 0)), content="true")
+  let slide = match next_paragraph.current_slide() {
+    Some(slide) => slide
+    None => fail("slide disappeared after new paragraph")
+  }
+  let shape = match shape_by_id(slide, 3) {
+    Some(shape) => shape
+    None => fail("subtitle shape missing after new paragraph")
+  }
+  inspect(shape.paragraphs.length(), content="2")
+  inspect(shape.paragraphs[0].runs.length(), content="3")
+  inspect(shape.paragraphs[0].runs[1].text, content="第二 run")
+  inspect(shape.paragraphs[1].runs.length(), content="1")
+  inspect(shape.paragraphs[1].runs[0].text, content="")
+
+  let typed_new = @app.update(
+    next_paragraph,
+    @app.TextDraftChanged("新增段落"),
+  )
+  let committed = @app.update(typed_new, @app.CommitText)
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (_path, bytes) => {
+    payloads.push(bytes)
+    Ok(())
+  }
+  let _ = @app.update_with_save(committed, @app.Save, save)
+  let reopened = @engine.PptxDocument::load(payloads[0]) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let slide = reopened.slide_at(0) catch {
+    error => fail("slide load failed: " + error.to_string())
+  }
+  let shape = match shape_by_id(slide, 3) {
+    Some(shape) => shape
+    None => fail("subtitle shape missing after reopen")
+  }
+  inspect(shape.paragraphs.length(), content="2")
+  inspect(shape.paragraphs[0].runs[1].text, content="第二 run")
+  inspect(shape.paragraphs[1].runs[0].text, content="新增段落")
+}
+
+///|
+test "native PDF export writes a real PDF for current in-memory edits" {
+  let model = @app.Model::new()
+  let pdfs : Array[(String, FixedArray[Byte])] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (path, bytes) => {
+    pdfs.push((path, bytes))
+    Ok(())
+  }
+  let exported = @app.update_with_save(model, @app.ExportPdf, save)
+  inspect(exported.pdf_available_value(), content="true")
+  inspect(exported.pdf_path_value(), content="moslide-demo.pdf")
+  inspect(exported.pdf_pages_value(), content="2")
+  inspect(exported.pdf_bytes_value() > 10000, content="true")
+  inspect(exported.pdf_error_value() is None, content="true")
+  inspect(pdfs.length(), content="1")
+  let (_, pdf) = pdfs[0]
+  inspect(pdf.length() == exported.pdf_bytes_value(), content="true")
+  inspect(pdf[0] == b'%', content="true")
+  inspect(pdf[1] == b'P', content="true")
+  inspect(pdf[2] == b'D', content="true")
+  inspect(pdf[3] == b'F', content="true")
+  inspect(pdf[4] == b'-', content="true")
+
+  let bytes = @engine.demo_bytes() catch {
+    error => fail("demo failed: " + error.to_string())
+  }
+  let source_model = @app.Model::new(
+    initial_path="fixtures/mooffice-demo.pptx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+  )
+  let source_pdfs : Array[String] = []
+  let save_source : (String, FixedArray[Byte]) -> Result[Unit, String] = (
+    path,
+    _bytes,
+  ) => {
+    source_pdfs.push(path)
+    Ok(())
+  }
+  let source_exported = @app.update_with_save(
+    source_model,
+    @app.ExportPdf,
+    save_source,
+  )
+  inspect(source_exported.pdf_path_value(), content="fixtures/moslide-demo.pdf")
+  inspect(source_pdfs.length(), content="1")
 }
 
 ///|
@@ -648,7 +944,14 @@ test "save and reopen preserve edited text, moved frame, and added slide" {
   let slide = reopened.slide_at(1) catch {
     error => fail("body slide load failed: " + error.to_string())
   }
-  inspect(shape_text(slide, 3), content="M1 round-trip body")
+  let body = match shape_by_id(slide, 3) {
+    Some(shape) => shape
+    None => fail("body shape missing after reopen")
+  }
+  inspect(body.paragraphs[0].runs.length(), content="3")
+  inspect(body.paragraphs[0].runs[0].text, content="M1 round-trip body")
+  inspect(body.paragraphs[0].runs[1].text, content="渲染形状 · ")
+  inspect(body.paragraphs[0].runs[2].text, content="编辑文本框")
   let roundtrip_frame = match
     test_shape_frame(
       @app.Model::new(initial_bytes=Some(Bytes::from_array(payloads[0]))),

@@ -16,10 +16,20 @@ pub struct Model {
   priv edit_open : Bool
   priv edit_draft : String
   priv editing_shape_id : Int32
+  priv edit_run_mode : Bool
+  priv edit_paragraph : Int32
+  priv edit_run : Int32
+  priv selected_run : (Int32, Int32)?
+  priv run_draft : String
+  priv inspector_open : Bool
   priv source_path : String
   priv save_path : String
   priv status : String
   priv error : String?
+  priv pdf_path : String
+  priv pdf_pages : Int32
+  priv pdf_bytes : Int32
+  priv pdf_error : String?
   priv undo : Array[FixedArray[Byte]]
   priv redo : Array[FixedArray[Byte]]
   priv drag : DragState?
@@ -187,18 +197,28 @@ pub(all) enum Msg {
   SendBackward
   StartTitleEdit
   StartTextEditSelected
+  StartRunEditSelected
   TextDraftChanged(String)
   TitleDraftChanged(String)
   CommitTitle
   CommitText
+  CommitTextAndNewParagraph
   CancelTitleEdit
   CancelTextEdit
+  SelectRun(Int32, Int32)
+  RunDraftChanged(String)
+  CommitRunDraft
+  CancelRunDraft
+  ToggleTextInspector
   ToggleBold
   ToggleItalic
+  ToggleUnderline
   ChangeFontSize(Double)
   SetTextColor(Int32)
   SetAlignment(@engine.MoAlign)
   InsertShape(@engine.MoInsertKind)
+  InsertPicture
+  ExportPdf
   AddSlide
   DuplicateSlide
   DeleteSlide
@@ -286,10 +306,20 @@ fn empty_model() -> Model {
     edit_open: false,
     edit_draft: "",
     editing_shape_id: 0,
+    edit_run_mode: false,
+    edit_paragraph: 0,
+    edit_run: 0,
+    selected_run: None,
+    run_draft: "",
+    inspector_open: true,
     source_path: "",
     save_path: default_save_path(),
     status: "正在加载演示",
     error: None,
+    pdf_path: "",
+    pdf_pages: 0,
+    pdf_bytes: 0,
+    pdf_error: None,
     undo: [],
     redo: [],
     drag: None,
@@ -328,10 +358,19 @@ fn load_document(
     edit_open: false,
     edit_draft: "",
     editing_shape_id: 0,
+    edit_run_mode: false,
+    edit_paragraph: 0,
+    edit_run: 0,
+    selected_run: None,
+    run_draft: "",
     source_path,
     save_path,
     status,
     error: None,
+    pdf_path: "",
+    pdf_pages: 0,
+    pdf_bytes: 0,
+    pdf_error: None,
     undo: [],
     redo: [],
     drag: None,
@@ -733,6 +772,83 @@ pub fn Model::selected_shape(self : Model) -> @engine.MoShape? {
       }
     None => None
   }
+}
+
+///|
+pub fn Model::selected_run_address(self : Model) -> (Int32, Int32)? {
+  self.selected_run
+}
+
+///|
+pub fn Model::selected_run_value(self : Model) -> @engine.MoRun? {
+  let (paragraph_index, run_index) = match self.selected_run {
+    Some(value) => value
+    None => return None
+  }
+  match self.selected_shape() {
+    Some(shape) =>
+      if paragraph_index < 0 || paragraph_index >= shape.paragraphs.length() {
+        None
+      } else {
+        let paragraph = shape.paragraphs[paragraph_index]
+        if run_index < 0 || run_index >= paragraph.runs.length() {
+          None
+        } else {
+          Some(paragraph.runs[run_index])
+        }
+      }
+    None => None
+  }
+}
+
+///|
+pub fn Model::editing_run_mode(self : Model) -> Bool {
+  self.edit_run_mode
+}
+
+///|
+pub fn Model::editing_run_address(self : Model) -> (Int32, Int32) {
+  (self.edit_paragraph, self.edit_run)
+}
+
+///|
+pub fn Model::run_draft_value(self : Model) -> String {
+  self.run_draft
+}
+
+///|
+pub fn Model::text_inspector_open(self : Model) -> Bool {
+  self.inspector_open
+}
+
+///|
+pub fn Model::pdf_path_value(self : Model) -> String {
+  self.pdf_path
+}
+
+///|
+pub fn Model::pdf_pages_value(self : Model) -> Int32 {
+  self.pdf_pages
+}
+
+///|
+pub fn Model::pdf_bytes_value(self : Model) -> Int32 {
+  self.pdf_bytes
+}
+
+///|
+pub fn Model::pdf_error_value(self : Model) -> String? {
+  self.pdf_error
+}
+
+///|
+pub fn Model::pdf_available_value(_self : Model) -> Bool {
+  @pdf_engine.pdf_available()
+}
+
+///|
+pub fn Model::pdf_unavailable_value(_self : Model) -> String? {
+  @pdf_engine.unavailable_reason()
 }
 
 ///|
@@ -1215,10 +1331,24 @@ fn commit_document(
   status : String,
   selected_shape_id : Int32?,
 ) -> Model {
+  let keep_run = match (model.selected_shape_id, selected_shape_id) {
+    (Some(previous), Some(next)) => previous == next
+    _ => false
+  }
   let next = {
     ..model,
     document: Some(document),
     selected_shape_id,
+    selected_run: if keep_run {
+      model.selected_run
+    } else {
+      None
+    },
+    run_draft: if keep_run {
+      model.run_draft
+    } else {
+      ""
+    },
     dirty: true,
     edit_open: false,
     edit_draft: "",
@@ -1265,6 +1395,10 @@ fn valid_shape_id(
 
 ///|
 fn Model::select_slide(self : Model, index : Int32) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let count = document_slide_count(self)
   if index < 0 || index >= count {
     invalid_state(
@@ -1277,8 +1411,11 @@ fn Model::select_slide(self : Model, index : Int32) -> Model {
       ..self,
       selected: index,
       selected_shape_id: None,
+      selected_run: None,
+      run_draft: "",
       edit_open: false,
       edit_draft: "",
+      edit_run_mode: false,
       drag: None,
       status: "已选择第 \{(index + 1).to_string()} 页",
       error: None,
@@ -1288,9 +1425,16 @@ fn Model::select_slide(self : Model, index : Int32) -> Model {
 
 ///|
 fn Model::clear_selection(self : Model) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   {
     ..self,
     selected_shape_id: None,
+    selected_run: None,
+    run_draft: "",
+    edit_run_mode: false,
     status: "已清除形状选择",
     error: None,
   }
@@ -1298,6 +1442,7 @@ fn Model::clear_selection(self : Model) -> Model {
 
 ///|
 fn start_edit_for(model : Model, preferred_id : Int32?) -> Model {
+  let model = model.commit_pending_edits()
   match model.document {
     None =>
       invalid_state(model, "没有可编辑的演示", "document is not loaded")
@@ -1335,6 +1480,9 @@ fn start_edit_for(model : Model, preferred_id : Int32?) -> Model {
             edit_open: true,
             edit_draft: shape.plain_text(),
             editing_shape_id: shape.id,
+            edit_run_mode: false,
+            selected_run: None,
+            run_draft: "",
             status: "正在编辑形状 #\{shape.id.to_string()}",
             error: None,
           }
@@ -1349,7 +1497,251 @@ fn start_edit_for(model : Model, preferred_id : Int32?) -> Model {
 
 ///|
 fn Model::start_text_edit_selected(self : Model) -> Model {
-  start_edit_for(self, self.selected_shape_id)
+  let self = self.commit_pending_edits()
+  let selected_has_runs = match self.selected_shape() {
+    Some(shape) if shape_is_text(shape) => first_run_address(shape) is Some(_)
+    _ => false
+  }
+  if selected_has_runs {
+    return self.start_run_edit_selected()
+  }
+  let slide_has_runs = match self.current_slide() {
+    Some(slide) => {
+      let mut found = false
+      for shape in slide.shapes {
+        if shape_is_text(shape) && first_run_address(shape) is Some(_) {
+          found = true
+          break
+        }
+      }
+      found
+    }
+    None => false
+  }
+  if slide_has_runs {
+    self.start_run_edit_selected()
+  } else {
+    start_edit_for(self, self.selected_shape_id)
+  }
+}
+
+///|
+fn first_run_address(shape : @engine.MoShape) -> (Int32, Int32)? {
+  let mut paragraph_index = 0
+  while paragraph_index < shape.paragraphs.length() {
+    if shape.paragraphs[paragraph_index].runs.length() > 0 {
+      return Some((paragraph_index, 0))
+    }
+    paragraph_index = paragraph_index + 1
+  }
+  None
+}
+
+///|
+fn valid_run_address(
+  shape : @engine.MoShape,
+  paragraph_index : Int32,
+  run_index : Int32,
+) -> Bool {
+  paragraph_index >= 0 &&
+  paragraph_index < shape.paragraphs.length() &&
+  run_index >= 0 &&
+  run_index < shape.paragraphs[paragraph_index].runs.length()
+}
+
+///|
+fn Model::start_run_edit_selected(self : Model) -> Model {
+  let self = self.commit_pending_edits()
+  let shape = match self.selected_shape() {
+    Some(shape) if shape_is_text(shape) => shape
+    _ =>
+      match self.current_slide() {
+        Some(slide) => {
+          let mut found : @engine.MoShape? = None
+          for candidate in slide.shapes {
+            if shape_is_text(candidate) {
+              found = Some(candidate)
+              break
+            }
+          }
+          match found {
+            Some(shape) => shape
+            None =>
+              return invalid_state(
+                self, "当前页没有可编辑文本", "no text shape on selected slide",
+              )
+          }
+        }
+        None =>
+          return invalid_state(
+            self, "没有选中的形状", "no shape selected",
+          )
+      }
+  }
+  let address = match self.selected_run {
+    Some((paragraph_index, run_index)) =>
+      if valid_run_address(shape, paragraph_index, run_index) {
+        Some((paragraph_index, run_index))
+      } else {
+        first_run_address(shape)
+      }
+    None => first_run_address(shape)
+  }
+  let (paragraph_index, run_index) = match address {
+    Some(value) => value
+    None =>
+      return invalid_state(
+        self, "选中文本框没有 run，可用整框文本编辑", "selected text shape has no runs",
+      )
+  }
+  let run = shape.paragraphs[paragraph_index].runs[run_index]
+  {
+    ..self,
+    selected_shape_id: Some(shape.id),
+    selected_run: Some((paragraph_index, run_index)),
+    edit_open: true,
+    edit_draft: run.text,
+    run_draft: run.text,
+    editing_shape_id: shape.id,
+    edit_run_mode: true,
+    edit_paragraph: paragraph_index,
+    edit_run: run_index,
+    status: "正在编辑 run p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}",
+    error: None,
+  }
+}
+
+///|
+fn Model::select_run(
+  self : Model,
+  paragraph_index : Int32,
+  run_index : Int32,
+) -> Model {
+  let self = self.commit_pending_edits()
+  let shape = match self.selected_shape() {
+    Some(shape) => shape
+    None =>
+      return invalid_state(self, "没有选中的形状", "no shape selected")
+  }
+  if !valid_run_address(shape, paragraph_index, run_index) {
+    return invalid_state(
+      self, "run 索引超出范围", "run address is out of range",
+    )
+  }
+  let run = shape.paragraphs[paragraph_index].runs[run_index]
+  {
+    ..self,
+    selected_run: Some((paragraph_index, run_index)),
+    run_draft: run.text,
+    status: "已选择 run p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}",
+    error: None,
+  }
+}
+
+///|
+fn Model::run_draft_is_dirty(self : Model) -> Bool {
+  match self.selected_run_value() {
+    Some(run) => run.text != self.run_draft
+    None => false
+  }
+}
+
+///|
+fn Model::has_pending_edit(self : Model) -> Bool {
+  self.edit_open || self.run_draft_is_dirty()
+}
+
+///|
+/// Commit whichever edit surface owns pending text: the inline editor or the
+/// text inspector's run field. Switching shapes/slides, formatting, saving,
+/// inserting, and exporting all call this first so typed text is never lost.
+fn Model::commit_pending_edits(self : Model) -> Model {
+  if self.edit_open {
+    return self.commit_text()
+  }
+  if self.run_draft_is_dirty() {
+    return self.commit_run_draft()
+  }
+  self
+}
+
+///|
+fn Model::commit_run_draft(self : Model) -> Model {
+  let (paragraph_index, run_index) = match self.selected_run {
+    Some(value) => value
+    None => return invalid_state(self, "没有选中的 run", "no run selected")
+  }
+  let shape_id = match self.selected_shape_id {
+    Some(id) => id
+    None =>
+      return invalid_state(self, "没有选中的形状", "no shape selected")
+  }
+  let shape = match self.selected_shape() {
+    Some(shape) => shape
+    None =>
+      return invalid_state(self, "没有选中的形状", "no shape selected")
+  }
+  if !valid_run_address(shape, paragraph_index, run_index) {
+    return invalid_state(
+      self, "run 索引超出范围", "run address is out of range",
+    )
+  }
+  let current = shape.paragraphs[paragraph_index].runs[run_index].text
+  if current == self.run_draft {
+    return { ..self, status: "run 文本未变化", error: None, }
+  }
+  let document = match self.document {
+    Some(document) => document
+    None =>
+      return invalid_state(
+        self, "没有可编辑的演示", "document is not loaded",
+      )
+  }
+  let snapshot = document.save() catch {
+    error => return invalid_state(self, "撤销快照失败", error.to_string())
+  }
+  let edited = document.edit_run(
+    self.selected,
+    shape_id,
+    paragraph_index,
+    run_index,
+    self.run_draft,
+  ) catch {
+    error =>
+      return invalid_state(self, "run 文本修改失败", error.to_string())
+  }
+  let committed = commit_document(
+    self,
+    snapshot,
+    edited,
+    "run 文本已修改（未保存）",
+    Some(shape_id),
+  )
+  {
+    ..committed,
+    selected_run: Some((paragraph_index, run_index)),
+    edit_open: false,
+    edit_draft: "",
+  }
+}
+
+///|
+fn Model::cancel_run_draft(self : Model) -> Model {
+  match self.selected_run_value() {
+    Some(run) =>
+      {
+        ..self,
+        run_draft: run.text,
+        status: "已取消 run 文本修改",
+        error: None,
+      }
+    None => self
+  }
+}
+
+///|
+fn Model::toggle_text_inspector(self : Model) -> Model {
+  { ..self, inspector_open: !self.inspector_open, }
 }
 
 ///|
@@ -1366,6 +1758,7 @@ fn Model::cancel_text_edit(self : Model) -> Model {
     ..self,
     edit_open: false,
     edit_draft: "",
+    edit_run_mode: false,
     status: "已取消文本编辑",
     error: None,
   }
@@ -1387,10 +1780,28 @@ fn Model::commit_text(self : Model) -> Model {
   let snapshot = document.save() catch {
     error => return invalid_state(self, "撤销快照失败", error.to_string())
   }
-  let edited = document.edit_text(self.selected, shape_id, self.edit_draft) catch {
-    error => return invalid_state(self, "文本修改失败", error.to_string())
+  let edited = if self.edit_run_mode {
+    document.edit_run(
+      self.selected,
+      shape_id,
+      self.edit_paragraph,
+      self.edit_run,
+      self.edit_draft,
+    ) catch {
+      error =>
+        return invalid_state(self, "run 文本修改失败", error.to_string())
+    }
+  } else {
+    document.edit_text(self.selected, shape_id, self.edit_draft) catch {
+      error =>
+        return invalid_state(self, "文本修改失败", error.to_string())
+    }
   }
-  let status = "文本已修改（未保存）"
+  let status = if self.edit_run_mode {
+    "run 文本已修改（未保存）"
+  } else {
+    "文本已修改（未保存）"
+  }
   let committed = commit_document(
     self,
     snapshot,
@@ -1398,7 +1809,89 @@ fn Model::commit_text(self : Model) -> Model {
     status,
     Some(shape_id),
   )
-  { ..committed, edit_open: false, edit_draft: "", }
+  {
+    ..committed,
+    edit_open: false,
+    edit_draft: "",
+    edit_run_mode: false,
+    selected_run: if self.edit_run_mode {
+      Some((self.edit_paragraph, self.edit_run))
+    } else {
+      None
+    },
+    run_draft: if self.edit_run_mode {
+      self.edit_draft
+    } else {
+      ""
+    },
+  }
+}
+
+///|
+/// Commit the current run text and append an empty paragraph after it in one
+/// undo step. The editor stays open on the new paragraph's first run so Enter
+/// behaves like a normal text editor. Run-less legacy shapes fall back to a
+/// plain commit; that limitation is documented in the README.
+fn Model::commit_text_and_new_paragraph(self : Model) -> Model {
+  if !self.edit_open {
+    return self
+  }
+  if !self.edit_run_mode {
+    return self.commit_text()
+  }
+  let document = match self.document {
+    None =>
+      return invalid_state(
+        self, "没有可编辑的演示", "document is not loaded",
+      )
+    Some(document) => document
+  }
+  let shape_id = self.editing_shape_id
+  let paragraph_index = self.edit_paragraph
+  let run_index = self.edit_run
+  let snapshot = document.save() catch {
+    error => return invalid_state(self, "撤销快照失败", error.to_string())
+  }
+  let edited = document.edit_run(
+    self.selected,
+    shape_id,
+    paragraph_index,
+    run_index,
+    self.edit_draft,
+  ) catch {
+    error =>
+      return invalid_state(self, "run 文本修改失败", error.to_string())
+  }
+  let inserted = edited.insert_paragraph_after(
+    self.selected,
+    shape_id,
+    paragraph_index,
+    run_index,
+    "",
+  ) catch {
+    error => return invalid_state(self, "新建段落失败", error.to_string())
+  }
+  let next_paragraph = paragraph_index + 1
+  let committed = commit_document(
+    self,
+    snapshot,
+    inserted,
+    "已提交 run 文本并新建段落（未保存）",
+    Some(shape_id),
+  )
+  {
+    ..committed,
+    selected_run: Some((next_paragraph, 0)),
+    edit_open: true,
+    edit_draft: "",
+    run_draft: "",
+    edit_run_mode: true,
+    editing_shape_id: shape_id,
+    edit_paragraph: next_paragraph,
+    edit_run: 0,
+    status: "正在编辑新段落 p\{(next_paragraph + 1).to_string()}/r1",
+    error: None,
+  }
 }
 
 ///|
@@ -1610,9 +2103,20 @@ fn begin_drag(
     error =>
       return invalid_state(model, "撤销快照失败", error.to_string())
   }
+  let keep_run = model.selected_shape_id == Some(shape_id)
   {
     ..model,
     selected_shape_id: Some(shape_id),
+    selected_run: if keep_run {
+      model.selected_run
+    } else {
+      None
+    },
+    run_draft: if keep_run {
+      model.run_draft
+    } else {
+      ""
+    },
     drag: Some({
       kind,
       handle,
@@ -1633,7 +2137,10 @@ fn begin_drag(
 
 ///|
 fn Model::pointer_down(self : Model, input : CanvasPointerInput) -> Model {
-  let model = if self.edit_open { self.commit_text() } else { self }
+  let model = self.commit_pending_edits()
+  if model.has_pending_edit() {
+    return model
+  }
   let document = match model.document {
     None => return model
     Some(document) => document
@@ -1668,14 +2175,7 @@ fn Model::pointer_down(self : Model, input : CanvasPointerInput) -> Model {
               page.origin.y,
             ) {
             Some(shape_id) => begin_drag(model, MoveDrag, None, shape_id, input)
-            None =>
-              {
-                ..model,
-                selected_shape_id: None,
-                drag: None,
-                status: "已清除形状选择",
-                error: None,
-              }
+            None => { ..model.clear_selection(), drag: None, }
           }
       }
     None =>
@@ -1689,14 +2189,7 @@ fn Model::pointer_down(self : Model, input : CanvasPointerInput) -> Model {
           page.origin.y,
         ) {
         Some(shape_id) => begin_drag(model, MoveDrag, None, shape_id, input)
-        None =>
-          {
-            ..model,
-            selected_shape_id: None,
-            drag: None,
-            status: "已清除形状选择",
-            error: None,
-          }
+        None => { ..model.clear_selection(), drag: None, }
       }
   }
 }
@@ -1816,7 +2309,8 @@ fn Model::pointer(self : Model, input : CanvasPointerInput) -> Model {
 
 ///|
 fn Model::nudge(self : Model, dx : Int64, dy : Int64) -> Model {
-  if self.edit_open {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
     return self
   }
   let document = match self.document {
@@ -1859,7 +2353,8 @@ fn Model::nudge(self : Model, dx : Int64, dy : Int64) -> Model {
 
 ///|
 fn Model::delete_selected(self : Model) -> Model {
-  if self.edit_open {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
     return self
   }
   let document = match self.document {
@@ -1888,6 +2383,10 @@ fn Model::delete_selected(self : Model) -> Model {
 
 ///|
 fn Model::duplicate_selected(self : Model) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let document = match self.document {
     None => return self
     Some(document) => document
@@ -1915,6 +2414,10 @@ fn Model::duplicate_selected(self : Model) -> Model {
 
 ///|
 fn Model::change_z(self : Model, forward : Bool) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let document = match self.document {
     None => return self
     Some(document) => document
@@ -1968,6 +2471,10 @@ fn Model::apply_format(
   format : @engine.MoRunFormat,
   status : String,
 ) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let document = match self.document {
     None => return self
     Some(document) => document
@@ -1980,21 +2487,55 @@ fn Model::apply_format(
   let snapshot = document.save() catch {
     error => return invalid_state(self, "撤销快照失败", error.to_string())
   }
-  let updated = document.format_shape(self.selected, shape_id, format) catch {
-    error =>
-      return invalid_state(self, "文本格式修改失败", error.to_string())
+  let run_address = match self.selected_run_value() {
+    Some(_) => self.selected_run
+    None => None
+  }
+  let updated = match run_address {
+    Some((paragraph_index, run_index)) =>
+      document.format_run(
+        self.selected,
+        shape_id,
+        paragraph_index,
+        run_index,
+        format,
+      ) catch {
+        error =>
+          return invalid_state(
+            self,
+            "run 格式修改失败",
+            error.to_string(),
+          )
+      }
+    None =>
+      document.format_shape(self.selected, shape_id, format) catch {
+        error =>
+          return invalid_state(
+            self,
+            "文本格式修改失败",
+            error.to_string(),
+          )
+      }
   }
   commit_document(self, snapshot, updated, status, Some(shape_id))
 }
 
 ///|
-fn Model::toggle_bold(self : Model) -> Model {
-  let bold = match self.selected_shape() {
-    Some(shape) =>
-      match first_run(shape) {
-        Some(run) => !run.bold
-        None => true
+fn Model::current_format_run(self : Model) -> @engine.MoRun? {
+  match self.selected_run_value() {
+    Some(run) => Some(run)
+    None =>
+      match self.selected_shape() {
+        Some(shape) => first_run(shape)
+        None => None
       }
+  }
+}
+
+///|
+fn Model::toggle_bold(self : Model) -> Model {
+  let bold = match self.current_format_run() {
+    Some(run) => !run.bold
     None => true
   }
   self.apply_format(
@@ -2009,12 +2550,8 @@ fn Model::toggle_bold(self : Model) -> Model {
 
 ///|
 fn Model::toggle_italic(self : Model) -> Model {
-  let italic = match self.selected_shape() {
-    Some(shape) =>
-      match first_run(shape) {
-        Some(run) => !run.italic
-        None => true
-      }
+  let italic = match self.current_format_run() {
+    Some(run) => !run.italic
     None => true
   }
   self.apply_format(
@@ -2028,13 +2565,25 @@ fn Model::toggle_italic(self : Model) -> Model {
 }
 
 ///|
+fn Model::toggle_underline(self : Model) -> Model {
+  let underline = match self.current_format_run() {
+    Some(run) => !run.underline
+    None => true
+  }
+  self.apply_format(
+    { ..@engine.MoRunFormat::empty(), underline: Some(underline), },
+    if underline {
+      "已设为下划线（未保存）"
+    } else {
+      "已取消下划线（未保存）"
+    },
+  )
+}
+
+///|
 fn Model::change_font_size(self : Model, delta : Double) -> Model {
-  let current = match self.selected_shape() {
-    Some(shape) =>
-      match first_run(shape) {
-        Some(run) => run.font_size_pt
-        None => 18.0
-      }
+  let current = match self.current_format_run() {
+    Some(run) => run.font_size_pt
     None => 18.0
   }
   let next = (current + delta).clamp(min=6.0, max=96.0)
@@ -2072,6 +2621,10 @@ fn Model::set_alignment(self : Model, align : @engine.MoAlign) -> Model {
 
 ///|
 fn Model::insert_shape(self : Model, kind : @engine.MoInsertKind) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let document = match self.document {
     None => return self
     Some(document) => document
@@ -2126,7 +2679,53 @@ fn Model::insert_shape(self : Model, kind : @engine.MoInsertKind) -> Model {
 }
 
 ///|
+/// Insert the built-in real PNG fixture. There is no native file dialog in
+/// M2, so the toolbar path is deterministic and offline; CLI entry points can
+/// load any PPTX containing PNG/JPEG media instead.
+fn Model::insert_picture(self : Model) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
+  let document = match self.document {
+    None => return self
+    Some(document) => document
+  }
+  let width = document.slide_width_emu()
+  let height = document.slide_height_emu()
+  let frame : @engine.MoFrame = {
+    ..@engine.MoFrame::empty(),
+    x_emu: width * 20L / 100L,
+    y_emu: height * 34L / 100L,
+    cx_emu: width * 34L / 100L,
+    cy_emu: height * 20L / 100L,
+  }
+  let snapshot = document.save() catch {
+    error => return invalid_state(self, "撤销快照失败", error.to_string())
+  }
+  let result = document.insert_picture(
+    self.selected,
+    @engine.demo_png_bytes(),
+    frame,
+  ) catch {
+    error => return invalid_state(self, "插入图片失败", error.to_string())
+  }
+  let (updated, new_id) = result
+  commit_document(
+    self,
+    snapshot,
+    updated,
+    "已插入内置 PNG 图片（未保存）",
+    Some(new_id),
+  )
+}
+
+///|
 fn Model::add_slide(self : Model) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let document = match self.document {
     None => return self
     Some(document) => document
@@ -2151,6 +2750,10 @@ fn Model::add_slide(self : Model) -> Model {
 
 ///|
 fn Model::duplicate_slide(self : Model) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let document = match self.document {
     None => return self
     Some(document) => document
@@ -2175,6 +2778,10 @@ fn Model::duplicate_slide(self : Model) -> Model {
 
 ///|
 fn Model::delete_slide(self : Model) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let document = match self.document {
     None => return self
     Some(document) => document
@@ -2204,6 +2811,10 @@ fn Model::delete_slide(self : Model) -> Model {
 
 ///|
 fn Model::move_slide(self : Model, delta : Int32) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let document = match self.document {
     None => return self
     Some(document) => document
@@ -2239,6 +2850,10 @@ fn Model::move_slide(self : Model, delta : Int32) -> Model {
 
 ///|
 fn Model::undo_command(self : Model) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let stack = self.undo.copy()
   match stack.pop() {
     None => { ..self, status: "没有可撤销的操作", error: None, }
@@ -2267,6 +2882,11 @@ fn Model::undo_command(self : Model) -> Model {
         dirty: true,
         edit_open: false,
         edit_draft: "",
+        edit_run_mode: false,
+        edit_paragraph: 0,
+        edit_run: 0,
+        selected_run: None,
+        run_draft: "",
         drag: None,
         undo: stack,
         redo: push_bounded(self.redo, current),
@@ -2280,6 +2900,10 @@ fn Model::undo_command(self : Model) -> Model {
 
 ///|
 fn Model::redo_command(self : Model) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
   let stack = self.redo.copy()
   match stack.pop() {
     None => { ..self, status: "没有可重做的操作", error: None, }
@@ -2308,6 +2932,11 @@ fn Model::redo_command(self : Model) -> Model {
         dirty: true,
         edit_open: false,
         edit_draft: "",
+        edit_run_mode: false,
+        edit_paragraph: 0,
+        edit_run: 0,
+        selected_run: None,
+        run_draft: "",
         drag: None,
         undo: push_bounded(self.undo, current),
         redo: stack,
@@ -2342,13 +2971,7 @@ fn Model::keyboard(self : Model, key : CanvasKeyInput) -> Model {
   }
   match key.key {
     "Delete" | "Backspace" => self.delete_selected()
-    "Escape" =>
-      {
-        ..self,
-        selected_shape_id: None,
-        status: "已清除形状选择",
-        error: None,
-      }
+    "Escape" => self.clear_selection()
     "Enter" => self.start_text_edit_selected()
     "ArrowLeft" => self.nudge(if key.shift { -635000L } else { -127000L }, 0L)
     "ArrowRight" => self.nudge(if key.shift { 635000L } else { 127000L }, 0L)
@@ -2370,10 +2993,13 @@ fn Model::switch_document(self : Model, kind : DocKind) -> Model {
       { ..self, write_state: commit_write_edit_state(self.write_state), }
     MoSlide => self
   }
-  let self = if self.kind == MoSlide && self.edit_open {
-    self.commit_text()
+  let self = if self.kind == MoSlide {
+    self.commit_pending_edits()
   } else {
     self
+  }
+  if self.kind == MoSlide && self.has_pending_edit() {
+    return self
   }
   match kind {
     MoSlide =>
@@ -3678,6 +4304,133 @@ fn Model::write_zoom_by(self : Model, delta : Double) -> Model {
 }
 
 ///|
+fn path_directory(path : String) -> String {
+  let slash = path.rev_find("/")
+  let backslash = path.rev_find("\\")
+  let last = match (slash, backslash) {
+    (Some(forward), Some(backward)) =>
+      Some(if forward > backward { forward } else { backward })
+    (Some(forward), None) => Some(forward)
+    (None, Some(backward)) => Some(backward)
+    (None, None) => None
+  }
+  match last {
+    Some(index) => path[0:index + 1].to_owned()
+    None => ""
+  }
+}
+
+///|
+fn pdf_output_path(model : Model) -> String {
+  if model.source_path == "" {
+    "moslide-demo.pdf"
+  } else {
+    path_directory(model.source_path) + "moslide-demo.pdf"
+  }
+}
+
+///|
+/// Export the current in-memory presentation through the native-only
+/// pagelayout seam. `save_bytes()` is used instead of the last file on disk so
+/// unsaved edits are included. The wasm-gc stub reports an explicit error and
+/// never fabricates a PDF.
+fn Model::export_pdf(
+  self : Model,
+  save : (String, FixedArray[Byte]) -> Result[Unit, String],
+) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
+  if !@pdf_engine.pdf_available() {
+    let reason = match @pdf_engine.unavailable_reason() {
+      Some(value) => value
+      None => "PDF 导出仅 native"
+    }
+    return {
+      ..self,
+      pdf_path: "",
+      pdf_pages: 0,
+      pdf_bytes: 0,
+      pdf_error: Some(reason),
+      status: "PDF 导出不可用（仅 native）",
+      error: Some(reason),
+    }
+  }
+  let document = match self.document {
+    None =>
+      return invalid_state(
+        self, "没有可导出的演示", "document is not loaded",
+      )
+    Some(document) => document
+  }
+  let pptx_bytes = document.save_bytes() catch {
+    error => {
+      let detail = "序列化内存 PPTX 失败：" + error.to_string()
+      return {
+        ..self,
+        pdf_error: Some(detail),
+        status: "PDF 导出失败",
+        error: Some(detail),
+      }
+    }
+  }
+  let result = @pdf_engine.export_pdf(pptx_bytes) catch {
+    error => {
+      let message = error.to_string()
+      return {
+        ..self,
+        pdf_path: "",
+        pdf_pages: 0,
+        pdf_bytes: 0,
+        pdf_error: Some(message),
+        status: "PDF 导出失败",
+        error: Some(message),
+      }
+    }
+  }
+  let path = pdf_output_path(self)
+  match save(path, result.bytes.to_fixedarray()) {
+    Ok(_) => {
+      let substitution_note = if result.font_substitutions.length() > 0 {
+        " · 字体替换 " + result.font_substitutions.length().to_string()
+      } else {
+        ""
+      }
+      let status = "PDF 已导出到 " +
+        path +
+        " · " +
+        result.pages.to_string() +
+        " 页 · " +
+        result.bytes.length().to_string() +
+        " 字节" +
+        substitution_note
+      {
+        ..self,
+        pdf_path: path,
+        pdf_pages: result.pages,
+        pdf_bytes: result.bytes.length(),
+        pdf_error: None,
+        status,
+        error: None,
+      }
+    }
+    Err(message) => {
+      let detail = "写入 PDF 失败：" + message
+      {
+        ..self,
+        pdf_path: path,
+        pdf_pages: result.pages,
+        pdf_bytes: result.bytes.length(),
+        pdf_error: Some(detail),
+        status: "PDF 写入失败",
+        error: Some(detail),
+      }
+    }
+  }
+}
+
+///|
 fn save_sheet_document(
   model : Model,
   save : (String, FixedArray[Byte]) -> Result[Unit, String],
@@ -3814,6 +4567,10 @@ fn save_document(
   model : Model,
   save : (String, FixedArray[Byte]) -> Result[Unit, String],
 ) -> Model {
+  let model = model.commit_pending_edits()
+  if model.has_pending_edit() {
+    return model
+  }
   match model.document {
     None =>
       invalid_state(model, "没有可保存的演示", "document is not loaded")
@@ -3949,18 +4706,36 @@ pub fn update_with_save(
     SendBackward => model.change_z(false)
     StartTitleEdit => model.start_title_edit_compat()
     StartTextEditSelected => model.start_text_edit_selected()
+    StartRunEditSelected => model.start_run_edit_selected()
     TextDraftChanged(text) => { ..model, edit_draft: text, }
     TitleDraftChanged(text) => { ..model, edit_draft: text, }
     CommitTitle => model.commit_text()
     CommitText => model.commit_text()
+    CommitTextAndNewParagraph => model.commit_text_and_new_paragraph()
     CancelTitleEdit => model.cancel_text_edit()
     CancelTextEdit => model.cancel_text_edit()
+    SelectRun(paragraph_index, run_index) =>
+      model.select_run(paragraph_index, run_index)
+    RunDraftChanged(text) => { ..model, run_draft: text, }
+    CommitRunDraft => {
+      let committed = model.commit_pending_edits()
+      if committed.edit_open {
+        committed
+      } else {
+        committed.commit_run_draft()
+      }
+    }
+    CancelRunDraft => model.cancel_run_draft()
+    ToggleTextInspector => model.toggle_text_inspector()
     ToggleBold => model.toggle_bold()
     ToggleItalic => model.toggle_italic()
+    ToggleUnderline => model.toggle_underline()
     ChangeFontSize(delta) => model.change_font_size(delta)
     SetTextColor(preset) => model.set_text_color(preset)
     SetAlignment(align) => model.set_alignment(align)
     InsertShape(kind) => model.insert_shape(kind)
+    InsertPicture => model.insert_picture()
+    ExportPdf => model.export_pdf(save)
     AddSlide => model.add_slide()
     DuplicateSlide => model.duplicate_slide()
     DeleteSlide => model.delete_slide()
@@ -4085,16 +4860,32 @@ fn toolbar(model : Model, width : Double) -> @moui.View[Msg] {
   let has_shape = model.selected_shape_id is Some(_)
   let can_slide_up = model.selected > 0
   let can_slide_down = model.selected + 1 < document_slide_count(model)
+  let pdf_available = model.pdf_available_value()
   @views.container(
     @views.toolbar(
       [
         action_button("打开演示", LoadDemo, 78.0),
-        action_button("编辑文本", StartTextEditSelected, 78.0),
+        action_button("编辑文本", StartTextEditSelected, 72.0),
+        action_button("插入图片", InsertPicture, 72.0),
         action_button(
           "保存",
           Save,
           54.0,
           variant=@views.ButtonVariant::Primary,
+        ),
+        action_button(
+          if pdf_available {
+            "导出 PDF"
+          } else {
+            "PDF 仅 native"
+          },
+          ExportPdf,
+          if pdf_available {
+            76.0
+          } else {
+            96.0
+          },
+          enabled=pdf_available,
         ),
         action_button("撤销", Undo, 50.0),
         action_button("重做", Redo, 50.0),
@@ -4133,6 +4924,11 @@ fn format_bar(model : Model, width : Double) -> @moui.View[Msg] {
       shape.plain_text().replace_all(old="\n", new=" ")
     None => "未选择形状"
   }
+  let run_label = match model.selected_run_address() {
+    Some((paragraph_index, run_index)) =>
+      " · run p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}"
+    None => " · run 级"
+  }
   @views.container(
     @views.row(
       [
@@ -4145,6 +4941,7 @@ fn format_bar(model : Model, width : Double) -> @moui.View[Msg] {
         ),
         action_button("B", ToggleBold, 34.0, enabled=text_shape),
         action_button("I", ToggleItalic, 34.0, enabled=text_shape),
+        action_button("U", ToggleUnderline, 34.0, enabled=text_shape),
         action_button("-", ChangeFontSize(-2.0), 34.0, enabled=text_shape),
         action_button("+", ChangeFontSize(2.0), 34.0, enabled=text_shape),
         action_button("黑", SetTextColor(0), 34.0, enabled=text_shape),
@@ -4169,10 +4966,19 @@ fn format_bar(model : Model, width : Double) -> @moui.View[Msg] {
           34.0,
           enabled=text_shape,
         ),
+        action_button(
+          if model.text_inspector_open() {
+            "文字 ▾"
+          } else {
+            "文字 ▸"
+          },
+          ToggleTextInspector,
+          58.0,
+        ),
         @views.text(
-          label,
+          label + run_label,
           role=@views.TextRole::Caption,
-          width=if width > 640.0 { width - 430.0 } else { 180.0 },
+          width=if width > 720.0 { width - 510.0 } else { 160.0 },
           height=26.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
@@ -4424,7 +5230,13 @@ fn in_place_editor(
         @views.text_field(
           model.edit_draft,
           on_input=text => TextDraftChanged(text),
-          on_submit=Some(CommitText),
+          on_submit=Some(
+            if model.editing_run_mode() {
+              CommitTextAndNewParagraph
+            } else {
+              CommitText
+            },
+          ),
           on_cancel=CancelTextEdit,
           key="mooffice-inline-text-edit",
           placeholder="输入文本",
@@ -4452,16 +5264,266 @@ fn canvas_area(
 }
 
 ///|
+fn align_label(align : @engine.MoAlign) -> String {
+  match align {
+    @engine.Left => "左"
+    @engine.Center => "中"
+    @engine.Right => "右"
+    @engine.Justify => "两端"
+  }
+}
+
+///|
+fn run_format_label(run : @engine.MoRun) -> String {
+  let mut style = ""
+  if run.bold {
+    style = style + "B"
+  }
+  if run.italic {
+    style = style + "I"
+  }
+  if run.underline {
+    style = style + "U"
+  }
+  if style == "" {
+    style = "·"
+  }
+  style + " " + run.font_size_pt.to_int().to_string() + "pt"
+}
+
+///|
+fn text_inspector_content(model : Model, width : Double) -> @moui.View[Msg] {
+  let shape = match model.selected_shape() {
+    Some(shape) if shape_is_text(shape) => shape
+    Some(shape) =>
+      return @views.column(
+        [
+          @views.text(
+            "形状 #\{shape.id.to_string()} 不含文本",
+            role=@views.TextRole::Caption,
+            width~,
+            height=26.0,
+            align=@core.TextAlign::TextStart,
+          ),
+        ],
+        spacing=4.0,
+        align=@views.CrossAlign::Stretch,
+      )
+    None =>
+      return @views.column(
+        [
+          @views.text(
+            "选择文本框后可在此逐 run 编辑",
+            role=@views.TextRole::Caption,
+            width~,
+            height=40.0,
+            align=@core.TextAlign::TextStart,
+          ),
+        ],
+        spacing=4.0,
+        align=@views.CrossAlign::Stretch,
+      )
+  }
+  let entries : Array[@moui.View[Msg]] = []
+  for paragraph_index in 0..<shape.paragraphs.length() {
+    let paragraph = shape.paragraphs[paragraph_index]
+    entries.push(
+      @views.text(
+        "段落 p\{(paragraph_index + 1).to_string()} · " +
+        align_label(paragraph.align),
+        role=@views.TextRole::Overline,
+        width~,
+        height=22.0,
+        align=@core.TextAlign::TextStart,
+      ).foreground(@core.Color::rgba(r=0.24, g=0.34, b=0.48)),
+    )
+    if paragraph.runs.length() == 0 {
+      entries.push(
+        @views.text(
+          "（无 run，使用整框编辑）",
+          role=@views.TextRole::Caption,
+          width~,
+          height=22.0,
+          align=@core.TextAlign::TextStart,
+        ).foreground(@core.Color::rgba(r=0.52, g=0.44, b=0.32)),
+      )
+    }
+    for run_index in 0..<paragraph.runs.length() {
+      let run = paragraph.runs[run_index]
+      let selected = match model.selected_run_address() {
+        Some((selected_paragraph, selected_run)) =>
+          selected_paragraph == paragraph_index && selected_run == run_index
+        None => false
+      }
+      let preview = if run.text == "" { "（空 run）" } else { run.text }
+      entries.push(
+        @views.container(
+          @views.row(
+            [
+              @views.text(
+                "p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}",
+                role=@views.TextRole::Caption,
+                width=52.0,
+                height=22.0,
+                align=@core.TextAlign::TextStart,
+              ),
+              @views.text(
+                preview,
+                role=@views.TextRole::Body,
+                width=(width - 132.0).max(60.0),
+                height=22.0,
+                align=@core.TextAlign::TextStart,
+                ellipsis=true,
+              ),
+              @views.text(
+                run_format_label(run),
+                role=@views.TextRole::Caption,
+                width=70.0,
+                height=22.0,
+                align=@core.TextAlign::TextEnd,
+              ),
+            ],
+            spacing=4.0,
+            align=@views.CrossAlign::Center,
+          ),
+          width~,
+          height=30.0,
+          background=if selected {
+            @core.Color::rgba(r=0.80, g=0.89, b=1.0)
+          } else {
+            @core.Color::rgba(r=0.97, g=0.98, b=1.0)
+          },
+          padding=4.0,
+        ).on_tap(SelectRun(paragraph_index, run_index)),
+      )
+    }
+  }
+  match model.selected_run_value() {
+    Some(run) => {
+      let (paragraph_index, run_index) = match model.selected_run_address() {
+        Some(value) => value
+        None => (0, 0)
+      }
+      let run_label = "run p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}"
+      entries.push(
+        @views.text(
+          run_label + " · " + run_format_label(run),
+          role=@views.TextRole::Caption,
+          width~,
+          height=22.0,
+          align=@core.TextAlign::TextStart,
+        ).foreground(@core.Color::rgba(r=0.16, g=0.42, b=0.74)),
+      )
+      entries.push(
+        @views.text_field(
+          model.run_draft_value(),
+          on_input=text => RunDraftChanged(text),
+          on_submit=Some(CommitRunDraft),
+          on_cancel=CancelRunDraft,
+          key="mooffice-run-text-inspector",
+          placeholder="编辑当前 run 文本",
+          variant=@views.TextFieldVariant::Outline,
+          width~,
+          height=34.0,
+        ),
+      )
+      entries.push(
+        @views.row(
+          [
+            action_button("B", ToggleBold, 32.0),
+            action_button("I", ToggleItalic, 32.0),
+            action_button("U", ToggleUnderline, 32.0),
+            action_button("-", ChangeFontSize(-2.0), 32.0),
+            action_button("+", ChangeFontSize(2.0), 32.0),
+            action_button("红", SetTextColor(1), 32.0),
+            action_button("蓝", SetTextColor(2), 32.0),
+            action_button("绿", SetTextColor(3), 32.0),
+          ],
+          spacing=3.0,
+          align=@views.CrossAlign::Center,
+        ),
+      )
+      entries.push(
+        @views.row(
+          [
+            action_button("提交 run", CommitRunDraft, 70.0),
+            action_button("取消草稿", CancelRunDraft, 74.0),
+            action_button("左对齐", SetAlignment(@engine.Left), 62.0),
+            action_button("居中", SetAlignment(@engine.Center), 52.0),
+          ],
+          spacing=3.0,
+          align=@views.CrossAlign::Center,
+        ),
+      )
+    }
+    None => ()
+  }
+  @views.column(entries, spacing=4.0, align=@views.CrossAlign::Stretch)
+}
+
+///|
+fn text_inspector(
+  model : Model,
+  width : Double,
+  height : Double,
+) -> @moui.View[Msg] {
+  let content = text_inspector_content(model, (width - 16.0).max(120.0))
+  @views.container(
+    @views.column(
+      [
+        @views.container(
+          @views.row(
+            [
+              @views.text(
+                "文字",
+                role=@views.TextRole::Overline,
+                width=(width - 90.0).max(60.0),
+                height=24.0,
+                align=@core.TextAlign::TextStart,
+              ),
+              @views.text(
+                "收起 ▸",
+                role=@views.TextRole::Caption,
+                width=60.0,
+                height=24.0,
+                align=@core.TextAlign::TextEnd,
+              ),
+            ],
+            justify=@views.MainAlign::Between,
+            align=@views.CrossAlign::Center,
+          ),
+          width~,
+          height=30.0,
+          background=@core.Color::rgba(r=0.95, g=0.97, b=1.0),
+          padding=4.0,
+        ).on_tap(ToggleTextInspector),
+        @views.scroll_view(content, height=(height - 42.0).max(120.0), width~),
+      ],
+      spacing=0.0,
+      align=@views.CrossAlign::Stretch,
+    ),
+    width~,
+    height~,
+    background=@core.Color::rgba(r=0.91, g=0.94, b=0.97),
+    padding=8.0,
+  )
+}
+
+///|
 fn workspace(
   model : Model,
   canvas_width : Double,
   canvas_height : Double,
+  inspector_width : Double,
 ) -> @moui.View[Msg] {
-  @views.row(
-    [slide_list(model), canvas_area(model, canvas_width, canvas_height)],
-    spacing=0.0,
-    align=@views.CrossAlign::Stretch,
-  )
+  let children : Array[@moui.View[Msg]] = [
+    slide_list(model),
+    canvas_area(model, canvas_width, canvas_height),
+  ]
+  if inspector_width > 0.0 {
+    children.push(text_inspector(model, inspector_width, canvas_height))
+  }
+  @views.row(children, spacing=0.0, align=@views.CrossAlign::Stretch)
 }
 
 ///|
@@ -4472,6 +5534,11 @@ fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
       "形状 #\{shape.id.to_string()} · \{shape_kind_label(shape.kind)}"
     None => "无形状选择"
   }
+  let run_label = match model.selected_run_address() {
+    Some((paragraph_index, run_index)) =>
+      "run p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}"
+    None => "run —"
+  }
   let items : Array[String] = [
     "第 \{(model.selected + 1).to_string()}/\{count.to_string()} 页",
     if model.dirty {
@@ -4480,12 +5547,30 @@ fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
       "已保存"
     },
     shape_label,
+    run_label,
     "撤销 \{model.undo.length().to_string()} / 重做 \{model.redo.length().to_string()}",
     "缩放 \{(model.zoom * 100.0).to_int().to_string()}%",
   ]
   match model.error {
     Some(message) => items.push("错误：" + message)
     None => items.push(model.status)
+  }
+  if !model.pdf_available_value() {
+    items.push("PDF 导出仅 native")
+  } else if model.pdf_path_value() != "" {
+    match model.pdf_error_value() {
+      Some(message) => items.push("PDF 错误：" + message)
+      None =>
+        items.push(
+          "PDF " +
+          model.pdf_path_value() +
+          " · " +
+          model.pdf_pages_value().to_string() +
+          " 页 · " +
+          model.pdf_bytes_value().to_string() +
+          " 字节",
+        )
+    }
   }
   @views.status_bar(items, width~, height=32.0)
 }
@@ -5235,7 +6320,8 @@ fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
 fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
-  let canvas_width = (width - 208.0).max(480.0)
+  let inspector_width = if model.text_inspector_open() { 264.0 } else { 0.0 }
+  let canvas_width = (width - 208.0 - inspector_width).max(360.0)
   let canvas_height = (height - 46.0 - 50.0 - 44.0 - 32.0).max(300.0)
   @views.container(
     @views.column(
@@ -5244,7 +6330,7 @@ fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
         toolbar(model, width),
         format_bar(model, width),
         @views.expanded(
-          workspace(model, canvas_width, canvas_height),
+          workspace(model, canvas_width, canvas_height, inspector_width),
           weight=1.0,
         ),
         status_line(model, width),
