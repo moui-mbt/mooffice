@@ -50,6 +50,60 @@ stub archive is a build cache and is not checked in. This is a real offscreen
 Skia render, not a mocked image; CI does not run it because the GitHub runner
 does not install the full Skia/Vulkan link toolchain.
 
+## MoWrite M1 result
+
+- Artifact: `docs/images/mowrite-m1.png`
+- Format: PNG, 2160×1440, 8-bit RGBA, sRGB, non-interlaced
+- Renderer reported by MoUI: `skia`
+- MoUI diagnostics: `[]`
+- SHA-256: `6b7109b3c618e295539831be8e840c6c6762e06da64ce171a75705cf5f5987a4`
+- The screenshot app is `tools/screenshot_mowrite_m1`. It loads the checked-in
+  3-page fixture `fixtures/mooffice-demo.docx`, selects paragraph `p[9]` and
+  its middle run `p[9]/r[2]`, edits the run to
+  `多 run 已编辑 · CJK 截图` through `WriteDraftChanged` + `CommitWriteParagraph`,
+  then applies bold, underline, 18 pt, `#C55A11`, and center alignment through
+  the public messages. It leaves the page-2 rail selection, dirty state, and
+  text inspector visible.
+- The fixture provides the real 3-page pagination, two OOXML page breaks, CJK
+  title, three-run mixed-format paragraph, centered/left-aligned paragraphs,
+  and editable body region. The screenshot is not seeded with screenshot-only
+  layout or placeholder text.
+- Tesseract OCR (`chi_sim+eng`, psm 6) sees `MoWrite · 第 2/3 页`, `未保存`,
+  `段落 p[9] · run p[9]/r[2]`, `撤销6/重做0`, `缩放100%`, the page-2 heading,
+  the mixed-run CJK body, run format labels, and the alignment/insert/delete
+  controls. OCR variants such as `pl9]`/`nrt2]` are expected for CJK UI text.
+- Pixel checks on the exact PNG find `#1F4E79` 2812 px, `#008080` 552 px, and
+  `#C55A11` 1855 px, matching the three fixture run colors (the edited target
+  run is the 18 pt orange run). The raw MoUI response is in
+  `docs/evidence/mowrite-m1-screenshot-skia.json`; the command, seeded state,
+  OCR excerpt, hash, and pixel counts are in
+  `docs/evidence/mowrite-m1-screenshot-checks.txt`.
+
+The successful command reused the verified Skia release/stub from the local
+MoWrite M0 cache and a local `libvulkan.so` linker alias:
+
+```sh
+ROOT="$PWD"
+CACHE="/home/chuang/orca/workspaces/mooffice/mooffice-mowrite-m0/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+
+MOUI_SKIA_SKIA_INCLUDE="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package" \
+MOUI_SKIA_SKIA_LIB_DIR="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64" \
+MOUI_SKIA_STUB_LIB="$CACHE/stub-build/linux-skia-392403-10-291/libmoui_skia_stub.a" \
+MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0 \
+MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm' \
+LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+moui agent screenshot --project "$ROOT" --app tools/screenshot_mowrite_m1 \
+  --out "$ROOT/docs/images/mowrite-m1.png" --json
+```
+
+The command returned `ok: true`, `renderer: skia`, `width: 2160`,
+`height: 1440`, and `diagnostics: []`. Re-running it produced the same
+SHA-256. This is a real offscreen Skia render, not a mocked image; CI does not
+run the screenshot because the GitHub runner does not install the full
+Skia/Vulkan link toolchain.
+
 ## MoSheet M0 result
 
 - Artifact: `docs/images/mosheet-m0.png`

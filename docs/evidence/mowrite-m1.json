@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "artifact": "docs/images/mowrite-m1.png",
+  "renderer": "skia",
+  "diagnostics": [],
+  "width": 2160,
+  "height": 1440,
+  "sha256": "6b7109b3c618e295539831be8e840c6c6762e06da64ce171a75705cf5f5987a4",
+  "fixture": "fixtures/mooffice-demo.docx",
+  "fixture_pages": 3,
+  "fixture_paragraphs": 14,
+  "fixture_real_page_breaks": 2,
+  "mixed_run_paragraph": {
+    "address": "p[2]",
+    "run_count": 3,
+    "runs": [
+      {
+        "address": "p[2]/r[1]",
+        "text": "粗体纪要",
+        "bold": true,
+        "font_size_pt": 16.0,
+        "color": "#1F4E79"
+      },
+      {
+        "address": "p[2]/r[2]",
+        "text": " · 斜体说明",
+        "italic": true,
+        "font_size_pt": 14.0,
+        "color": "#008080"
+      },
+      {
+        "address": "p[2]/r[3]",
+        "text": " · 下划线强调",
+        "underline": true,
+        "font_size_pt": 12.0,
+        "color": "#C55A11"
+      }
+    ]
+  },
+  "screenshot_seed": {
+    "selected_page": "2/3",
+    "selected_paragraph": "p[9]",
+    "selected_run": "p[9]/r[2]",
+    "edited_text": "多 run 已编辑 · CJK 截图",
+    "applied_format": {
+      "bold": true,
+      "underline": true,
+      "font_size_pt": 18.0,
+      "color": "#C55A11",
+      "paragraph_alignment": "center"
+    },
+    "dirty": true,
+    "undo_steps": 6
+  },
+  "test_count": 112,
+  "tests_passed": 112,
+  "tests_failed": 0,
+  "test_command": "MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export -p moui-mbt/mooffice_xlsx -p moui-mbt/mooffice_docx -p moui-mbt/mooffice/editors/moslide -p moui-mbt/mooffice/editors/mosheet -p moui-mbt/mooffice/editors/mowrite -p moui-mbt/mooffice/app --target native",
+  "round_trip_assertions": [
+    "Loading fixtures/mooffice-demo.docx through read_docx_annotated + render_docx yields exactly 3 pages with increasing one-based page numbers, non-zero page sizes, at least one real text item per page, and paragraph/run source mapping; the two page breaks are real OOXML <w:br w:type=\"page\"/> nodes.",
+    "Paragraph p[2] keeps three distinct runs (bold 16 pt #1F4E79, italic 14 pt #008080, underline 12 pt #C55A11); the renderer preserves per-run styles and the fixture also contains centered and left-aligned paragraphs.",
+    "Editing the middle run of a 3-run paragraph and applying bold/underline/font-size/color/center alignment, then save/reopen, preserves 3 pages, 14 paragraphs, run count 3, target text and all promised run-format/alignment fields while adjacent run text and formats remain unchanged.",
+    "Paragraph insertion creates an editable CJK run after the selected paragraph and inherits the first run's bold/italic/underline; deletion selects the next paragraph, falls back to the previous paragraph for the last paragraph, and rejects deleting a document's only paragraph.",
+    "Every text/format/alignment/insert/delete command reloads the spliced DOCX and repaginates; page navigation commits pending drafts first, one user operation pushes one snapshot, and undo/redo is bounded at 50 steps.",
+    "A synthetic customXml/mowrite-m1-unknown.bin part injected into the archive remains byte-for-byte identical after editing a run and saving; unmodified word/styles.xml and word/_rels/document.xml.rels also remain readable and unchanged.",
+    "MoSlide M0/M1/M2, MoSheet M0/M1, MoWrite M0 paths, and the app's three-tab switch/default MoSlide regression tests remain green."
+  ],
+  "format_subset": [
+    "bold",
+    "italic",
+    "underline",
+    "font_size_pt",
+    "color",
+    "paragraph_alignment_left_center_right"
+  ],
+  "known_limits": [
+    "Run-level editing only: no cross-run text range selection/formatting and no paragraph merge or automatic numbering/bullets.",
+    "Font family is read-only in the M1 inspector; no arbitrary color picker.",
+    "No table, image, header/footer, footnote, comment, equation, text-box, chart, or form-field editing.",
+    "No continuous multi-page scroll, cross-page selection, print/PDF export, native file dialog, or live preview.",
+    "DOCX I/O remains native-only; wasm-gc uses a same-shaped stub and reports native-only errors."
+  ]
+}

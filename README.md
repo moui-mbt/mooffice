@@ -9,20 +9,23 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0/M1/M2、MoSheet M0 与 MoWrite M0 均已合并到 `main`；其中 MoSlide M2
-已通过 PR #5 合并，不再有活跃的 `wzzc-dev/mooffice-moslide-m2` 分支。本 PR
-起点为 `main@64dbbf232cd383843bca9386283a03db9d886585`，分支
-**`wzzc-dev/mooffice-sheet-m1`** 在单一 MoUI 壳中交付 **MoSheet M1**：矩形
-范围选择、应用内/系统 TSV 复制粘贴、行列尺寸拖拽与基础格式；MoSlide M0/M1/M2、
-MoSheet M0 与 MoWrite M0 行为保持不变。启动默认仍是 MoSlide。
+MoSlide M0/M1/M2、MoSheet M0/M1 与 MoWrite M0 均已合并到 `main`；MoSlide M2
+由 PR #5 合并，MoSheet M1 由 PR #6 合并到 `main`，merge commit 为
+`cd1bc2de64b44f58e952de258e07b6ca61803803`，不再有活跃的
+`wzzc-dev/mooffice-sheet-m1` 分支。当前基线为 `main@cd1bc2de`，本 PR 的分支
+**`wzzc-dev/mooffice-mowrite-m1`** 在单一 MoUI 壳中交付 **MoWrite M1**：
+全篇分页浏览（fixture 为 3 页）、多 run 富文本、run/段落格式写回、段落插入/
+删除与左/中/右对齐，以及保存/重开 round-trip；MoSlide M0/M1/M2、MoSheet
+M0/M1 与 MoWrite M0 行为保持不变。不带参数启动仍默认 MoSlide。
 
 ```text
 MoSlide M0  已合并：PPTX 打开、真实渲染、标题编辑、保存重开
 MoSlide M1  已合并：选择/handle、移动缩放、原位文本、幻灯片管理、undo/redo
-MoSheet M0  已合并：XLSX 打开、虚拟网格、单元格/公式栏编辑、保存重开
-MoWrite M0  已合并：DOCX 打开、真实首页、段落编辑、splice 保存重开
 MoSlide M2  已合并（PR #5）：真实 PNG/JPEG、多 run 富文本、run 检查器、native PDF
-MoSheet M1  本 PR：范围选择、复制粘贴、行列尺寸、基础格式、保存重开
+MoSheet M0  已合并：XLSX 打开、虚拟网格、单元格/公式栏编辑、保存重开
+MoSheet M1  已合并（PR #6）：范围选择、复制粘贴、行列尺寸、基础格式、保存重开
+MoWrite M0  已合并（PR #4）：DOCX 打开、真实页面、段落编辑、splice 保存重开
+MoWrite M1  本 PR：全篇分页、页面导航、多 run 富文本、段落插入/删除/对齐、round-trip
 ```
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
@@ -41,10 +44,21 @@ MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlid
 
 ![MoWrite M0](docs/images/mowrite-m0.png)
 
-上图为真实 offscreen Skia 渲染：显示 MoWrite 的首页纸张、`pagelayout` 生成的
-CJK 排版文字、左侧页码列表、已提交的 CJK 段落修改、选中的正文段落、底部段落
-编辑框、dirty 状态、段落地址与 zoom/undo 状态。截图由
-`tools/screenshot_mowrite_m0/` 通过公开 `Msg`/`update` 路径构造。
+上图为 MoWrite M0 的历史截图（真实 offscreen Skia 渲染）：显示首页纸张、
+`pagelayout` 生成的 CJK 排版文字、左侧页码列表、已提交的 CJK 段落修改、
+选中的正文段落、底部段落编辑框、dirty 状态、段落地址与 zoom/undo 状态。
+截图由 `tools/screenshot_mowrite_m0/` 通过公开 `Msg`/`update` 路径构造。
+
+![MoWrite M1](docs/images/mowrite-m1.png)
+
+上图为真实 offscreen Skia 渲染的 MoWrite M1：加载程序化 3 页 fixture，左侧页面
+栏从 `1..N` 列出页面并高亮当前页，中间显示第 2 页真实 `pagelayout` 排版纸张，
+页内三 run 混合格式 CJK 文本（粗体海军蓝 / 斜体青绿 / 下划线橙色）逐 run
+绘制；已通过公开 `Msg`/`update` 编辑中间 run 为
+`多 run 已编辑 · CJK 截图` 并应用粗体、下划线、18pt、橙色和居中。右侧“文本”
+检查器显示 `p[9]` 与 `run p[9]/r[2]` 的选中态和格式，底部状态栏显示
+`第 2/3 页`、`未保存`、`撤销6/重做0`、`缩放100%` 和当前段落/run 地址。截图由
+`tools/screenshot_mowrite_m1/` 通过公开 `Msg`/`update` 路径构造，不使用占位图。
 
 ![MoSheet M1](docs/images/mosheet-m1.png)
 
@@ -94,7 +108,54 @@ CJK 排版文字、左侧页码列表、已提交的 CJK 段落修改、选中�
   PDF 导出只读当前内存 DTO。切换 shape、slide、文档类型或保存前会提交
   pending run edit。
 
-### MoWrite M0
+### MoWrite M1
+
+- **全篇分页**：`engines/docx/` 调用 `docx2html.read_docx_annotated` 读取
+  mutation-safe 文档后，再调用 `pagelayout.docx.render_docx` 生成**全部**页面，
+  不再只保留首页。`MoDocPage` 现在带有一基页码 `number`、页面宽高（pt）和
+  `MoDocPageItem::{Text, Rect, Image, LineBreak, Unsupported}`；文本项同时保留
+  页面坐标、字号、字体、粗/斜体、颜色以及回映到源段落/run 的
+  `paragraph_index` / `run_index`。`MoDoc` 公开页数、当前页、段落数与
+  `editable` 标记；段落地址仍是稳定的 `p[i]`，run 地址是 `p[i]/r[j]`。
+- **页面导航与缓存失效**：左侧页面栏显示真实 `1..N` 页码并高亮当前页，点击
+  页码切换；工具栏有上一页/下一页，画布支持 `PageUp`/`PageDown` 与滚轮滚动，
+  `Ctrl/Cmd+滚轮` 缩放。页面切换、段落切换、格式命令和保存前都会先提交 pending
+  run 编辑。页面模型按文档当前状态由 `pagelayout` 全篇生成；任何文本、格式、
+  对齐、插入或删除命令都会通过 splice 重新 load 并重新分页，因此不存在编辑后
+  仍使用旧页面的 stale cache，页面切换本身不重建文档或丢失编辑。
+- **多 run 读取**：每个段落保留完整 run 序列、文本和格式子集（粗体、斜体、
+  下划线、字号、字体族、颜色）以及段落左/中/右对齐。renderer 逐 run 使用自己的
+  `MoDocTextItem` 样式绘制，混合字号、CJK、换行、段落间距和对齐来自真实
+  `pagelayout` 坐标，不会把多个 run 静默合并成一个。
+- **run 检查器与编辑**：点击画布段落/run 会选中具体 `p[i]/r[j]`；右侧可折叠
+  “文本”检查器逐段列出段落与 run，显示地址、文本和格式，选中 run 后可编辑
+  文本并应用 B/I/U、12/14/16 pt、三种颜色（字号命令本身接受 6–96 pt 并 clamp）。
+  工具栏的 B/I/U、字号和颜色只作用于当前 run；段落左/中/右对齐只作用于当前段落。文本编辑即时预览，
+  切换段落/页面/文档或保存前提交；编辑一个 run 不会重写其他 run。
+- **格式写回边界**：粗体、斜体、下划线、颜色走上游
+  `plan_docx_format` + `splice_docx`；上游 plan 不覆盖的 run 字号
+  (`w:sz`/`w:szCs`) 和段落对齐 (`w:jc`) 由 `engines/docx/xml_patch.mbt` 做
+  最小字节级 patch，只改目标标签，其他 XML 与 ZIP part 保持原字节。已知属性
+  之外未知的 run/paragraph 属性尽量随 struct/字节保留；M1 只承诺 bold、italic、
+  underline、font_size_pt、color 与 align 的保存回开，不声明完整 OOXML
+  fidelity。字体族目前只读展示，不提供写回 UI。
+- **段落操作**：`plan_docx_paragraph_insertion` 在当前段之后插入新段落，
+  新段落有至少一个可编辑 CJK run，并继承当前段首个 run 的粗体/斜体/下划线；
+  `plan_docx_paragraph_deletion` 删除当前段后选择原位置的下一个段落，若是最后
+  一段则选择上一段；文档只剩一个段落时删除命令明确拒绝，不会变成零段落。
+- **保存/重开**：所有编辑都经 splice 写回源 DOCX，保存前提交 pending edit，
+  然后重新 `read_docx_annotated` + `render_docx`。adapter 与 app 测试覆盖
+  3 页、3 run 中间 run 文本与格式、段落顺序、对齐、插入/删除后页数与 CJK
+  文本保持；fixture 的两个真实 `<w:br w:type="page"/>` 保证页数不是由占位
+  文本伪造。
+- **历史**：文本、格式、对齐、插入和删除各自是一条命令；一次用户操作只 push
+  一个字节快照，undo/redo 上限 50 步。切换页面/段落/文档、格式操作、插入/
+  删除、保存、undo/redo 前均先安全提交 pending 编辑。
+- **不做的范围**：M1 仍是 **run 级富文本**，不做跨 run 文本范围选择/格式化、
+  段落合并、自动编号/项目符号、表格/图片/页眉页脚/脚注/评论/公式编辑；遇到
+  `pagelayout` 不支持的页面项只绘制真实几何占位框或可读诊断，不伪造内容。
+
+### MoWrite M0（回归保留）
 
 - 可从 CLI 参数打开 `.docx`，也可加载内置演示；原生平台入口读取文件字节并注入
   app，app 按扩展名选择 MoWrite。保存写回 CLI 来源路径；内置演示写入当前目录
@@ -302,9 +363,13 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon run tools/docx_fixture --target native
 中文表头，数值列、`=SUM(...)` 公式列、文本/布尔混合区，30/24/28/34 pt 行高，
 18/11/13/15 字符列宽，`A10:C10` 合并标题，以及含空值的 2×3 复制源
 `B7:D8`；同一生成器在 `tools/xlsx_fixture/`。
-`fixtures/mooffice-demo.docx` 含 CJK 标题与 46 个 CJK 正文段落、单 run 段落
-结构，并通过真实 `pagelayout` 断言至少两页；生成器在 `tools/docx_fixture/`，
-底层使用 engine 的 `docx2html.write_docx` demo builder。
+`fixtures/mooffice-demo.docx` 是 MoWrite M1 专用 fixture：含 CJK 标题、14 个
+正文段落和两个真实 OOXML `<w:br w:type="page"/>`，由 `pagelayout` 断言精确
+生成 3 页；一个正文段含粗体/斜体/下划线三个不同格式 run（字号 16/14/12 pt，
+颜色 `#1F4E79`/`#008080`/`#C55A11`），并含居中段落、左对齐段落与可插入/
+删除的正文区域。生成器在 `tools/docx_fixture/`，底层使用 engine 的
+`docx2html.write_docx` demo builder；生成时只替换页 break 标记文本节点，
+保留其余 package 字节。
 
 ### 测试与检查
 
@@ -327,7 +392,12 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
   --target native
 ```
 
-native 测试门禁结果为 **99 passed / 0 failed**。MoSheet M1 新增覆盖包括：
+native 测试门禁结果为 **112 passed / 0 failed**。MoWrite M1 新增覆盖包括：
+DOCX load 精确 3 页且每页非空、页码/页面尺寸/文本/矩形/换行、页面切换与
+PageUp/PageDown、画布段落+run 命中、多 run 逐 run 渲染（16/14/12 pt）、
+中间 run 编辑+格式+对齐保存/重开后 run 数与格式保持、段落插入/删除（首段/
+末段/唯一段边界）、单步 undo/redo、CJK 文本与段落顺序 round-trip，以及 50 步
+历史上限。MoSheet M1 新增覆盖包括：
 范围拖动/Shift 扩展/地址规范化、active cell、2×3 含空值/字符串/数值/布尔/
 公式的复制剪切粘贴、同尺寸目标填满与越界裁剪、系统 TSV bridge 的往返、
 bold/italic/字号/字体色/填充色/对齐及混合范围、行列尺寸拖拽/clamp/单步
@@ -390,6 +460,28 @@ OCR 确认截图中出现 `MoWrite`、编辑后的 CJK 段落
 `run p[3]/r[1]`、`第 1/3 页`、`未保存`、`撤销1/重做0` 与 `缩放100%`；
 产物 SHA-256 为
 `26419f0b486a024c805fdf48f909a055530b7ac02fd4eb52b463fee20afeacaa`。
+
+MoWrite M1：
+
+```sh
+moui agent screenshot --project . --app tools/screenshot_mowrite_m1 \
+  --out docs/images/mowrite-m1.png --json
+```
+
+本机复用已验证的 Skia release/stub、同工具链 Skia stub 与本地 `libvulkan.so`
+链接别名，offscreen 路径成功生成 `docs/images/mowrite-m1.png`（2160×1440，
+`renderer=skia`，`diagnostics=[]`）。原始 JSON 见
+[`docs/evidence/mowrite-m1-screenshot-skia.json`](docs/evidence/mowrite-m1-screenshot-skia.json)，
+尺寸/哈希/OCR/像素检查见
+[`docs/evidence/mowrite-m1-screenshot-checks.txt`](docs/evidence/mowrite-m1-screenshot-checks.txt)，
+交付证据见 [`docs/evidence/mowrite-m1.json`](docs/evidence/mowrite-m1.json)。
+截图 app 通过公开 `Msg`/`update` 加载 `fixtures/mooffice-demo.docx`，选中
+`p[9]` 的第二个 run，编辑为 `多 run 已编辑 · CJK 截图`，再应用粗体、下划线、
+18pt、`#C55A11` 和居中。OCR 确认 `第 2/3 页`、`未保存`、`撤销6/重做0`、
+`缩放100%`、`段落 p[9] · run p[9]/r[2]`、三 run 混合 CJK 文本与格式工具栏；
+像素检查确认 `#1F4E79` 2812 px、`#008080` 552 px、`#C55A11` 1855 px。
+产物 SHA-256 为
+`6b7109b3c618e295539831be8e840c6c6762e06da64ce171a75705cf5f5987a4`。
 
 MoSheet M0：
 
@@ -456,6 +548,23 @@ moui agent screenshot --project . --app tools/screenshot_sheet_m1 \
 - app 测试把首页正文改为 `华南办公室季度纪要：CJK 已编辑 · MoWrite M0`，保存到
   回调 `mowrite-demo-edited.docx`，再用 `MoDoc::load` 重新打开并断言 CJK 文本
   保留；CLI-shaped bytes 测试断言保存路径仍是 `fixtures/mooffice-demo.docx`。
+- MoWrite M1 adapter/app 测试加载 checked-in demo，断言精确 3 页、每页页码递增、
+  页面尺寸非零、每页至少一个真实文本项且文本项能回映 `paragraph_index` /
+  `run_index`；两个真实 page break 不被当作占位分页。
+- 混合 run 测试选中 `p[9]` 的中间 run，编辑为 `多 run 已编辑 · CJK`，再应用
+  bold/underline/20pt/`#C55A11` 与居中；保存后重新 load，断言仍为 3 页、run
+  数仍为 3、目标 run 的文本/字号/粗体/斜体/下划线/颜色与段落对齐保持，首尾
+  run 文本和格式未被改写。
+- 插入/删除测试断言新段落有可编辑 run 且继承当前段首个 run 的
+  bold/italic/underline；删除后选择下一段、末段删除选择上一段、唯一段删除
+  明确拒绝；插入/删除/对齐各只 push 一个 undo 快照，保存重开后段落顺序、
+  CJK 文本、页数和右对齐保持。
+- 页面导航测试在编辑 pending run 时直接切到另一页，断言 draft 先提交、dirty
+  与历史更新、选中段落和 run 文本仍保留；PageUp/PageDown、页码越界 clamp 与
+  app 三标签切换均覆盖。
+- splice 未知 part 测试向 DOCX archive 注入 `customXml/mowrite-m1-unknown.bin`，
+  编辑 run 后保存并重新读取，断言该 part 的内容逐字节不变；未修改的
+  `word/styles.xml` / rels 也保持可读。
 - DOCX 切段测试在编辑中直接选择下一段，断言 pending edit 先提交；undo/redo
   测试断言 splice 前后文本往返；55 次编辑后断言 undo 历史上限为 50。
 - MoWrite→MoSheet→MoSlide→MoWrite 回归断言三个工作区的文档、selection、dirty
@@ -501,15 +610,21 @@ full-fidelity XLSX 编辑。
 - MoSlide 的 OOXML fidelity 只覆盖 M2 DTO 显式建模的段落/run 字段；break、
   math 等复杂内容不进入可编辑 run 列表，未编辑的 `RunProperties` 由 upstream
   struct update 尽量保留，不声明完整 PowerPoint round-trip。
-- MoWrite M0 只编辑直接正文、恰好一个 run、run 内全为纯文本的段落。多 run、
-  表格、页眉页脚、脚注、批注、公式、文本框、图片与复杂分页不编辑；相关段落/页面
-  会在 DTO、左栏与状态栏明确报告，不静默降级。图片与矢量图形只画真实几何占位框。
-- 页面一次显示一页，通过页码列表/上一页/下一页切换；不支持连续多页滚动、跨页
-  选区、打印/PDF 导出、原生文件对话框或实时预览。可点击高亮的范围仅限已映射回
-  源段落的 `pagelayout` glyph run。
-- DOCX 保存只替换目标单 run 文本；未修改 part 的保留范围由上游
-  `docx2html`/`splice_docx` 决定，不声明完整 OOXML fidelity。上游 `DocxError`
-  会转成可读状态栏错误，不吞掉。
+- MoWrite M1 仍是 **run 级富文本**：不做跨 run 文本范围选择/格式化、段落合并、
+  自动编号/项目符号；工具栏字号只提供 12/14/16 pt 按钮（命令接受 6–96 pt），
+  不提供任意颜色选择器或字体族写回。M0 的单 run `replace_paragraph_text`
+  API 保留用于回归，但 M1 UI 使用多 run 的 `replace_run_text`。
+- MoWrite M1 的格式写回只承诺 bold/italic/underline/font_size_pt/color/
+  paragraph align；`w:sz`/`w:szCs` 与 `w:jc` 是 `engines/docx` 内的最小 XML
+  patch，字体族目前只读展示。未编辑的 run/paragraph 属性尽量保留，但不声明
+  完整 OOXML fidelity；表格、图片、页眉页脚、脚注、批注、公式、文本框、图表
+  不编辑，相关页面/段落只显示真实几何占位框或可读 unsupported 诊断。
+- MoWrite 页面一次显示一页，可通过页面栏、上一页/下一页、PageUp/PageDown 与
+  滚轮切换；不支持连续多页滚动、跨页选区、打印/PDF 导出、原生文件对话框或
+  实时预览。任何内容/结构编辑都会重新分页，页面切换不重建文档；未映射回源
+  段落的 glyph run 不高亮、不伪造归属。上游 `DocxError` 会转成可读状态栏错误，
+  不吞掉；未知 ZIP part 的保留有注入 part 的逐字节测试，但不声明完整 DOCX
+  fidelity。
 - MoSheet M1 只支持单个矩形范围；不实现多范围选择、行列批量 resize、行列
   插入删除、freeze panes、自动列宽、条件格式、图表/pivot table、合并单元格
   编辑或完整格式对话框。`A10:C10` 等 merged ranges 只在 DTO 中保留为只读
@@ -553,20 +668,24 @@ Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测�
 ## English Summary
 
 MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1/M2, MoSheet
-M0, and MoWrite M0 are merged at baseline `64dbbf2`; this
-`wzzc-dev/mooffice-mosheet-m1` PR adds **MoSheet M1** in the same shell.
-M1 adds normalized rectangular range selection with drag and Shift extension,
-a typed in-app clipboard plus Linux native TSV system-clipboard bridge,
-bounds-clipped copy/cut/paste without formula reference translation, per-row
-and per-column resize with point and character-unit persistence, and a basic
-format toolbar (bold, italic, size, font/fill color, horizontal alignment).
-`engines/xlsx` remains the only package importing `@xlsx` / `@mbtexcel`; app
-and editors consume MoOffice-owned DTOs. Native tests pass 99/99 across the
+M0/M1, and MoWrite M0 are merged at baseline `cd1bc2de`; this
+`wzzc-dev/mooffice-mowrite-m1` PR adds **MoWrite M1** in the same shell.
+MoWrite M1 paginates the whole DOCX through `pagelayout`, keeps the full
+per-paragraph run sequence with bold/italic/underline/size/color and
+paragraph alignment, and exposes MoOffice-owned page/paragraph/run DTOs with
+source addresses. The editor renders every page, navigates pages from the rail
+and PageUp/PageDown, hit-tests paragraphs and runs, and edits only the target
+run through source-pinned splices. Bold/italic/underline/color use
+`plan_docx_format`; size and alignment use byte-preserving `w:sz`/`w:szCs` and
+`w:jc` patches. Paragraph insertion/deletion use upstream plans, one user
+operation pushes one snapshot into a bounded 50-step history, and each edit
+reloads/repaginates so pages cannot go stale. An injected unknown ZIP part is
+asserted byte-identical after save. Native tests pass 112/112 across the
 eight-package gate; the 2160×1440 offscreen Skia screenshot is a real render
 with `renderer=skia`, `diagnostics=[]`, and SHA-256
-`38d7d56041d1907915f2f697d0147165a804c557044df69633e3e516e55dbcfb`.
-Remaining limits are single-range selection, no formula relative-reference
-translation, no style copy, the M1 style subset only, in-app clipboard outside
-Linux native, and upstream-dependent XLSX fidelity. MoSlide M2 image/run/PDF
-behavior, MoWrite M0, and MoSheet M0 editing remain regression-covered. The PR
-is open for owner review and must not be merged by the worker.
+`6b7109b3c618e295539831be8e840c6c6762e06da64ce171a75705cf5f5987a4`.
+Remaining limits are run-level editing only, no cross-run range formatting,
+no paragraph merge/numbering, no table/image/header/footer editing, the
+documented format subset, and native-only DOCX I/O under wasm-gc. MoSlide M2,
+MoSheet M1, and MoWrite M0 behavior remain regression-covered. The PR is open
+for owner review and must not be merged by the worker.
