@@ -38,11 +38,11 @@ fn test_find_shape(
 }
 
 ///|
-test "demo fixture opens with two slides and mapped title text" {
+test "demo fixture opens with five slides and mapped title text" {
   let document = @mooffice_pptx.PptxDocument::demo() catch {
     error => fail("demo failed: " + error.to_string())
   }
-  inspect(document.slide_count(), content="2")
+  inspect(document.slide_count(), content="5")
   let first = document.slides()[0]
   match first.title {
     Some(title) => inspect(title, content="MoOffice M0")
@@ -62,7 +62,7 @@ test "checked-in fixture opens with expected slide count and CJK text" {
   ) catch {
     error => fail("fixture failed: " + error.to_string())
   }
-  inspect(document.slide_count(), content="2")
+  inspect(document.slide_count(), content="5")
   let first = document.slides()[0]
   inspect(test_shape_text(first, 2), content="MoOffice M0")
   inspect(
@@ -309,13 +309,13 @@ test "add duplicate remove and move slides then save and reopen" {
   let added = document.add_blank_slide() catch {
     error => fail("add slide failed: " + error.to_string())
   }
-  inspect(added.0.slide_count(), content="3")
-  inspect(added.1, content="2")
+  inspect(added.0.slide_count(), content="6")
+  inspect(added.1, content="5")
 
   let duplicated = added.0.duplicate_slide(0) catch {
     error => fail("duplicate slide failed: " + error.to_string())
   }
-  inspect(duplicated.0.slide_count(), content="4")
+  inspect(duplicated.0.slide_count(), content="7")
   inspect(duplicated.1, content="1")
   inspect(test_shape_text(duplicated.0.slides()[1], 2), content="MoOffice M0")
   inspect(
@@ -332,11 +332,11 @@ test "add duplicate remove and move slides then save and reopen" {
   let removed = moved.remove_slide(3) catch {
     error => fail("remove slide failed: " + error.to_string())
   }
-  inspect(removed.slide_count(), content="3")
+  inspect(removed.slide_count(), content="6")
   let reopened = @mooffice_pptx.PptxDocument::load(shape_bytes(removed)) catch {
     error => fail("reopen failed: " + error.to_string())
   }
-  inspect(reopened.slide_count(), content="3")
+  inspect(reopened.slide_count(), content="6")
   inspect(test_shape_text(reopened.slides()[0], 2), content="MoOffice M0")
 }
 

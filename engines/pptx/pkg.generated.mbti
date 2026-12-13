@@ -10,6 +10,8 @@ pub fn demo_bytes() -> FixedArray[Byte] raise MoOfficeError
 
 pub fn demo_jpeg_bytes() -> FixedArray[Byte]
 
+pub fn demo_non_chart_bytes() -> FixedArray[Byte] raise MoOfficeError
+
 pub fn demo_png_bytes() -> FixedArray[Byte]
 
 // Errors
@@ -29,6 +31,33 @@ pub(all) enum MoAlign {
   Center
   Right
   Justify
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoChart {
+  kind : MoChartKind
+  title : String?
+  categories : Array[String]
+  series : Array[MoChartSeries]
+  frame : MoFrame
+  horizontal_bars : Bool
+  diagnostic : String?
+  part_name : String
+}
+pub fn MoChart::unsupported(String, MoFrame, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoChartKind {
+  Bar
+  Line
+  Pie
+  Unsupported(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoChartSeries {
+  label : String
+  values : Array[Double]
 }
 
 #derive(Eq, @debug.Debug)
@@ -91,6 +120,14 @@ pub(all) struct MoLine {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct MoNotes {
+  paragraphs : Array[String]
+  diagnostic : String?
+}
+pub fn MoNotes::empty() -> Self
+pub fn MoNotes::plain_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) struct MoParagraph {
   runs : Array[MoRun]
   align : MoAlign
@@ -129,6 +166,7 @@ pub(all) struct MoShape {
   line : MoLine?
   paragraphs : Array[MoParagraph]
   image : MoImage?
+  chart : MoChart?
   z : Int32
 }
 pub fn MoShape::plain_text(Self) -> String
@@ -141,6 +179,7 @@ pub(all) enum MoShapeKind {
   Ellipse
   Line
   Image
+  Chart
   Unsupported(String)
 }
 
@@ -149,6 +188,41 @@ pub(all) struct MoSlide {
   title : String?
   background : MoFill
   shapes : Array[MoShape]
+  transition : MoTransition?
+  notes : MoNotes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoTransition {
+  kind : MoTransitionKind
+  direction : MoTransitionDirection?
+  speed : MoTransitionSpeed
+  advance_after_ms : Int32?
+  advance_on_click : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoTransitionDirection {
+  Left
+  Right
+  Up
+  Down
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoTransitionKind {
+  NoTransition
+  Fade
+  Push
+  Wipe
+  Unsupported(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoTransitionSpeed {
+  Slow
+  Medium
+  Fast
 }
 
 pub(all) struct PptxDocument {
@@ -163,6 +237,7 @@ pub fn PptxDocument::edit_run(Self, Int32, Int32, Int32, Int32, String) -> Self 
 pub fn PptxDocument::edit_text(Self, Int32, Int32, String) -> Self raise MoOfficeError
 pub fn PptxDocument::format_run(Self, Int32, Int32, Int32, Int32, MoRunFormat) -> Self raise MoOfficeError
 pub fn PptxDocument::format_shape(Self, Int32, Int32, MoRunFormat) -> Self raise MoOfficeError
+pub fn PptxDocument::insert_chart(Self, Int32, MoChartKind, String, Array[String], Array[MoChartSeries], MoFrame) -> (Self, Int32) raise MoOfficeError
 pub fn PptxDocument::insert_paragraph_after(Self, Int32, Int32, Int32, Int32, String) -> Self raise MoOfficeError
 pub fn PptxDocument::insert_picture(Self, Int32, FixedArray[Byte], MoFrame) -> (Self, Int32) raise MoOfficeError
 pub fn PptxDocument::insert_shape(Self, Int32, MoInsertKind, MoFrame, String) -> (Self, Int32) raise MoOfficeError
@@ -171,9 +246,12 @@ pub fn PptxDocument::load_path(String) -> Self raise MoOfficeError
 pub fn PptxDocument::move_shape_to_index(Self, Int32, Int32, Int32) -> Self raise MoOfficeError
 pub fn PptxDocument::move_slide(Self, Int32, Int32) -> Self raise MoOfficeError
 pub fn PptxDocument::remove_slide(Self, Int32) -> Self raise MoOfficeError
+pub fn PptxDocument::replace_chart_data(Self, Int32, Int32, MoChartKind, String, Array[String], Array[MoChartSeries]) -> (Self, Int32) raise MoOfficeError
 pub fn PptxDocument::save(Self) -> FixedArray[Byte] raise MoOfficeError
 pub fn PptxDocument::save_bytes(Self) -> Bytes raise MoOfficeError
+pub fn PptxDocument::set_notes(Self, Int32, String) -> Self raise MoOfficeError
 pub fn PptxDocument::set_shape_frame(Self, Int32, Int32, MoFrame) -> Self raise MoOfficeError
+pub fn PptxDocument::set_transition(Self, Int32, MoTransition?) -> Self raise MoOfficeError
 pub fn PptxDocument::slide_at(Self, Int32) -> MoSlide raise MoOfficeError
 pub fn PptxDocument::slide_count(Self) -> Int32
 pub fn PptxDocument::slide_height_emu(Self) -> Int64

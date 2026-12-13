@@ -161,6 +161,7 @@ pub(all) enum MoShapeKind {
   Ellipse
   Line
   Image
+  Chart
   Unsupported(String)
 }
 
@@ -171,6 +172,118 @@ pub(all) enum MoInsertKind {
   InsertRectangle
   InsertEllipse
   InsertLine
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoChartKind {
+  Bar
+  Line
+  Pie
+  Unsupported(String)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoChartSeries {
+  label : String
+  values : Array[Double]
+}
+
+///|
+/// MoOffice-owned chart DTO. `frame` mirrors the owning shape's frame and is
+/// kept explicitly so thumbnails and inspectors can render without touching
+/// the PPTX package or upstream chart types.
+#derive(Eq, Debug)
+pub(all) struct MoChart {
+  kind : MoChartKind
+  title : String?
+  categories : Array[String]
+  series : Array[MoChartSeries]
+  frame : MoFrame
+  horizontal_bars : Bool
+  diagnostic : String?
+  part_name : String
+}
+
+///|
+pub fn MoChart::unsupported(
+  kind_label : String,
+  frame : MoFrame,
+  diagnostic : String,
+) -> MoChart {
+  {
+    kind: Unsupported(kind_label),
+    title: None,
+    categories: [],
+    series: [],
+    frame,
+    horizontal_bars: false,
+    diagnostic: Some(diagnostic),
+    part_name: "",
+  }
+}
+
+///|
+/// Plain-text speaker notes. Each entry is one paragraph.
+#derive(Eq, Debug)
+pub(all) struct MoNotes {
+  paragraphs : Array[String]
+  diagnostic : String?
+}
+
+///|
+pub fn MoNotes::empty() -> MoNotes {
+  { paragraphs: [], diagnostic: None, }
+}
+
+///|
+pub fn MoNotes::plain_text(self : MoNotes) -> String {
+  let mut text = ""
+  for index, paragraph in self.paragraphs {
+    if index > 0 {
+      text = text + "\n"
+    }
+    text = text + paragraph
+  }
+  text
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoTransitionKind {
+  NoTransition
+  Fade
+  Push
+  Wipe
+  Unsupported(String)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoTransitionDirection {
+  Left
+  Right
+  Up
+  Down
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoTransitionSpeed {
+  Slow
+  Medium
+  Fast
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoTransition {
+  kind : MoTransitionKind
+  direction : MoTransitionDirection?
+  speed : MoTransitionSpeed
+  advance_after_ms : Int32?
+  advance_on_click : Bool
 }
 
 ///|
@@ -224,6 +337,7 @@ pub(all) struct MoShape {
   line : MoLine?
   paragraphs : Array[MoParagraph]
   image : MoImage?
+  chart : MoChart?
   z : Int32
 }
 
@@ -245,6 +359,8 @@ pub(all) struct MoSlide {
   title : String?
   background : MoFill
   shapes : Array[MoShape]
+  transition : MoTransition?
+  notes : MoNotes
 }
 
 ///|

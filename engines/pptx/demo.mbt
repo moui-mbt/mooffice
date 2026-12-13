@@ -92,7 +92,7 @@ fn demo_paragraph(
 }
 
 ///|
-fn demo_presentation() -> @presentation.Presentation raise MoOfficeError {
+fn demo_base_presentation() -> @presentation.Presentation raise MoOfficeError {
   let prs = @presentation.Presentation::new() catch {
     error => raise BuildFailed(error.to_string())
   }
@@ -292,11 +292,152 @@ fn demo_presentation() -> @presentation.Presentation raise MoOfficeError {
 }
 
 ///|
-/// The built-in two-slide demo. Slide 1 is a title slide with a real PNG and
-/// three differently formatted CJK runs; slide 2 carries a real JPEG, mixed
-/// run formatting, and rectangle/line/rotation regression coverage.
+fn demo_presentation() -> @presentation.Presentation raise MoOfficeError {
+  let prs = demo_base_presentation()
+  let navy = demo_rgb(31, 78, 121)
+  let _ = prs.add_slide_mut(0) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+  let _ = prs.add_slide_mut(0) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+  let _ = prs.add_slide_mut(0) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+
+  let chart_titles = [
+    ("柱状图 · 月度对比", "Chart slide · bar"),
+    ("折线图 · 季度趋势", "Chart slide · line"),
+    ("饼图 · 产品占比", "Chart slide · pie"),
+  ]
+  for index in 2..<5 {
+    let (title_text, name) = chart_titles[index - 2]
+    let chart_title = @slide.AutoShape::textbox(
+      id=2,
+      name~,
+      x=prs.pct_w(7.0),
+      y=prs.pct_h(7.0),
+      cx=prs.pct_w(86.0),
+      cy=prs.pct_h(11.0),
+      "",
+    ).with_text_body(
+      @slide.TextBody::of_paragraphs([
+        demo_paragraph(title_text, 28.0, navy, true, @slide.AlignLeft),
+      ]),
+    )
+    let slide = prs.slides()[index] catch {
+        error => raise BuildFailed(error.to_string())
+      }
+    let slide = slide
+      .with_background(demo_fill(255, 255, 255))
+      .with_shape(@slide.AutoShape(chart_title))
+    prs.update_slide_mut(index, slide) catch {
+      error => raise BuildFailed(error.to_string())
+    }
+  }
+
+  let bar_data = @chart.ChartData::new()
+    .with_category("一月")
+    .with_category("二月")
+    .with_series("收入", [120.0, 180.0])
+    .with_series("成本", [80.0, 110.0])
+  let bar_chart = @chart.Chart::of_bar(bar_data).with_options([
+    @chart.Title("月度对比"),
+    @chart.Legend(@chart.LegendBottom),
+  ])
+  prs.add_chart_mut(
+    2,
+    bar_chart,
+    x=prs.pct_w(8.0),
+    y=prs.pct_h(21.0),
+    cx=prs.pct_w(84.0),
+    cy=prs.pct_h(66.0),
+    embed_data=bar_data,
+  ) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+
+  let line_data = @chart.ChartData::new()
+    .with_category("Q1")
+    .with_category("Q2")
+    .with_category("Q3")
+    .with_series("完成量", [42.0, 68.0, 91.0])
+  let line_chart = @chart.Chart::of_line(line_data).with_options([
+    @chart.Title("季度趋势"),
+    @chart.Legend(@chart.LegendBottom),
+  ])
+  prs.add_chart_mut(
+    3,
+    line_chart,
+    x=prs.pct_w(8.0),
+    y=prs.pct_h(21.0),
+    cx=prs.pct_w(84.0),
+    cy=prs.pct_h(66.0),
+    embed_data=line_data,
+  ) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+
+  let pie_data = @chart.ChartData::new()
+    .with_category("产品A")
+    .with_category("产品B")
+    .with_category("产品C")
+    .with_category("产品D")
+    .with_series("销量", [35.0, 25.0, 20.0, 20.0])
+  let pie_chart = @chart.Chart::of_pie(pie_data).with_options([
+    @chart.Title("产品占比"),
+    @chart.Legend(@chart.LegendBottom),
+  ])
+  prs.add_chart_mut(
+    4,
+    pie_chart,
+    x=prs.pct_w(8.0),
+    y=prs.pct_h(21.0),
+    cx=prs.pct_w(84.0),
+    cy=prs.pct_h(66.0),
+    embed_data=pie_data,
+  ) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+
+  let bar_slide = prs.slides()[2] catch {
+      error => raise BuildFailed(error.to_string())
+    }
+  let bar_slide = bar_slide.with_transition(
+    @slide.Transition::fade()
+    .with_speed(@slide.TransitionSpeed::Medium)
+    .with_on_click(false)
+    .with_advance_after(5000),
+  )
+  prs.update_slide_mut(2, bar_slide) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+  prs.set_notes_mut(
+    2, "开场先讲月度对比。\n第二段：强调收入与成本差距。",
+  ) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+  prs
+}
+
+///|
+/// The built-in five-slide demo. Slides 1-2 preserve the M0/M1/M2 title and
+/// rich-text/PNG/JPEG regressions; slides 3-5 carry real bar/line/pie chart
+/// parts with embedded workbooks. The bar slide also has a fade transition and
+/// two speaker-note paragraphs.
 pub fn demo_bytes() -> FixedArray[Byte] raise MoOfficeError {
   let prs = demo_presentation()
+  prs.save() catch {
+    error => raise BuildFailed(error.to_string())
+  }
+}
+
+///|
+/// The M2 two-slide core without chart/table graphic frames. PDF export uses
+/// this to keep the native pagelayout regression alive after M3 charts became
+/// an explicit `Unsupported` boundary.
+pub fn demo_non_chart_bytes() -> FixedArray[Byte] raise MoOfficeError {
+  let prs = demo_base_presentation()
   prs.save() catch {
     error => raise BuildFailed(error.to_string())
   }

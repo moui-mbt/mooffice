@@ -304,6 +304,7 @@ fn map_shape(
         line: map_stroke(shape.stroke),
         paragraphs: map_paragraphs(shape.text_body),
         image: None,
+        chart: None,
         z,
       }
     @slide.Picture(shape) =>
@@ -316,6 +317,7 @@ fn map_shape(
         line: map_stroke(shape.stroke),
         paragraphs: [],
         image: Some(map_picture_image(prs, slide_part, shape)),
+        chart: None,
         z,
       }
     @slide.Connector(shape) =>
@@ -328,6 +330,7 @@ fn map_shape(
         line: map_stroke(shape.stroke),
         paragraphs: [],
         image: None,
+        chart: None,
         z,
       }
     @slide.Group(shape) =>
@@ -342,24 +345,40 @@ fn map_shape(
         line: None,
         paragraphs: [],
         image: None,
+        chart: None,
         z,
       }
     @slide.GraphicFrame(shape) => {
-      let content = match shape.content {
-        @slide.TableContent(_) => "table"
-        @slide.ChartContent(_) => "chart"
-        @slide.ChartExContent(_) => "chartex"
-        @slide.OtherGraphic(uri, _) => "graphic:" + uri
+      let frame = frame_from_transform(shape.transform)
+      let (kind, chart) : (MoShapeKind, MoChart?) = match shape.content {
+        @slide.TableContent(_) => (MoShapeKind::Unsupported("table"), None)
+        @slide.ChartContent(rid) =>
+          (
+            MoShapeKind::Chart,
+            Some(parse_chart_shape(prs, slide_part, frame, rid)),
+          )
+        @slide.ChartExContent(_) =>
+          (
+            MoShapeKind::Chart,
+            Some(
+              MoChart::unsupported(
+                "chartex", frame, "暂不支持 ChartEx 图表，已保留图表框架",
+              ),
+            ),
+          )
+        @slide.OtherGraphic(uri, _) =>
+          (MoShapeKind::Unsupported("graphic:" + uri), None)
       }
       {
         id: shape.id,
         name: shape.name,
-        frame: frame_from_transform(shape.transform),
-        kind: Unsupported(content),
+        frame,
+        kind,
         fill: NoFill,
         line: None,
         paragraphs: [],
         image: None,
+        chart,
         z,
       }
     }
@@ -373,6 +392,7 @@ fn map_shape(
         line: None,
         paragraphs: [],
         image: None,
+        chart: None,
         z,
       }
   }
@@ -425,6 +445,8 @@ fn map_slide(
     title: infer_slide_title(slide),
     background: map_background(slide.background),
     shapes,
+    transition: map_transition(slide.transition),
+    notes: parse_notes_for_slide(prs, slide_part),
   }
 }
 
