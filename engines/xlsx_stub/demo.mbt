@@ -5,6 +5,25 @@ fn stub_cell(
   raw : String,
   kind : MoCellKind,
 ) -> MoCell {
+  let value = match kind {
+    Empty => MoValueEmpty
+    Text => MoValueText(raw)
+    Number => {
+      let numeric = Some(@string.parse_double(raw)) catch { _ => None }
+      match numeric {
+        Some(number) => MoValueNumber(number)
+        None => MoValueText(raw)
+      }
+    }
+    Bool => MoValueBool(raw.to_upper() == "TRUE")
+    Formula =>
+      if raw.has_prefix("=") {
+        MoValueFormula(raw)
+      } else {
+        MoValueFormula("=" + raw)
+      }
+    ErrorCell => MoValueText(raw)
+  }
   {
     address: { row, col, },
     raw,
@@ -12,6 +31,7 @@ fn stub_cell(
     formula: None,
     kind,
     style: MoCellStyle::plain(),
+    value,
   }
 }
 
@@ -27,6 +47,11 @@ fn stub_sheet(name : String, cells : Array[MoCell]) -> MoSheet {
     col_count: excel_max_cols,
     hidden: false,
     cells: sparse,
+    row_heights: Map([]),
+    col_widths: Map([]),
+    default_row_height_pt: 15.0,
+    default_col_width_chars: 8.0,
+    merged_ranges: [],
   }
 }
 
