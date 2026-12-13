@@ -1,0 +1,50 @@
+MoSheet M2 screenshot checks
+
+Artifact: docs/images/mosheet-m2.png
+Geometry: 2160x1440 RGBA PNG, 8-bit sRGB, non-interlaced
+SHA-256: 3c8c9ef714b913e402cfa8a0a02cc8bbfce7bc93ad469334846d561b9e9ae27d
+Renderer (from raw JSON): skia
+Diagnostics (from raw JSON): []
+
+Seeded through public Msg/update: load fixtures/mooffice-sheet.xlsx, switch to
+the 计算 sheet (index 1), anchor at D5, extend with two Shift+ArrowUp and three
+Shift+ArrowLeft messages, leaving active cell A3 and normalized range A3:D5
+(3x4), then zoom 120%. The fixture supplies 计算!A3=SUM(A1:A2) with fresh
+display value 5, B1=A3*2, the absolute reference C1, the quoted cross-sheet
+reference 汇总!B2='计算'!A3+1, the cycle cell D4=D4+1, divide-zero and invalid
+reference cells, General/Fixed2/Percent/¥/$ formats, and the M1 bold/E2EFDA
+fill styles. No placeholder image or screenshot-only data is used.
+
+The capture shows:
+  - formula bar fx A3 with raw formula =SUM(A1:A2) and separate display 5;
+  - the virtual grid's formatted values including 1,234.50, 12.34%,
+    ¥1,234.50 and $1,234.50;
+  - the number-format picker in the format toolbar and the A3:D5 range
+    selection with M1 bold/fill visible;
+  - three sheet tabs 1. M1 证据 / 2. 计算 / 3. 汇总 with 计算 active;
+  - the status line 重算 16/16 个公式 · 循环 1, used range A1:E7 and zoom 120%.
+
+Pixel checks on the exact PNG:
+  #E2EFDA fixture/styled-cell fill: 11280 exact pixels
+  #CCE6FF selection/fill blue: 44746 exact pixels
+  #DFECFC range overlay blue: 65952 exact pixels
+
+Tesseract OCR (chi_sim+eng, psm 6) excerpt:
+  MoOffice                      MoSheet          fixtures/mooffice-sheet.xlsx ... 已保存
+  打开演示 。。 编辑  复制 HN 100% 放大
+  fx A3:D5    =SUM(A1:A2)                                         显示 5
+  格式  sean  Y  B  1  10  12  14  16  Fz  字红  字蓝 ... 填黄  填蓝  左  中
+  1     210     15     1924 5 1.234.50
+  2                1234.50
+  3[5           12.34%
+  4                L.234.50
+  1. M1 证据 ... 3. 汇总
+  MoSheet - 计算 (2/3)   范围 A3:D5 - 3x4  重算 16/16 个公式 :循环1
+  撤销0/重做0 缩放 120% 剪贴板 仅应用内 使用范围 Al:E7 缩放 120%
+
+OCR variants such as "1924 5" / "L.234.50" for 1,234.50, "Al:E7" for A1:E7,
+and the middle tab being partly hidden by the active-tab styling are expected
+for mixed CJK/latin UI text; the 3 tabs and 计算 (2/3) state are also confirmed
+programmatically and in the status line. The raw MoUI response is in
+mosheet-m2-screenshot-skia.json. Re-running the capture produced the same
+SHA-256. This is a real offscreen Skia render, not a mocked or copied image.

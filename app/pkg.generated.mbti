@@ -99,15 +99,26 @@ pub fn Model::sheet_clipboard_cut(Self) -> Bool
 pub fn Model::sheet_clipboard_text(Self) -> String?
 pub fn Model::sheet_col_width(Self, Int32) -> Double
 pub fn Model::sheet_count(Self) -> Int32
+pub fn Model::sheet_error(Self) -> String?
+pub fn Model::sheet_error_contains(Self, String) -> Bool
 pub fn Model::sheet_formula_draft(Self) -> String
 pub fn Model::sheet_has_system_clipboard(Self) -> Bool
 pub fn Model::sheet_is_editing(Self) -> Bool
 pub fn Model::sheet_names(Self) -> Array[String]
+pub fn Model::sheet_number_format(Self) -> @mooffice_xlsx.MoNumberFormat
+pub fn Model::sheet_number_format_label(Self) -> String
+pub fn Model::sheet_number_format_mixed(Self) -> Bool
+pub fn Model::sheet_number_format_open(Self) -> Bool
+pub fn Model::sheet_recalc_info(Self) -> @mooffice_xlsx.MoRecalcInfo?
+pub fn Model::sheet_recalc_message(Self) -> String
+pub fn Model::sheet_rename_draft(Self) -> String
+pub fn Model::sheet_rename_open(Self) -> Bool
 pub fn Model::sheet_row_height(Self, Int32) -> Double
 pub fn Model::sheet_selection_address(Self) -> String
 pub fn Model::sheet_selection_size(Self) -> String
 pub fn Model::sheet_state_status_contains(Self, String) -> Bool
 pub fn Model::sheet_style_label(Self) -> String
+pub fn Model::sheet_used_range(Self) -> @mooffice_xlsx.MoUsedRange?
 pub fn Model::sheet_zoom(Self) -> Double
 pub fn Model::slide_count(Self) -> Int32
 pub fn Model::text_inspector_open(Self) -> Bool
@@ -158,6 +169,14 @@ pub(all) enum Msg {
   SheetCut
   SheetPaste
   SheetFormat(@mooffice_xlsx.MoStyleEdit)
+  SheetSetNumberFormat(@mooffice_xlsx.MoNumberFormat)
+  SheetNumberFormatExpanded(Bool)
+  SheetAddSheet
+  SheetDeleteSheet
+  StartSheetRename
+  SheetRenameDraftChanged(String)
+  CommitSheetRename
+  CancelSheetRename
   SheetSetRowHeight(Int32, Double)
   SheetSetColWidth(Int32, Double)
   SelectWritePage(Int32)

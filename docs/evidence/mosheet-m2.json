@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "artifact": "docs/images/mosheet-m2.png",
+  "renderer": "skia",
+  "diagnostics": [],
+  "width": 2160,
+  "height": 1440,
+  "sha256": "3c8c9ef714b913e402cfa8a0a02cc8bbfce7bc93ad469334846d561b9e9ae27d",
+  "test_count": 125,
+  "tests_passed": 125,
+  "tests_failed": 0,
+  "test_command": "MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export -p moui-mbt/mooffice_xlsx -p moui-mbt/mooffice_docx -p moui-mbt/mooffice/editors/moslide -p moui-mbt/mooffice/editors/mosheet -p moui-mbt/mooffice/editors/mowrite -p moui-mbt/mooffice/app --target native",
+  "round_trip_assertions": [
+    "The programmatic fixture has three sheets (M1 证据, 计算, 汇总); 计算!A3=SUM(A1:A2) evaluates to 5, B1=A3*2 to 10, C1=$A$3+10 to 15, 汇总!B2='计算'!A3+1 to 6 and C2='计算'!$A$3+2 to 7, so chained, absolute and quoted CJK cross-sheet references are all live.",
+    "汇总!E2 has a stale XLSX cached value of 999 while fresh evaluation returns 102; the grid displays 102 and cached_display retains 999 only as diagnostics, never overriding a fresh result.",
+    "Editing 计算!A1 from 2 to 7 immediately recomputes A3 to 10, B1 to 20 and 汇总!B2 to 11; undo restores 2/5/10/6 and redo restores 7/10/20/11; save writes fresh cached values and reopen preserves both formula text and values.",
+    "Cycle D4=D4+1 displays #CYCLE! with cycle=true, divide-by-zero and invalid references display readable #DIV/0! / #REF! errors, a three-formula workbook recalculated with limit 2 evaluates two formulas and marks the remaining one #LIMIT! without hanging, and loading 4100 formulas evaluates exactly 4096 while marking the remaining four #LIMIT!.",
+    "Fixed2, Percent2, CurrencyYen and CurrencyDollar ranges display 1234.50, 12.34%, ¥1,234.50 and $1,234.50; text/boolean/error values are not formatted, a mixed D1:E2 range reports 混合, applying a format unifies it, and M1 bold plus E2EFDA fill survive save/reopen.",
+    "Number-format changes preserve the complete rebuilt upstream style and are one undoable snapshot; undo restores the mixed D1:E2 formats and redo reapplies the range format.",
+    "Sheet add creates unique Sheet4, rename to 归档 succeeds, duplicate/empty/illegal/over-31-character names are rejected readably, switch does not enter history, delete selects the adjacent sheet, and deleting the last sheet is rejected.",
+    "Save/reopen preserves sheet names, order, active sheet and data; renaming a sheet referenced by a formula is rejected instead of silently rewriting references, and the cross-sheet formula keeps evaluating to 6."
+  ],
+  "wasm_gc": {
+    "check": "moon check --target wasm-gc --deny-warn",
+    "status": "passed",
+    "note": "wasm-gc uses engines/xlsx_stub for a same-shaped DTO preview; XLSX I/O remains native-only and is reported explicitly."
+  },
+  "screenshot_command": "MOUI_SKIA_SKIA_LIB=skia moui agent screenshot --project . --app tools/screenshot_sheet_m2 --out docs/images/mosheet-m2.png --json"
+}

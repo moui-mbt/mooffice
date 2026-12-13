@@ -63,6 +63,9 @@ priv struct SheetState {
   edit_open : Bool
   edit_draft : String
   formula_draft : String
+  number_format_open : Bool
+  rename_open : Bool
+  rename_draft : String
   source_path : String
   save_path : String
   status : String
@@ -214,6 +217,14 @@ pub(all) enum Msg {
   SheetCut
   SheetPaste
   SheetFormat(@xlsx_engine.MoStyleEdit)
+  SheetSetNumberFormat(@xlsx_engine.MoNumberFormat)
+  SheetNumberFormatExpanded(Bool)
+  SheetAddSheet
+  SheetDeleteSheet
+  StartSheetRename
+  SheetRenameDraftChanged(String)
+  CommitSheetRename
+  CancelSheetRename
   SheetSetRowHeight(Int32, Double)
   SheetSetColWidth(Int32, Double)
   SelectWritePage(Int32)
@@ -317,6 +328,9 @@ fn empty_sheet_state() -> SheetState {
     edit_open: false,
     edit_draft: "",
     formula_draft: "",
+    number_format_open: false,
+    rename_open: false,
+    rename_draft: "",
     source_path: "",
     save_path: default_sheet_save_path(),
     status: "正在加载 MoSheet 演示",
@@ -1170,6 +1184,19 @@ pub fn Model::sheet_state_status_contains(self : Model, text : String) -> Bool {
 }
 
 ///|
+pub fn Model::sheet_error(self : Model) -> String? {
+  self.sheet_state.error
+}
+
+///|
+pub fn Model::sheet_error_contains(self : Model, text : String) -> Bool {
+  match self.sheet_state.error {
+    Some(message) => message.contains(text)
+    None => false
+  }
+}
+
+///|
 pub fn Model::sheet_clipboard_cut(self : Model) -> Bool {
   match self.sheet_state.clipboard {
     Some(clipboard) => clipboard.cut
@@ -1197,6 +1224,75 @@ pub fn Model::sheet_style_label(self : Model) -> String {
   } else {
     label
   }
+}
+
+///|
+pub fn Model::sheet_number_format(self : Model) -> @xlsx_engine.MoNumberFormat {
+  match
+    self.sheet_cell_style(
+      self.sheet_state.selected_row,
+      self.sheet_state.selected_col,
+    ) {
+    Some(style) => style.number_format_kind
+    None => @xlsx_engine.General
+  }
+}
+
+///|
+pub fn Model::sheet_number_format_mixed(self : Model) -> Bool {
+  sheet_range_number_format_mixed(self.sheet_state)
+}
+
+///|
+pub fn Model::sheet_number_format_label(self : Model) -> String {
+  if self.sheet_number_format_mixed() {
+    "混合"
+  } else {
+    self.sheet_number_format().label()
+  }
+}
+
+///|
+pub fn Model::sheet_number_format_open(self : Model) -> Bool {
+  self.sheet_state.number_format_open
+}
+
+///|
+pub fn Model::sheet_rename_open(self : Model) -> Bool {
+  self.sheet_state.rename_open
+}
+
+///|
+pub fn Model::sheet_rename_draft(self : Model) -> String {
+  self.sheet_state.rename_draft
+}
+
+///|
+pub fn Model::sheet_recalc_info(self : Model) -> @xlsx_engine.MoRecalcInfo? {
+  match self.sheet_state.workbook {
+    Some(workbook) => Some(workbook.recalc_info())
+    None => None
+  }
+}
+
+///|
+pub fn Model::sheet_recalc_message(self : Model) -> String {
+  match self.sheet_recalc_info() {
+    Some(info) => info.message()
+    None => "未加载工作簿"
+  }
+}
+
+///|
+pub fn Model::sheet_used_range(self : Model) -> @xlsx_engine.MoUsedRange? {
+  let workbook = match self.sheet_state.workbook {
+    None => return None
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(self.sheet_state.active_sheet) catch {
+    _ => return None
+  }
+  Some(sheet.used_range)
 }
 
 ///|
@@ -3480,6 +3576,7 @@ fn sheet_style_edit_label(edit : @xlsx_engine.MoStyleEdit) -> String {
       } else {
         value
       })
+    NumberFormat(format) => "数字格式 " + format.label()
   }
 }
 
@@ -3522,6 +3619,10 @@ fn sheet_style_label(style : @xlsx_engine.MoCellStyle?) -> String {
         Some(align) => items.push("对齐 " + sheet_align_label(Some(align)))
         None => ()
       }
+      match style.number_format_kind {
+        @xlsx_engine.General => ()
+        format => items.push("格式 " + format.label())
+      }
       if items.length() == 0 {
         "无显式样式"
       } else {
@@ -3541,7 +3642,41 @@ fn sheet_styles_equal(
   left.font_size_pt == right.font_size_pt &&
   left.font_color_hex == right.font_color_hex &&
   left.fill_hex == right.fill_hex &&
-  left.align == right.align
+  left.align == right.align &&
+  left.number_format_kind == right.number_format_kind
+}
+
+///|
+fn sheet_range_number_format_mixed(state : SheetState) -> Bool {
+  let workbook = match state.workbook {
+    None => return false
+    Some(workbook) => workbook
+  }
+  let _sheet = workbook.sheet_at(state.active_sheet) catch { _ => return false }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  if first_row == last_row && first_col == last_col {
+    return false
+  }
+  let reference = workbook.cell_style_at(
+    state.active_sheet,
+    first_row,
+    first_col,
+  )
+  let mut row = first_row
+  let mut inspected = 0
+  while row <= last_row && inspected < 1024 {
+    let mut col = first_col
+    while col <= last_col && inspected < 1024 {
+      let style = workbook.cell_style_at(state.active_sheet, row, col)
+      if style.number_format_kind != reference.number_format_kind {
+        return true
+      }
+      inspected = inspected + 1
+      col = col + 1
+    }
+    row = row + 1
+  }
+  false
 }
 
 ///|
@@ -3900,6 +4035,320 @@ fn Model::sheet_apply_style(
       status: "已应用 " + label + " 到 " + address + "（未保存）",
       error: None,
     }),
+  }
+}
+
+///|
+fn Model::sheet_set_number_format(
+  self : Model,
+  format : @xlsx_engine.MoNumberFormat,
+) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "没有可格式化的 XLSX 文档",
+          error: Some("workbook is not loaded"),
+        },
+      }
+    Some(workbook) => workbook
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "数字格式快照失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  workbook.set_number_format_range(
+    state.active_sheet,
+    first_row,
+    first_col,
+    last_row,
+    last_col,
+    format,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "数字格式应用失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let address = sheet_selection_address(state)
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_formula_draft({
+      ..state,
+      dirty: true,
+      number_format_open: false,
+      undo: push_bounded(state.undo, snapshot),
+      redo: [],
+      status: "已应用数字格式 " +
+      format.label() +
+      " 到 " +
+      address +
+      "（未保存）",
+      error: None,
+    }),
+  }
+}
+
+///|
+fn Model::sheet_add(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return invalid_sheet_state(
+        self, "无法新增工作表", "workbook is not loaded",
+      )
+    Some(workbook) => workbook
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "新增工作表快照失败",
+        error.to_string(),
+      )
+  }
+  let index = workbook.add_sheet_default() catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "新增工作表失败",
+        error.to_string(),
+      )
+  }
+  let sheet = workbook.sheet_at(index) catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "新增工作表失败",
+        error.to_string(),
+      )
+  }
+  let next : SheetState = {
+    ..state,
+    active_sheet: index,
+    selected_row: 1,
+    selected_col: 1,
+    anchor_row: 1,
+    anchor_col: 1,
+    edit_open: false,
+    edit_draft: "",
+    number_format_open: false,
+    rename_open: false,
+    rename_draft: "",
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已新增工作表 " + sheet.name + "（未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+  }
+}
+
+///|
+fn Model::sheet_delete(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return invalid_sheet_state(
+        self, "无法删除工作表", "workbook is not loaded",
+      )
+    Some(workbook) => workbook
+  }
+  if workbook.sheet_count() <= 1 {
+    return invalid_sheet_state(
+      self, "不能删除最后一个工作表", "至少需要保留一个工作表",
+    )
+  }
+  let target = @sheet_renderer.clamp_i32(
+    state.active_sheet,
+    0,
+    workbook.sheet_count() - 1,
+  )
+  let removed = workbook.sheet_at(target) catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "删除工作表失败",
+        error.to_string(),
+      )
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "删除工作表快照失败",
+        error.to_string(),
+      )
+  }
+  workbook.delete_sheet(target) catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "删除工作表失败",
+        error.to_string(),
+      )
+  }
+  let max_sheet = (workbook.sheet_count() - 1).max(0)
+  let active = @sheet_renderer.clamp_i32(
+    workbook.active_sheet_index(),
+    0,
+    max_sheet,
+  )
+  let sheet = workbook.sheet_at(active) catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "删除工作表失败",
+        error.to_string(),
+      )
+  }
+  let next : SheetState = {
+    ..state,
+    active_sheet: active,
+    selected_row: 1,
+    selected_col: 1,
+    anchor_row: 1,
+    anchor_col: 1,
+    edit_open: false,
+    edit_draft: "",
+    number_format_open: false,
+    rename_open: false,
+    rename_draft: "",
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已删除工作表 " +
+    removed.name +
+    "，当前 " +
+    sheet.name +
+    "（未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+  }
+}
+
+///|
+fn start_sheet_rename_state(state : SheetState) -> SheetState {
+  let committed = commit_formula_if_dirty(commit_cell_edit(state))
+  let workbook = match committed.workbook {
+    None =>
+      return {
+        ..committed,
+        status: "没有可重命名的工作表",
+        error: Some("workbook is not loaded"),
+      }
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(committed.active_sheet) catch {
+    error =>
+      return {
+        ..committed,
+        status: "无法定位工作表",
+        error: Some(error.to_string()),
+      }
+  }
+  {
+    ..committed,
+    anchor_row: committed.selected_row,
+    anchor_col: committed.selected_col,
+    edit_open: false,
+    edit_draft: "",
+    rename_open: true,
+    rename_draft: sheet.name,
+    status: "正在重命名工作表 " + sheet.name,
+    error: None,
+  }
+}
+
+///|
+fn commit_sheet_rename(state : SheetState) -> SheetState {
+  if !state.rename_open {
+    return state
+  }
+  let workbook = match state.workbook {
+    None =>
+      return {
+        ..state,
+        status: "没有可重命名的工作表",
+        error: Some("workbook is not loaded"),
+      }
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch {
+    error =>
+      return {
+        ..state,
+        status: "无法定位工作表",
+        error: Some(error.to_string()),
+      }
+  }
+  let new_name = state.rename_draft.trim().to_owned()
+  if new_name == sheet.name {
+    return {
+      ..state,
+      rename_open: false,
+      rename_draft: "",
+      status: "工作表名未变化",
+      error: None,
+    }
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "重命名快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  workbook.rename_sheet(state.active_sheet, new_name) catch {
+    error =>
+      return {
+        ..state,
+        status: "重命名工作表失败",
+        error: Some(error.to_string()),
+      }
+  }
+  {
+    ..state,
+    dirty: true,
+    rename_open: false,
+    rename_draft: "",
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已重命名工作表 " +
+    sheet.name +
+    " → " +
+    new_name +
+    "（未保存）",
+    error: None,
   }
 }
 
@@ -4313,6 +4762,14 @@ fn Model::select_sheet(self : Model, index : Int32) -> Model {
       return invalid_sheet_state(
         self,
         "工作表索引超出范围",
+        error.to_string(),
+      )
+  }
+  workbook.set_active_sheet(index) catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "切换工作表失败",
         error.to_string(),
       )
   }
@@ -4853,7 +5310,7 @@ fn Model::undo_sheet(self : Model) -> Model {
       }
       let max_sheet = (restored.sheet_count() - 1).max(0)
       let active = @sheet_renderer.clamp_i32(
-        self.sheet_state.active_sheet,
+        restored.active_sheet_index(),
         0,
         max_sheet,
       )
@@ -4936,7 +5393,7 @@ fn Model::redo_sheet(self : Model) -> Model {
       }
       let max_sheet = (restored.sheet_count() - 1).max(0)
       let active = @sheet_renderer.clamp_i32(
-        self.sheet_state.active_sheet,
+        restored.active_sheet_index(),
         0,
         max_sheet,
       )
@@ -6640,6 +7097,45 @@ pub fn update_with_save(
     SheetPaste => model.sheet_paste()
     SheetFormat(edit) =>
       model.sheet_apply_style(edit, sheet_style_edit_label(edit))
+    SheetSetNumberFormat(format) => model.sheet_set_number_format(format)
+    SheetNumberFormatExpanded(open) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, number_format_open: open, },
+      }
+    SheetAddSheet => model.sheet_add()
+    SheetDeleteSheet => model.sheet_delete()
+    StartSheetRename =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: start_sheet_rename_state(model.sheet_state),
+      }
+    SheetRenameDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, rename_draft: text, },
+      }
+    CommitSheetRename =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: commit_sheet_rename(model.sheet_state),
+      }
+    CancelSheetRename =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          rename_open: false,
+          rename_draft: "",
+          status: "已取消工作表重命名",
+          error: None,
+        },
+      }
     SheetSetRowHeight(row, height) => model.sheet_set_row_height(row, height)
     SheetSetColWidth(col, width) => model.sheet_set_col_width(col, width)
     SelectWritePage(index) => model.select_write_page(index)
@@ -7661,7 +8157,7 @@ fn sheet_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
 fn formula_bar(model : Model, width : Double) -> @moui.View[Msg] {
   let address = model.sheet_selection_address()
   let value = match model.selected_cell_value() {
-    Some(cell) => cell.display
+    Some(cell) => cell.formatted_display
     None => ""
   }
   let field_width = (width - 272.0).max(280.0)
@@ -7693,7 +8189,7 @@ fn formula_bar(model : Model, width : Double) -> @moui.View[Msg] {
           height=30.0,
         ),
         @views.text(
-          "值 " + value,
+          "显示 " + value,
           role=@views.TextRole::Caption,
           width=142.0,
           height=26.0,
@@ -7708,6 +8204,38 @@ fn formula_bar(model : Model, width : Double) -> @moui.View[Msg] {
     height=44.0,
     background=@core.Color::rgba(r=0.94, g=0.97, b=1.0),
     padding=6.0,
+  )
+}
+
+///|
+fn sheet_number_format_picker(model : Model) -> @moui.View[Msg] {
+  let has_sheet = model.sheet_state.workbook is Some(_)
+  let items = [
+    @views.picker_item("general", "常规"),
+    @views.picker_item("fixed2", "0.00 两位小数"),
+    @views.picker_item("percent2", "0.00% 百分比"),
+    @views.picker_item("currency_yen", "¥ 货币"),
+    @views.picker_item("currency_dollar", "$ 货币"),
+  ]
+  @views.container(
+    @views.picker(
+      items,
+      selected=model.sheet_number_format().picker_id(),
+      on_select=fn(id) {
+        let format = match @xlsx_engine.MoNumberFormat::from_picker_id(id) {
+          Some(format) => format
+          None => @xlsx_engine.General
+        }
+        SheetSetNumberFormat(format)
+      },
+      expanded=model.sheet_number_format_open(),
+      on_expanded_change=fn(open) { SheetNumberFormatExpanded(open) },
+      placeholder="数字格式",
+      disabled=!has_sheet,
+      max_height=190.0,
+    ),
+    width=132.0,
+    height=32.0,
   )
 }
 
@@ -7743,11 +8271,20 @@ fn sheet_format_bar(model : Model, width : Double) -> @moui.View[Msg] {
     None => None
   }
   let mixed = sheet_range_style_mixed(model.sheet_state)
+  let number_format_mixed = model.sheet_number_format_mixed()
+  let number_format_label = if number_format_mixed {
+    "混合"
+  } else {
+    model.sheet_number_format().label()
+  }
   let active_label = sheet_style_label(style)
   let label = if mixed {
-    "样式 混合（活动单元格：" + active_label + "）"
+    "样式 混合（活动单元格：" +
+    active_label +
+    "） · 数字 " +
+    number_format_label
   } else {
-    "样式 " + active_label
+    "样式 " + active_label + " · 数字 " + number_format_label
   }
   @views.container(
     @views.row(
@@ -7759,6 +8296,7 @@ fn sheet_format_bar(model : Model, width : Double) -> @moui.View[Msg] {
           height=28.0,
           align=@core.TextAlign::TextStart,
         ),
+        sheet_number_format_picker(model),
         format_button("B", SheetFormat(Bold(!bold)), 32.0, bold),
         format_button("I", SheetFormat(Italic(!italic)), 32.0, italic),
         format_button(
@@ -7842,7 +8380,7 @@ fn sheet_format_bar(model : Model, width : Double) -> @moui.View[Msg] {
         @views.text(
           label,
           role=@views.TextRole::Caption,
-          width=if width > 1180.0 { width - 1010.0 } else { 160.0 },
+          width=if width > 1320.0 { width - 1150.0 } else { 160.0 },
           height=26.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
@@ -7861,6 +8399,7 @@ fn sheet_format_bar(model : Model, width : Double) -> @moui.View[Msg] {
 ///|
 fn sheet_rail(model : Model) -> @moui.View[Msg] {
   let names = model.sheet_names()
+  let has_sheet = model.sheet_state.workbook is Some(_)
   let children : Array[@moui.View[Msg]] = [
     @views.text(
       "工作表",
@@ -7869,7 +8408,46 @@ fn sheet_rail(model : Model) -> @moui.View[Msg] {
       height=24.0,
       align=@core.TextAlign::TextStart,
     ),
+    @views.row(
+      [
+        action_button("＋ 新增", SheetAddSheet, 62.0, enabled=has_sheet),
+        action_button("改名", StartSheetRename, 48.0, enabled=has_sheet),
+        action_button(
+          "删除",
+          SheetDeleteSheet,
+          52.0,
+          enabled=has_sheet && names.length() > 1,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
   ]
+  if model.sheet_rename_open() {
+    children.push(
+      @views.text_field(
+        model.sheet_rename_draft(),
+        on_input=text => SheetRenameDraftChanged(text),
+        on_submit=Some(CommitSheetRename),
+        on_cancel=CancelSheetRename,
+        key="mooffice-sheet-rename",
+        placeholder="新工作表名",
+        variant=@views.TextFieldVariant::Outline,
+        width=156.0,
+        height=30.0,
+      ),
+    )
+    children.push(
+      @views.row(
+        [
+          action_button("确认", CommitSheetRename, 62.0, enabled=has_sheet),
+          action_button("取消", CancelSheetRename, 52.0),
+        ],
+        spacing=4.0,
+        align=@views.CrossAlign::Center,
+      ),
+    )
+  }
   for index in 0..<names.length() {
     let selected = index == model.active_sheet_index()
     children.push(
@@ -8098,6 +8676,7 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
   let items : Array[String] = [
     "MoSheet · \{sheet_name} (\{(active + 1).to_string()}/\{names.length().to_string()})",
     selection_label,
+    model.sheet_recalc_message(),
     if model.is_dirty() {
       "未保存"
     } else {
@@ -8111,6 +8690,13 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
       "剪贴板 仅应用内"
     },
   ]
+  match model.sheet_used_range() {
+    Some(range) =>
+      if !range.empty {
+        items.push("使用范围 " + range.address())
+      }
+    None => ()
+  }
   match model.sheet_state.error {
     Some(message) => items.push("错误：" + message)
     None => items.push(model.sheet_state.status)

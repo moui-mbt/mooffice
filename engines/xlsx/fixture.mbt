@@ -57,7 +57,7 @@ fn fixture_note_style(workbook : @xlsx.Workbook) -> Int32 {
 }
 
 ///|
-pub fn sheet_fixture() -> MoWorkbook raise MoXlsxError {
+fn fixture_raw_workbook() -> @xlsx.Workbook raise MoXlsxError {
   let workbook = @mbtexcel.new_workbook()
   let sheet = workbook.add_sheet("M1 证据") catch {
     error => raise BuildFailed(xlsx_error(error))
@@ -186,12 +186,137 @@ pub fn sheet_fixture() -> MoWorkbook raise MoXlsxError {
   sheet.set_col_width(4, 15.0) catch {
     error => raise BuildFailed(xlsx_error(error))
   }
+
+  let calc = workbook.add_sheet("计算") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_value("A1", @xlsx.Numeric(2.0)) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_value("A2", @xlsx.Numeric(3.0)) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_formula("A3", "SUM(A1:A2)", value="0") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_formula("B1", "A3*2", value="0") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_formula("C1", "$A$3+10", value="0") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell("A5", "公式：A3=SUM(A1:A2), B1=A3*2, C1=$A$3+10") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  let base_number_style = @xlsx.Style::with_font(
+    @xlsx.Style::with_fill(@xlsx.Style::new(), @xlsx.Fill::solid("E2EFDA")),
+    @xlsx.Font::with_values(bold=true, family="Noto Sans CJK SC"),
+  )
+  let fixed2_style = @xlsx.Style::with_builtin_number_format(
+    base_number_style, 2,
+  )
+  let percent_style = @xlsx.Style::with_builtin_number_format(
+    base_number_style, 10,
+  )
+  let yen_style = @xlsx.Style::with_number_format(
+    base_number_style, "\"¥\"#,##0.00",
+  )
+  let dollar_style = @xlsx.Style::with_number_format(
+    base_number_style, "\"$\"#,##0.00",
+  )
+  let fixed2_id = workbook.add_style(fixed2_style)
+  let percent_id = workbook.add_style(percent_style)
+  let yen_id = workbook.add_style(yen_style)
+  let dollar_id = workbook.add_style(dollar_style)
+  calc.set_cell_value("D1", @xlsx.Numeric(1234.5)) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_value("D2", @xlsx.Numeric(1234.5)) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_style("D2", fixed2_id) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_value("D3", @xlsx.Numeric(0.1234)) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_style("D3", percent_id) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_value("D4", @xlsx.Numeric(1234.5)) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_style("D4", yen_id) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_value("E1", @xlsx.Numeric(1234.5)) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell_style("E1", dollar_id) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  calc.set_cell("A7", "数字格式：General / 0.00 / 0.00% / ¥ / $") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  let summary_live = workbook.add_sheet("汇总") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell("A1", "跨表、错误与缓存对照") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell("A2", "跨表") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell_formula("B2", "'计算'!A3+1", value="0") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell("A3", "跨表绝对引用") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell_formula("B3", "'计算'!$A$3+2", value="0") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell("A4", "除零") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell_formula("B4", "1/0", value="0") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell("A5", "非法引用") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell_formula("B5", "'不存在'!A1", value="0") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell("C4", "循环") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell_formula("D4", "D4+1", value="0") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell("E1", "缓存 999 → 应显示 102") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  summary_live.set_cell_formula("E2", "'计算'!A1+100", value="999") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
   workbook.set_active_sheet(0)
-  make_workbook(workbook)
+  workbook
+}
+
+///|
+pub fn sheet_fixture() -> MoWorkbook raise MoXlsxError {
+  make_workbook(fixture_raw_workbook())
 }
 
 ///|
 pub fn sheet_fixture_bytes() -> FixedArray[Byte] raise MoXlsxError {
-  let workbook = sheet_fixture()
-  workbook.save()
+  let workbook = fixture_raw_workbook()
+  let bytes = @mbtexcel.write(workbook) catch {
+    error => raise SaveFailed(xlsx_error(error))
+  }
+  bytes.to_fixedarray()
 }

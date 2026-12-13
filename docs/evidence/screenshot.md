@@ -234,6 +234,67 @@ state, OCR excerpt, and pixel checks are in
 Skia render, not a placeholder or mocked image. CI does not run this command
 because the GitHub runner does not install the full Skia/Vulkan toolchain.
 
+## MoSheet M2 result
+
+- Artifact: `docs/images/mosheet-m2.png`
+- Format: PNG, 2160×1440, 8-bit RGBA, sRGB, non-interlaced
+- Renderer reported by MoUI: `skia`
+- MoUI diagnostics: `[]`
+- SHA-256: `3c8c9ef714b913e402cfa8a0a02cc8bbfce7bc93ad469334846d561b9e9ae27d`
+- The screenshot app is `tools/screenshot_sheet_m2`. It loads the checked-in
+  programmatic fixture `fixtures/mooffice-sheet.xlsx`, switches to the `计算`
+  sheet (index 1), anchors at `D5`, sends two `Shift+ArrowUp` and three
+  `Shift+ArrowLeft` through the public `Msg`/`update` path, leaving active
+  cell `A3` with normalized range `A3:D5` (`3×4`), then zooms to 120%.
+- The fixture supplies `A3=SUM(A1:A2)`, `B1=A3*2`, the absolute reference
+  `C1=$A$3+10`, the quoted cross-sheet references
+  `汇总!B2='计算'!A3+1` / `C2='计算'!$A$3+2`, the cycle `D4=D4+1`,
+  divide-zero and invalid-reference cells, General/`0.00`/`0.00%`/`¥`/`$`
+  formats, and M1 bold plus `#E2EFDA` fill styles. No placeholder image is
+  used.
+- The capture shows formula bar raw formula `=SUM(A1:A2)` next to the separate
+  display value `5`, grid formatted values including `1,234.50`, `12.34%`,
+  `¥1,234.50` and `$1,234.50`, the number-format picker, the `A3:D5` range
+  selection with M1 formatting, three tabs (`M1 证据` / `计算` / `汇总`) with
+  `计算` active, and the status
+  `重算 16/16 个公式 · 循环 1`, `使用范围 A1:E7`, `缩放 120%`.
+- Tesseract OCR (`chi_sim+eng`, psm 6) sees `fx A3:D5`, `=SUM(A1:A2)`,
+  `显示 5`, `1.234.50`/`1234.50`, `12.34%`, `L.234.50`, the `M1 证据` and
+  `汇总` tabs, `MoSheet - 计算 (2/3)`, `范围 A3:D5 - 3x4`,
+  `重算 16/16 个公式 :循环1`, `使用范围 Al:E7`, and `缩放 120%`; OCR variants
+  such as `Al:E7` are expected. Pixel checks find 11,280 exact `#E2EFDA`
+  pixels, 44,746 `#CCE6FF` selection pixels and 65,952 `#DFECFC` range-overlay
+  pixels.
+
+The successful command reused the verified Skia release/stub and local
+`libvulkan.so` linker alias:
+
+```sh
+ROOT="$PWD"
+SKIA_CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+
+MOUI_SKIA_SKIA_INCLUDE="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package" \
+MOUI_SKIA_SKIA_LIB_DIR="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64" \
+MOUI_SKIA_SKIA_LIB=skia \
+MOUI_SKIA_STUB_LIB="$SKIA_CACHE/stub-build/linux-skia-392403-10-299/libmoui_skia_stub.a" \
+MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0 \
+MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm' \
+LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+moui agent screenshot --project "$ROOT" --app tools/screenshot_sheet_m2 \
+  --out "$ROOT/docs/images/mosheet-m2.png" --json
+```
+
+The command returned `ok: true`, `renderer: skia`, `width: 2160`,
+`height: 1440`, and `diagnostics: []`; re-running it produced the same
+SHA-256. The raw JSON is in
+`docs/evidence/mosheet-m2-screenshot-skia.json`; the seeded state, OCR excerpt,
+hash, and pixel checks are in
+`docs/evidence/mosheet-m2-screenshot-checks.txt`. This is a real offscreen
+Skia render, not a mocked image; CI does not run it because the GitHub runner
+does not install the full Skia/Vulkan link toolchain.
+
 ## M1 result
 
 - Artifact: `docs/images/moslide-m1.png`
