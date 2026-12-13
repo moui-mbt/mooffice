@@ -1,0 +1,18 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moui-mbt/mooffice/tools/screenshot_mowrite_m2"
+
+import {
+  "moui-mbt/mooffice/app",
+  "wzzc-dev/moui/core",
+}
+
+// Values
+pub fn program() -> @core.Program[@app.Model, @app.Msg]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -1,6 +1,7 @@
 import {
   "wzzc-dev/moui/views",
   "wzzc-dev/moui/core",
+  "moonbitlang/core/encoding/base64",
 }
 
 #cfg(target="native")
