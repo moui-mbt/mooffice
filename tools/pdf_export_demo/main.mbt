@@ -1,7 +1,9 @@
 ///|
-/// Write the exact M2 demo presentation through the native PDF seam for
-/// `pdfinfo`/`pdftoppm` evidence. This is not a mock exporter: the bytes come
-/// from `@engine.demo_bytes()` and the PDF comes from pagelayout.
+/// Write the preserved M2 non-chart demo presentation through the native PDF
+/// seam for `pdfinfo`/`pdftoppm` evidence. M3 chart decks deliberately return
+/// an Unsupported graphic-frame error, so they cannot be used as PDF evidence.
+/// This is not a mock exporter: the bytes come from
+/// `@engine.demo_non_chart_bytes()` and the PDF comes from pagelayout.
 fn main {
   if !@pdf_export.pdf_available() {
     let reason = match @pdf_export.unavailable_reason() {
@@ -11,7 +13,7 @@ fn main {
     println("pdf export unavailable: " + reason)
     return
   }
-  let pptx = @engine.demo_bytes() catch {
+  let pptx = @engine.demo_non_chart_bytes() catch {
     error => {
       println("demo fixture failed: " + error.to_string())
       return

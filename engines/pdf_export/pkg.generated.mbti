@@ -16,6 +16,7 @@ pub fn unavailable_reason() -> String?
 pub(all) suberror MoPdfError {
   PdfFailed(String)
   NativeOnly(String)
+  Unsupported(String)
 }
 pub fn MoPdfError::to_string(Self) -> String
 pub impl Show for MoPdfError
