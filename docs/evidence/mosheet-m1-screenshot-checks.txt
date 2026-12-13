@@ -1,0 +1,34 @@
+MoSheet M1 screenshot checks
+
+Artifact: docs/images/mosheet-m1.png
+Geometry: 2160x1440 RGBA PNG, 8-bit sRGB, non-interlaced
+SHA-256: 38d7d56041d1907915f2f697d0147165a804c557044df69633e3e516e55dbcfb
+Renderer (from raw JSON): skia
+Diagnostics (from raw JSON): []
+
+Seeded through public Msg/update: load fixtures/mooffice-sheet.xlsx, anchor at
+D6, extend with four Shift+ArrowUp and two Shift+ArrowLeft messages, leaving
+the active cell B2 and normalized range B2:D6 (5x3). The fixture supplies the
+bold/filled/centered CJK header, formula cells, 30/24/28/34 pt row heights and
+18/11/13/15 character column widths. No placeholder image is used.
+
+Pixel checks against the fixture fills:
+  #1F4E79 header fill: 91797 exact pixels
+  #FFF2CC total-row fill: 20263 exact pixels
+  Selection/overlay blues are also present (for example #CCE6FF and #DFECFC).
+
+Tesseract OCR (chi_sim+eng, psm 6) excerpt:
+  MoOffice MoSheet fixtures/mooffice-sheet.xlsx
+  fx B2:D6 120
+  1 项目 一月 二月 合计
+  2 华东 120 80 200
+  3 华南 95.5 104.5 200
+  4 华北 42 58 100
+  5 合计 257.5 242.5 500
+  7 复制源 2x3
+  8 复制文本 TRUE
+  10 合并标题
+  MoSheet - M1 证据 (1/1) 范围 B2:D6 - 5x3 ... 剪贴板 仅应用内
+
+The raw MoUI JSON is in mosheet-m1-screenshot-skia.json. This is a real
+offscreen Skia render, not a mocked or copied image.

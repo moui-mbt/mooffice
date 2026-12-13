@@ -1,10 +1,11 @@
-# MoOffice 架构（MoSlide M2 + MoSheet M0 + MoWrite M0）
+# MoOffice 架构（MoSlide M2 + MoSheet M1 + MoWrite M0）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0/M1、MoSheet M0 与 MoWrite M0 已合并到 `main`，当前工作基线为
-`483df70513e67d4eb7b44877d1124471ce24f7ff`。当前分支
-`wzzc-dev/mooffice-moslide-m2` 在 MoSlide M1 上增加 **MoSlide M2**：真实
-PNG/JPEG media、multi-run 富文本与 native PDF 导出；MoSheet 与 MoWrite 行为
+MoSlide M0/M1/M2、MoSheet M0 与 MoWrite M0 已合并到 `main`；MoSlide M2 由
+PR #5 合并。当前工作基线为
+`64dbbf232cd383843bca9386283a03db9d886585`。当前分支
+`wzzc-dev/mooffice-mosheet-m1` 在 MoSheet M0 上增加 **MoSheet M1**：矩形范围
+选择、typed 复制/剪切/粘贴、行列尺寸拖拽与基础格式；MoSlide 与 MoWrite 行为
 保持不变，且不带参数启动仍默认加载 MoSlide。
 
 ## 分层
@@ -12,7 +13,7 @@ PNG/JPEG media、multi-run 富文本与 native PDF 导出；MoSheet 与 MoWrite 
 ```text
 app/                       共享 TEA model/update/view；只依赖 MoOffice DTO
 editors/moslide/           幻灯片自绘 renderer、命中测试、handle、缩略图
-editors/mosheet/           虚拟表格 viewport、命中测试、grid paint、滚动/zoom
+editors/mosheet/           虚拟表格 metrics/viewport、范围命中、grid paint、resize
 editors/mowrite/           DOCX 页面 viewport、文本命中、纸张/文字/占位绘制
 engines/pptx/              pptx 适配器；拥有 MoOffice DTO、媒体解析与编辑/保存
 engines/pdf_export/        native-only PPTX→PDF seam，拥有 FontRegistry 接线
@@ -32,6 +33,7 @@ tools/docx_fixture/        DOCX fixture 生成器
 tools/screenshot_m1/       MoSlide M1 截图状态
 tools/screenshot_moslide_m2/ MoSlide M2 截图状态
 tools/screenshot_sheet_m0/ MoSheet M0 截图状态
+tools/screenshot_sheet_m1/ MoSheet M1 截图状态
 tools/screenshot_mowrite_m0/ MoWrite M0 截图状态
 tools/pdf_export_demo/      native PDF 证据导出 CLI
 core/                      （后续）session、共享命令总线、undo/autosave
@@ -58,9 +60,16 @@ MoOffice-owned DTO。`MoImage` 同时携带原始 media bytes、MIME、OPC part 
 
 `@xlsx` / `@mbtexcel` 类型同样只存在于 `engines/xlsx`。MoSheet 公开
 `MoWorkbook`、`MoSheet`、`MoCell`、`MoCellAddress`、`MoCellKind`、
-`MoCellStyle`、`MoXlsxError`，以及 `load` / `save` / `set_cell` / `cell_at`
-等操作。app 的 `SheetState` 持有 DTO、active sheet、selected cell、zoom、dirty、
-编辑草稿与历史。
+`MoCellValue`、`MoCellStyle`、`MoStyleEdit`、`MoXlsxError`，以及
+`load` / `save` / `set_cell_value` / `set_range` / `clear_range` /
+`set_style_range` / `set_row_height` / `set_col_width` 等操作。`MoCellValue`
+显式区分空白、字符串、数值、布尔与公式；`MoCellStyle` 暴露 bold、italic、
+font_size_pt、font_color_hex、fill_hex、align、font_family、has_border、
+number_format 与原始 style_id。`MoSheet` 用稀疏 `Map[String, MoCell]` 保存
+cell，并用以 1 为起点的 `Map[Int32, Double]` 保存显式行高（pt）与列宽
+（Excel 字符单位），同时携带 workbook 默认真值与只读 merged_ranges。app 的
+`SheetState` 只持有这些 DTO、active sheet、anchor/active cell、clipboard、zoom、
+dirty、编辑 drafts、resize 状态与历史，不接触 `@xlsx.Style`。
 
 `@docx` / `@pagelayout` 类型只存在于 `engines/docx`。MoWrite 公开 `MoDoc`、
 `MoDocParagraph`、`MoDocRun`、`MoDocPage`、`MoDocPageItem`、`MoDocColor`、
@@ -115,14 +124,20 @@ MoSlide M2 新增命令面：
 仍使用 plain-text overlay。`CommitTextAndNewParagraph` 在一次 undo 快照内提交
 当前 run 并插入新段落，`Backspace` 只在当前 run 内删除，不跨段合并。
 
-MoSheet M0 的命令面：
+MoSheet M1 的命令面：
 
 - 加载：`LoadSheetDemo` / `LoadSheetBytes`；CLI 字节由 `Model::new` 按
   `.xlsx` / `.xlsm` 扩展名路由到 MoSheet。
-- sheet/cell：`SelectSheet` / `SelectCell` / `SheetPointer` / `SheetKey` /
-  `SheetScroll` / `SheetZoomBy`。
+- sheet/范围：`SelectSheet` / `SelectCell` / `SheetPointer` / `SheetKey` /
+  `SheetScroll` / `SheetZoomBy`。`SheetPointer` 同时承载单击、拖动范围、
+  Shift+click 与行/列头边界 resize；`SheetKey` 处理方向键、Shift+方向键、
+  copy/cut/paste 与 undo/redo 快捷键。
 - 编辑：`StartCellEdit` / `CellDraftChanged` / `CommitCell` /
   `CancelCellEdit` / `FormulaDraftChanged` / `CommitFormula`。
+- 剪贴板与格式：`SheetCopy` / `SheetCut` / `SheetPaste` /
+  `SheetFormat(MoStyleEdit)`。
+- 行列尺寸：`SheetSetRowHeight` / `SheetSetColWidth`；拖动过程只更新当前
+  preview 状态，pointer Up 才 push 一次 undo snapshot。
 - 历史与保存：`Undo` / `Redo` / `Save`，均按当前 `DocKind` 分发。
 
 MoWrite M0 的命令面：
@@ -286,30 +301,109 @@ CLI 打开的 `.docx` 保存回来源路径；内置 demo 保存到当前目录�
 图片或多 run 段落编辑，也不声明完整 OOXML fidelity；未修改 part 的保留范围由
 上游 splice 决定。
 
-## MoSheet 模型与虚拟网格
+## MoSheet DTO、范围选择与虚拟网格
 
 `engines/xlsx` 把 workbook 转成 sparse `Map[String, MoCell]`，以 A1 reference
 为 key；`MoSheet` 使用 XLSX 最大范围 1,048,576 行 × 16,384 列，不为空 cell
 创建对象。读取时通过 public `rows()` / `columns()` 遍历实际使用的行列，并用
 `get_cell`、`get_cell_formula`、`get_cell_value_raw`、`get_cell_style` 与
-`calc_cell_typed` 构造 DTO。
+`calc_cell_typed` 构造 DTO。`MoCell.value` 是 typed 值（空白/文本/数值/布尔/
+公式），`raw` 保留用户输入，`formula` 保留不带前导 `=` 的公式文本；空白但有
+显式样式的 cell 仍存在，因此 cut 不会把目标格式一起丢掉。
 
-`editors/mosheet` 只有一套 `GridViewport` 数学：
+### 范围选择与命中模型
 
-- `cell_rect` / `hit_test_cell` / `visible_range` / `move_address` /
-  `ensure_visible` / `clamp_scroll` 都是纯函数。
-- 一个 `measured_canvas` 绘制整个可见范围，只循环 first..last visible
-  row/column；header 固定，cell 内容按 scroll 偏移。
-- 选择框是 canvas overlay，不写入 workbook。默认列宽 104px、row height 24px，
-  随 zoom（0.5×–2.5×）缩放；滚动与 zoom 更新 app state。
-- 编辑 overlay 是覆盖在 selected cell 上的 MoUI `text_field`，公式栏是独立
-  文本字段；两者都只发消息。
+`SheetState` 同时保存 `anchor_row/anchor_col` 与 `selected_row/selected_col`。
+anchor 是拖动/Shift 扩展的固定端，selected 是 active cell；两者顺序任意。
+`range_bounds` 在每次绘制、状态栏更新和 clipboard capture 前规范化成
+first/last row/column，所以 anchor 在右下角时地址仍是合法左上到右下，active
+cell 仍是 selected 的坐标。`range_address` 单 cell 输出 `B2`，矩形输出
+`B2:D6`；`range_size_label` 输出 `5×3`（行数×列数）。
+
+`editors/mosheet` 的纯函数共同使用 `SheetMetrics`：
+
+- `SheetMetrics` 从 DTO 的稀疏 row_heights/col_widths 构建按 index 排序的
+  entries 与 delta prefix；`row_top` / `col_left` / `row_at` / `col_at` 用
+  二分查找，默认尺寸路径保持 O(1)，不 materialize 百万行。
+- `cell_rect_with` / `hit_test_cell_with` / `visible_range_with` /
+  `ensure_visible_with` / `clamp_scroll_with` 使用同一套 metrics，所以命中、
+  绘制、滚动与选中可见性不会因 resize 使用不同坐标系。
+- 一个 `measured_canvas` 仍只循环可见 first..last row/column；选中范围是
+  overlay，不写 workbook，也不为每个 cell 建长期 View。active cell 用明显边框
+  与 handle 标出，范围内绘制半透明高亮，行/列头按范围边界高亮。
+- pointer Down 在范围外命中 cell 时设置 anchor 和 active；Move 更新 active 形成
+  拖动范围；Shift+click 保留 anchor 并移动 active；方向键移动 active，Shift+
+  方向键扩展 active。开始编辑、切换 sheet/doc 或保存前提交 pending edit，
+  范围变化本身不 push undo。
+
+### 行列尺寸
+
+mbtexcel 的行高单位是 **pt**，列宽单位是 **Excel 字符数**；适配器原样保存这两个
+单位，不做“字符 = pt”的猜测。app 侧 clamp 为 12–375 pt 与 2.5–62.5 字符；
+grid 换算为 `point * 4/3 * zoom` 与 `chars * 8 * zoom` 像素，再 clamp 到
+16–500 px（行）与 20–500 px（列）。zoom 保持 0.5×–2.5×。列头/行头边界 5px
+内有 resize hit，pointer Move 实时更新 workbook 和 metrics，pointer Up 才把
+拖动开始时的字节快照 push 到有界 50 步历史；未改变尺寸不 push。
+
+显式尺寸写入 worksheet dimension，保存后重新 load 时恢复为相同 pt/字符值；
+未设置的行列继续使用 `SheetPropsOptions` 的默认行高/默认字符宽。app 的
+`SheetSetRowHeight` / `SheetSetColWidth` 只改单行/单列，不做批量 resize。
+
+### 剪贴板矩阵、TSV 与粘贴边界
+
+`SheetClipboard` 是 app 的进程内矩阵：每一行都保留 `MoCellValue`，因此空值也
+占位，字符串/数值/布尔/公式类型不经过显示文本再解析。copy 生成矩阵和同一矩阵
+的 TSV 文本；Linux native entrypoint 通过 `ClipboardBridge` 写入系统剪贴板。
+bridge 存在且 `available()` 为真时状态栏标示“系统 TSV + 应用内矩阵”；真实
+write/read 失败会把可读错误附在状态/错误中，不伪装成功。bridge 缺失时显示
+“仅应用内剪贴板”。macOS/Windows/wasm-gc 当前没有注入 bridge，offscreen 截图
+也没有窗口剪贴板上文，均不声明跨应用能力。
+
+cut 先 capture 矩阵，再在一个命令内清空源范围并 push 一次 undo snapshot；
+之后的 paste 是另一个 undo 命令。paste 以 active cell 为左上角；若当前矩形
+与矩阵尺寸完全相同，则从选择范围的左上角填满目标范围，否则从 active cell
+展开。超过工作表最大行列的部分按边界裁剪，状态栏报告裁剪后的目标地址。
+矩阵不复制样式；写入值和公式时沿用目标 cell 的 style id，所以粘贴不会意外
+清掉目标格式。
+
+公式以原始文本进入矩阵，例如 `=SUM(A1:A3)`，粘贴后仍是同样的公式字符串；
+M1 **不做相对引用翻译**，状态栏在含公式的粘贴后明确提示。系统 TSV 路径会按
+`=` 前缀、TRUE/FALSE、数字和普通文本重新构造 typed 值，但 TSV 本身无法表达
+进程内矩阵的空值占位之外的样式信息；跨应用能力只承诺文本层。
+
+### 样式 DTO 与上游 Style 映射
+
+适配器读取原始 style id，`style_summary` 抽出 M1 可见子集：bold、italic、
+font_size_pt、font_family、font_color_hex、fill_hex、horizontal align、
+has_border、number_format 与 style_id。`set_style_range` 对范围内每个 cell 取
+其当前 style id，用 `workbook.get_style(id)` 重建完整上游 `@xlsx.Style`，再只
+替换目标属性：
+
+- Bold/Italic/FontSize/FontColor 复制未修改的 Font 字段（strike、underline、
+  charset、scheme、family、theme color 等）；
+- FillColor 只替换 Fill；
+- HorizontalAlign 只替换 Alignment.horizontal，保留 vertical、wrap、rotation
+  等剩余字段。
+
+同一原始 style id 在一个范围命令内通过 cache 复用新 id，避免每格重复 add_style。
+工具栏比较 active cell 与范围内已知属性，混合时显示“混合（活动单元格：…）”，
+但应用命令会把该属性统一写入全范围。边框、数字格式、字体族、垂直对齐等未编辑
+组件依赖上述 struct-copy 与上游保存保留；M1 只承诺六个基础属性的保存回开。
+
+### 保存、重开与历史
 
 `set_cell` 先判断 `=` 前缀：公式通过 `Worksheet::set_cell_formula` 写入，普通值
-按 bool / number / text 选择 mbtexcel setter。公式网格值来自 `calc_cell_typed`；
-无法计算时显示 raw formula/value，不伪造结果。MoSheet 使用 workbook 字节快照
-实现 50 步 command-level undo/redo；保存走 mbtexcel `write`，CLI 文档写回来源
-路径，demo 写 `mosheet-demo-edited.xlsx`。
+按 bool / number / text 选择 mbtexcel setter；`set_range` 等价地逐格调用
+`write_typed_value`，支持字符串、数值、布尔、公式与空白。公式网格值来自
+`calc_cell_typed`，无法计算时显示 raw formula/value，不伪造结果。
+
+每次 cell 编辑、paste/cut、格式命令、尺寸命令或 resize 结束前，app 都用当前
+workbook `save()` 取得字节快照，成功后 push 到有界 50 步 undo 并清空 redo；
+undo/redo 重新 `MoWorkbook::load(snapshot)`，保留 sheet 选择并 refresh 编辑
+draft。保存走 mbtexcel `write`，CLI 文档写回来源路径，demo 写
+`mosheet-demo-edited.xlsx`。round-trip 只保证 MoOffice DTO 显式建模的值、公式、
+M1 样式子集、显式行列尺寸与 merged range 在 mbtexcel 能保留的范围内恢复；
+未知 XLSX part 仍受上游 OOXML 模型限制，不声明完整 Excel fidelity。
 
 ## wasm-gc seam
 
@@ -353,11 +447,19 @@ bytes 但显示诊断，不渲染假图。所有这些降级在 UI/README 可见
 
 ## English Summary
 
-MoSlide M2 keeps the same MoUI shell and engine boundary. `engines/pptx` owns
-the OPC media parsing and MoOffice DTOs, including `MoImage`; `editors/moslide`
-renders real PNG/JPEG pixels and per-run text without re-parsing PPTX.
-Run-level rich text is edited through `Msg`/`update` and written back through
-struct updates that retain unknown `RunProperties` fields. `engines/pdf_export`
-is a native-only `pagelayout/pptx` + `pagelayout/pdf` seam fed by
-`save_bytes()`; its wasm-gc stub reports native-only instead of fabricating a
-PDF. MoSheet and MoWrite keep their isolated state and behavior.
+MoSheet M1 keeps the same MoUI shell and engine boundary. `engines/xlsx` is
+still the only package importing `@xlsx` / `@mbtexcel`; it exposes typed cell
+values, a style summary carrying the original style id, sparse row/column
+dimensions, and range/style/dimension edit commands. `editors/mosheet` builds
+one sparse `SheetMetrics` instance from those DTOs and uses it for hit testing,
+painting, scrolling, resize boundaries, and the visible row/column range.
+`SheetState` owns anchor/active cells, the typed in-app clipboard, resize
+preview, and a 50-step byte-snapshot history. Clipboard TSV is a Linux-native
+cross-application text path; the in-app matrix preserves blanks, booleans,
+numbers, and raw formula text, with no relative-reference translation. Style
+edits rebuild the complete upstream `@xlsx.Style` from its original id, so
+unmodified borders, number formats, font family, and alignment survive; M1
+only promises the six toolbar properties. Row heights are points and widths
+are Excel character units, both round-tripped through XLSX and converted once
+into zoom-aware pixels. MoSlide M2 and MoWrite M0 keep their isolated state
+and regression behavior; native tests cover all three workspaces.

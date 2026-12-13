@@ -14,7 +14,7 @@ pub fn move_frame(@mooffice_pptx.MoFrame, Int64, Int64, Int64, Int64) -> @mooffi
 
 pub fn program() -> @core.Program[Model, Msg]
 
-pub fn program_with_file(initial_path? : String, initial_bytes? : Bytes?, save~ : (String, FixedArray[Byte]) -> Result[Unit, String]) -> @core.Program[Model, Msg]
+pub fn program_with_file(initial_path? : String, initial_bytes? : Bytes?, save~ : (String, FixedArray[Byte]) -> Result[Unit, String], clipboard? : ClipboardBridge?) -> @core.Program[Model, Msg]
 
 pub fn resize_frame(@mooffice_pptx.MoFrame, @moslide.MoHandle, Int64, Int64, Int64, Int64, Bool) -> @mooffice_pptx.MoFrame
 
@@ -47,6 +47,12 @@ pub(all) struct CanvasPointerInput {
   shift : Bool
 }
 
+pub(all) struct ClipboardBridge {
+  available : () -> Bool
+  read_text : () -> Result[String, String]
+  write_text : (String) -> Result[Unit, String]
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum DocKind {
   MoSlide
@@ -68,7 +74,7 @@ pub fn Model::editing_shape(Self) -> Int32
 pub fn Model::history_length(Self) -> Int32
 pub fn Model::is_dirty(Self) -> Bool
 pub fn Model::is_editing(Self) -> Bool
-pub fn Model::new(initial_path? : String, initial_bytes? : Bytes?) -> Self
+pub fn Model::new(initial_path? : String, initial_bytes? : Bytes?, clipboard? : ClipboardBridge?) -> Self
 pub fn Model::pdf_available_value(Self) -> Bool
 pub fn Model::pdf_bytes_value(Self) -> Int32
 pub fn Model::pdf_error_value(Self) -> String?
@@ -87,10 +93,20 @@ pub fn Model::selected_run_value(Self) -> @mooffice_pptx.MoRun?
 pub fn Model::selected_shape(Self) -> @mooffice_pptx.MoShape?
 pub fn Model::selected_shape_id(Self) -> Int32?
 pub fn Model::sheet_cell(Self, Int32, Int32, Int32) -> @mooffice_xlsx.MoCell?
+pub fn Model::sheet_cell_style(Self, Int32, Int32) -> @mooffice_xlsx.MoCellStyle?
+pub fn Model::sheet_clipboard_cut(Self) -> Bool
+pub fn Model::sheet_clipboard_text(Self) -> String?
+pub fn Model::sheet_col_width(Self, Int32) -> Double
 pub fn Model::sheet_count(Self) -> Int32
 pub fn Model::sheet_formula_draft(Self) -> String
+pub fn Model::sheet_has_system_clipboard(Self) -> Bool
 pub fn Model::sheet_is_editing(Self) -> Bool
 pub fn Model::sheet_names(Self) -> Array[String]
+pub fn Model::sheet_row_height(Self, Int32) -> Double
+pub fn Model::sheet_selection_address(Self) -> String
+pub fn Model::sheet_selection_size(Self) -> String
+pub fn Model::sheet_state_status_contains(Self, String) -> Bool
+pub fn Model::sheet_style_label(Self) -> String
 pub fn Model::sheet_zoom(Self) -> Double
 pub fn Model::slide_count(Self) -> Int32
 pub fn Model::text_inspector_open(Self) -> Bool
@@ -128,6 +144,12 @@ pub(all) enum Msg {
   SheetKey(CanvasKeyInput)
   SheetScroll(Double, Double)
   SheetZoomBy(Double)
+  SheetCopy
+  SheetCut
+  SheetPaste
+  SheetFormat(@mooffice_xlsx.MoStyleEdit)
+  SheetSetRowHeight(Int32, Double)
+  SheetSetColWidth(Int32, Double)
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
   WritePointer(WritePointerInput)

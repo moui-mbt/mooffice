@@ -72,6 +72,60 @@ pub(all) enum MoCellKind {
 }
 
 ///|
+/// Typed cell value exposed to the editor and app. Formulas retain their
+/// leading `=` so copy/cut/paste can preserve their source text exactly.
+#derive(Eq, Debug)
+pub(all) enum MoCellValue {
+  MoValueEmpty
+  MoValueText(String)
+  MoValueNumber(Double)
+  MoValueBool(Bool)
+  MoValueFormula(String)
+}
+
+///|
+pub fn MoCellValue::is_empty(self : MoCellValue) -> Bool {
+  match self {
+    MoValueEmpty => true
+    _ => false
+  }
+}
+
+///|
+pub fn MoCellValue::kind(self : MoCellValue) -> MoCellKind {
+  match self {
+    MoValueEmpty => Empty
+    MoValueText(_) => Text
+    MoValueNumber(_) => Number
+    MoValueBool(_) => Bool
+    MoValueFormula(_) => Formula
+  }
+}
+
+///|
+pub fn MoCellValue::text(self : MoCellValue) -> String {
+  match self {
+    MoValueEmpty => ""
+    MoValueText(text) => text
+    MoValueNumber(value) => value.to_string()
+    MoValueBool(value) => if value { "TRUE" } else { "FALSE" }
+    MoValueFormula(formula) => formula
+  }
+}
+
+///|
+/// A single property edit applied to every cell in a rectangular range.
+#derive(Eq, Debug)
+pub(all) enum MoStyleEdit {
+  Bold(Bool)
+  Italic(Bool)
+  FontSize(Double)
+  FontColor(String)
+  FillColor(String)
+  HorizontalAlign(String)
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct MoCellStyle {
   bold : Bool
@@ -80,6 +134,10 @@ pub(all) struct MoCellStyle {
   font_family : String?
   fill_hex : String?
   align : String?
+  font_color_hex : String?
+  has_border : Bool
+  number_format : String?
+  style_id : Int32?
 }
 
 ///|
@@ -91,6 +149,10 @@ pub fn MoCellStyle::plain() -> MoCellStyle {
     font_family: None,
     fill_hex: None,
     align: None,
+    font_color_hex: None,
+    has_border: false,
+    number_format: None,
+    style_id: None,
   }
 }
 
@@ -103,6 +165,7 @@ pub(all) struct MoCell {
   formula : String?
   kind : MoCellKind
   style : MoCellStyle
+  value : MoCellValue
 }
 
 ///|
@@ -114,6 +177,11 @@ pub fn MoCell::edit_text(self : MoCell) -> String {
 }
 
 ///|
+pub fn MoCell::typed_value(self : MoCell) -> MoCellValue {
+  self.value
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct MoSheet {
   name : String
@@ -121,6 +189,11 @@ pub(all) struct MoSheet {
   col_count : Int32
   hidden : Bool
   cells : Map[String, MoCell]
+  row_heights : Map[Int32, Double]
+  col_widths : Map[Int32, Double]
+  default_row_height_pt : Double
+  default_col_width_chars : Double
+  merged_ranges : Array[String]
 }
 
 ///|
@@ -132,6 +205,22 @@ pub fn MoSheet::cell(self : MoSheet, row : Int32, col : Int32) -> MoCell? {
 ///|
 pub fn MoSheet::cell_count(self : MoSheet) -> Int32 {
   self.cells.length()
+}
+
+///|
+pub fn MoSheet::row_height(self : MoSheet, row : Int32) -> Double {
+  match self.row_heights.get(row) {
+    Some(value) => value
+    None => self.default_row_height_pt
+  }
+}
+
+///|
+pub fn MoSheet::col_width(self : MoSheet, col : Int32) -> Double {
+  match self.col_widths.get(col) {
+    Some(value) => value
+    None => self.default_col_width_chars
+  }
 }
 
 ///|

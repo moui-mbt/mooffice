@@ -13,11 +13,17 @@ pub let base_col_width_px : Double
 
 pub let base_row_height_px : Double
 
+pub fn cell_in_range(Int32, Int32, Int32, Int32, Int32, Int32) -> Bool
+
 pub fn cell_rect(GridViewport, Int32, Int32) -> @core.Rect
+
+pub fn cell_rect_with(SheetMetrics, GridViewport, Int32, Int32) -> @core.Rect
 
 pub fn clamp_i32(Int32, Int32, Int32) -> Int32
 
 pub fn clamp_scroll(GridViewport, Int32, Int32) -> (Double, Double)
+
+pub fn clamp_scroll_with(SheetMetrics, GridViewport) -> (Double, Double)
 
 pub fn clamp_zoom(Double) -> Double
 
@@ -29,7 +35,11 @@ pub fn content_width(GridViewport) -> Double
 
 pub fn draw_sheet(@common.PaintContext, @mooffice_xlsx.MoWorkbook, Int32, Int32, Int32, GridViewport, @core.Rect) -> Unit
 
+pub fn draw_sheet_with(@common.PaintContext, @mooffice_xlsx.MoWorkbook, Int32, Int32, Int32, Int32, Int32, GridViewport, @core.Rect, resize_hover? : SheetResizeHit?) -> Unit
+
 pub fn ensure_visible(GridViewport, Int32, Int32, Int32, Int32) -> (Double, Double)
+
+pub fn ensure_visible_with(SheetMetrics, GridViewport, Int32, Int32) -> (Double, Double)
 
 pub let header_height_px : Double
 
@@ -37,17 +47,39 @@ pub let header_width_px : Double
 
 pub fn hit_test_cell(GridViewport, Int32, Int32, Double, Double) -> @mooffice_xlsx.MoCellAddress?
 
+pub fn hit_test_cell_with(SheetMetrics, GridViewport, Double, Double) -> @mooffice_xlsx.MoCellAddress?
+
+pub let max_col_px : Double
+
+pub let max_row_px : Double
+
 pub let max_zoom : Double
+
+pub let min_col_px : Double
+
+pub let min_row_px : Double
 
 pub let min_zoom : Double
 
 pub fn move_address(@mooffice_xlsx.MoCellAddress, Int32, Int32, Int32, Int32) -> @mooffice_xlsx.MoCellAddress
+
+pub fn range_address(Int32, Int32, Int32, Int32) -> String
+
+pub fn range_bounds(Int32, Int32, Int32, Int32) -> (Int32, Int32, Int32, Int32)
+
+pub fn range_size_label(Int32, Int32, Int32, Int32) -> String
+
+pub fn resize_boundary_offset(SheetMetrics, GridViewport, SheetResizeHit) -> Double
+
+pub fn resize_hit_test(SheetMetrics, GridViewport, Double, Double) -> SheetResizeHit?
 
 pub fn row_height(GridViewport) -> Double
 
 pub fn style_fill(String) -> @core.Color?
 
 pub fn visible_range(GridViewport, Int32, Int32) -> (Int32, Int32, Int32, Int32)
+
+pub fn visible_range_with(SheetMetrics, GridViewport) -> (Int32, Int32, Int32, Int32)
 
 // Errors
 
@@ -61,6 +93,33 @@ pub struct GridViewport {
   zoom : Double
 }
 pub fn GridViewport::new(Double, Double, scroll_x? : Double, scroll_y? : Double, zoom? : Double) -> Self
+
+pub struct SheetMetrics {
+  // private fields
+}
+pub fn SheetMetrics::col_at(Self, Double) -> Int32
+pub fn SheetMetrics::col_left(Self, Int32) -> Double
+pub fn SheetMetrics::col_width(Self, Int32) -> Double
+pub fn SheetMetrics::default_col_width(Self) -> Double
+pub fn SheetMetrics::default_row_height(Self) -> Double
+pub fn SheetMetrics::new(@mooffice_xlsx.MoSheet, Double) -> Self
+pub fn SheetMetrics::row_at(Self, Double) -> Int32
+pub fn SheetMetrics::row_height(Self, Int32) -> Double
+pub fn SheetMetrics::row_top(Self, Int32) -> Double
+pub fn SheetMetrics::total_height(Self) -> Double
+pub fn SheetMetrics::total_width(Self) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetResizeHit {
+  kind : SheetResizeKind
+  index : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SheetResizeKind {
+  SheetRowResize
+  SheetColResize
+}
 
 // Type aliases
 

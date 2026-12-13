@@ -1422,3 +1422,521 @@ test "MoWrite, MoSheet, and MoSlide sessions keep isolated document state" {
     content="会话隔离 CJK",
   )
 }
+
+///|
+#cfg(target="native")
+fn sheet_fixture_model_with_clipboard(
+  clipboard : @app.ClipboardBridge?,
+) -> @app.Model {
+  let bytes = @xlsx_engine.sheet_fixture_bytes() catch {
+    error => abort("sheet fixture bytes failed: " + error.to_string())
+  }
+  @app.Model::new(
+    initial_path="fixtures/mooffice-sheet.xlsx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+    clipboard~,
+  )
+}
+
+///|
+#cfg(target="native")
+fn sheet_fixture_model() -> @app.Model {
+  sheet_fixture_model_with_clipboard(None)
+}
+
+///|
+#cfg(target="native")
+fn test_sheet_pointer_full(
+  x : Double,
+  y : Double,
+  phase : @core.PointerPhase,
+  shift : Bool,
+) -> @app.SheetPointerInput {
+  {
+    x,
+    y,
+    width: 1000.0,
+    height: 900.0,
+    phase,
+    wheel_x: 0.0,
+    wheel_y: 0.0,
+    control: false,
+    shift,
+  }
+}
+
+///|
+#cfg(target="native")
+fn sheet_click_point(
+  model : @app.Model,
+  x : Double,
+  y : Double,
+  shift : Bool,
+) -> @app.Model {
+  let down = @app.update(
+    model,
+    @app.SheetPointer(test_sheet_pointer_full(x, y, @core.Down, shift)),
+  )
+  @app.update(
+    down,
+    @app.SheetPointer(test_sheet_pointer_full(x, y, @core.Up, shift)),
+  )
+}
+
+///|
+#cfg(target="native")
+fn sheet_drag_point(
+  model : @app.Model,
+  x1 : Double,
+  y1 : Double,
+  x2 : Double,
+  y2 : Double,
+) -> @app.Model {
+  let down = @app.update(
+    model,
+    @app.SheetPointer(test_sheet_pointer_full(x1, y1, @core.Down, false)),
+  )
+  let moved = @app.update(
+    down,
+    @app.SheetPointer(test_sheet_pointer_full(x2, y2, @core.Move, false)),
+  )
+  @app.update(
+    moved,
+    @app.SheetPointer(test_sheet_pointer_full(x2, y2, @core.Up, false)),
+  )
+}
+
+///|
+#cfg(target="native")
+fn sheet_test_key_full(
+  key : String,
+  shift : Bool,
+  control : Bool,
+  meta : Bool,
+) -> @app.CanvasKeyInput {
+  {
+    key,
+    code: "",
+    pressed: true,
+    repeat: false,
+    shift,
+    control,
+    alt: false,
+    meta,
+  }
+}
+
+///|
+#cfg(target="native")
+fn sheet_cell_display(model : @app.Model, row : Int32, col : Int32) -> String {
+  match model.sheet_cell(0, row, col) {
+    Some(cell) => cell.display
+    None => "<empty>"
+  }
+}
+
+///|
+#cfg(target="native")
+test "sheet range drag normalizes, formats address, and keeps the active cell" {
+  let model = sheet_fixture_model()
+  let selected = sheet_drag_point(model, 242.0, 82.0, 450.0, 180.0)
+  inspect(selected.selected_cell().ref_name(), content="D6")
+  inspect(selected.sheet_selection_address(), content="B2:D6")
+  inspect(selected.sheet_selection_size(), content="5×3")
+
+  let reverse = sheet_drag_point(model, 450.0, 180.0, 242.0, 82.0)
+  inspect(reverse.selected_cell().ref_name(), content="B2")
+  inspect(reverse.sheet_selection_address(), content="B2:D6")
+  inspect(reverse.sheet_selection_size(), content="5×3")
+
+  let collapsed = sheet_click_point(reverse, 126.0, 46.0, false)
+  inspect(collapsed.sheet_selection_address(), content="A1")
+  inspect(collapsed.sheet_selection_size(), content="1×1")
+}
+
+///|
+#cfg(target="native")
+test "sheet shift click extends from anchor and shift arrows extend by one" {
+  let model = sheet_fixture_model()
+  let anchor = @app.update(model, @app.SelectCell(2, 2))
+  let extended = sheet_click_point(anchor, 450.0, 180.0, true)
+  inspect(extended.selected_cell().ref_name(), content="D6")
+  inspect(extended.sheet_selection_address(), content="B2:D6")
+
+  let down = @app.update(
+    extended,
+    @app.SheetKey(sheet_test_key_full("ArrowDown", true, false, false)),
+  )
+  inspect(down.selected_cell().ref_name(), content="D7")
+  inspect(down.sheet_selection_address(), content="B2:D7")
+  inspect(down.sheet_selection_size(), content="6×3")
+  let right = @app.update(
+    down,
+    @app.SheetKey(sheet_test_key_full("ArrowRight", true, false, false)),
+  )
+  inspect(right.selected_cell().ref_name(), content="E7")
+  inspect(right.sheet_selection_address(), content="B2:E7")
+
+  let editing = @app.update(right, @app.StartCellEdit)
+  inspect(editing.sheet_selection_address(), content="E7")
+  inspect(editing.sheet_selection_size(), content="1×1")
+}
+
+///|
+#cfg(target="native")
+test "sheet copy and paste preserve a 2x3 typed matrix in-app" {
+  let model = sheet_fixture_model()
+  let copied_source = sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0)
+  let copied = @app.update(copied_source, @app.SheetCopy)
+  inspect(
+    copied.sheet_clipboard_text() ==
+    Some("42\t\t=SUM(B2:B4)\n复制文本\tTRUE\t"),
+    content="true",
+  )
+  inspect(copied.sheet_clipboard_cut(), content="false")
+  inspect(copied.sheet_has_system_clipboard(), content="false")
+
+  let target = sheet_click_point(copied, 126.0, 350.0, false)
+  let pasted = @app.update(target, @app.SheetPaste)
+  inspect(sheet_cell_display(pasted, 13, 1), content="42")
+  inspect(pasted.sheet_cell(0, 13, 2) is None, content="true")
+  let formula = match pasted.sheet_cell(0, 13, 3) {
+    Some(cell) => cell
+    None => fail("pasted formula C13 missing")
+  }
+  inspect(formula.raw, content="=SUM(B2:B4)")
+  inspect(formula.display, content="257.5")
+  inspect(sheet_cell_display(pasted, 14, 1), content="复制文本")
+  inspect(sheet_cell_display(pasted, 14, 2), content="TRUE")
+  inspect(pasted.sheet_cell(0, 14, 3) is None, content="true")
+  inspect(pasted.sheet_selection_address(), content="A13:C14")
+  inspect(pasted.sheet_selection_size(), content="2×3")
+}
+
+///|
+#cfg(target="native")
+test "sheet cut clears the source as one undoable command and paste keeps formula text" {
+  let model = sheet_fixture_model()
+  let source = sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0)
+  let cut = @app.update(source, @app.SheetCut)
+  inspect(cut.sheet_clipboard_cut(), content="true")
+  inspect(cut.sheet_cell(0, 7, 2) is None, content="true")
+  inspect(cut.sheet_cell(0, 8, 2) is None, content="true")
+  inspect(cut.undo_length(), content="1")
+
+  let undone = @app.update(cut, @app.Undo)
+  inspect(sheet_cell_display(undone, 7, 2), content="42")
+  inspect(sheet_cell_display(undone, 8, 2), content="复制文本")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(redone.sheet_cell(0, 7, 2) is None, content="true")
+
+  let target = sheet_click_point(redone, 126.0, 410.0, false)
+  let pasted = @app.update(target, @app.SheetPaste)
+  let formula = match pasted.sheet_cell(0, 16, 3) {
+    Some(cell) => cell
+    None => fail("cut-pasted formula missing")
+  }
+  inspect(formula.raw, content="=SUM(B2:B4)")
+  inspect(formula.formula == Some("SUM(B2:B4)"), content="true")
+}
+
+///|
+#cfg(target="native")
+test "sheet paste from a matching target range fills it and preserves target styles" {
+  let model = sheet_fixture_model()
+  let copied = @app.update(
+    sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0),
+    @app.SheetCopy,
+  )
+  let styled_target = @app.update(
+    sheet_drag_point(copied, 126.0, 350.0, 360.0, 370.0),
+    @app.SheetFormat(@xlsx_engine.FillColor("DDEBF7")),
+  )
+  let matched = @app.update(styled_target, @app.SheetPaste)
+  inspect(matched.sheet_selection_address(), content="A13:C14")
+  inspect(sheet_cell_display(matched, 13, 1), content="42")
+  inspect(sheet_cell_display(matched, 14, 2), content="TRUE")
+  let style = match matched.sheet_cell_style(13, 1) {
+    Some(style) => style
+    None => fail("target style missing after paste")
+  }
+  inspect(style.fill_hex == Some("DDEBF7"), content="true")
+}
+
+///|
+#cfg(target="native")
+test "sheet paste clips at worksheet bounds and reports the trim" {
+  let model = sheet_fixture_model()
+  let copied = @app.update(
+    sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0),
+    @app.SheetCopy,
+  )
+  let edge = @app.update(copied, @app.SelectCell(1048576, 16384))
+  let pasted = @app.update(edge, @app.SheetPaste)
+  let cell = match pasted.sheet_cell(0, 1048576, 16384) {
+    Some(cell) => cell
+    None => fail("clipped paste cell missing")
+  }
+  inspect(cell.display, content="42")
+  inspect(pasted.sheet_selection_address(), content="XFD1048576")
+  inspect(pasted.sheet_state_status_contains("裁剪"), content="true")
+}
+
+///|
+#cfg(target="native")
+test "sheet system clipboard bridge writes TSV and can seed an in-app paste" {
+  let stored = Ref("")
+  let bridge : @app.ClipboardBridge = {
+    available: () => true,
+    read_text: () => Ok(stored.val),
+    write_text: text => {
+      stored.val = text
+      Ok(())
+    },
+  }
+  let model = sheet_fixture_model_with_clipboard(Some(bridge))
+  let copied = @app.update(
+    sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0),
+    @app.SheetCopy,
+  )
+  inspect(stored.val, content="42\t\t=SUM(B2:B4)\n复制文本\tTRUE\t")
+  inspect(copied.sheet_has_system_clipboard(), content="true")
+
+  let fresh = sheet_fixture_model_with_clipboard(Some(bridge))
+  let target = sheet_click_point(fresh, 126.0, 350.0, false)
+  let pasted = @app.update(target, @app.SheetPaste)
+  inspect(sheet_cell_display(pasted, 13, 1), content="42")
+  let formula = match pasted.sheet_cell(0, 13, 3) {
+    Some(cell) => cell
+    None => fail("TSV fallback formula missing")
+  }
+  inspect(formula.formula == Some("SUM(B2:B4)"), content="true")
+}
+
+///|
+#cfg(target="native")
+test "sheet formats apply to a range, preserve unknown style parts, and show mixed state" {
+  let model = sheet_fixture_model()
+  let range = sheet_drag_point(model, 242.0, 82.0, 450.0, 108.0)
+  let bold = @app.update(range, @app.SheetFormat(@xlsx_engine.Bold(true)))
+  let italic = @app.update(bold, @app.SheetFormat(@xlsx_engine.Italic(true)))
+  let sized = @app.update(italic, @app.SheetFormat(@xlsx_engine.FontSize(16.0)))
+  let colored = @app.update(
+    sized,
+    @app.SheetFormat(@xlsx_engine.FontColor("C00000")),
+  )
+  let filled = @app.update(
+    colored,
+    @app.SheetFormat(@xlsx_engine.FillColor("FFF2CC")),
+  )
+  let aligned = @app.update(
+    filled,
+    @app.SheetFormat(@xlsx_engine.HorizontalAlign("center")),
+  )
+  let style = match aligned.sheet_cell_style(2, 2) {
+    Some(style) => style
+    None => fail("formatted B2 style missing")
+  }
+  inspect(style.bold, content="true")
+  inspect(style.italic, content="true")
+  inspect(style.font_size_pt == Some(16.0), content="true")
+  inspect(style.font_color_hex == Some("C00000"), content="true")
+  inspect(style.fill_hex == Some("FFF2CC"), content="true")
+  inspect(style.align == Some("center"), content="true")
+  inspect(aligned.undo_length(), content="6")
+
+  let undone = @app.update(aligned, @app.Undo)
+  let undone_style = match undone.sheet_cell_style(2, 2) {
+    Some(style) => style
+    None => fail("undone B2 style missing")
+  }
+  inspect(undone_style.align is None, content="true")
+  let redone = @app.update(undone, @app.Redo)
+  let redone_style = match redone.sheet_cell_style(2, 2) {
+    Some(style) => style
+    None => fail("redone B2 style missing")
+  }
+  inspect(redone_style.align == Some("center"), content="true")
+
+  let mixed = sheet_drag_point(model, 126.0, 46.0, 242.0, 82.0)
+  inspect(mixed.sheet_style_label().has_prefix("混合"), content="true")
+  let totals = sheet_drag_point(model, 242.0, 156.0, 450.0, 156.0)
+  let resized = @app.update(
+    totals,
+    @app.SheetFormat(@xlsx_engine.FontSize(14.0)),
+  )
+  let total_style = match resized.sheet_cell_style(5, 2) {
+    Some(style) => style
+    None => fail("total B5 style missing")
+  }
+  inspect(total_style.bold, content="true")
+  inspect(total_style.has_border, content="true")
+  inspect(total_style.number_format == Some("builtin:2"), content="true")
+  inspect(total_style.font_size_pt == Some(14.0), content="true")
+}
+
+///|
+#cfg(target="native")
+test "sheet row height and column width drags clamp and undo in one step" {
+  let model = sheet_fixture_model()
+  let height_down = @app.update(
+    model,
+    @app.SheetPointer(test_sheet_pointer_full(198.0, 10.0, @core.Down, false)),
+  )
+  let height_moved = @app.update(
+    height_down,
+    @app.SheetPointer(test_sheet_pointer_full(214.0, 10.0, @core.Move, false)),
+  )
+  let height_up = @app.update(
+    height_moved,
+    @app.SheetPointer(test_sheet_pointer_full(214.0, 10.0, @core.Up, false)),
+  )
+  inspect(height_up.sheet_col_width(1), content="20")
+  inspect(height_up.undo_length(), content="1")
+  let clamp_down = @app.update(
+    height_up,
+    @app.SheetPointer(test_sheet_pointer_full(214.0, 10.0, @core.Down, false)),
+  )
+  let clamp_move = @app.update(
+    clamp_down,
+    @app.SheetPointer(test_sheet_pointer_full(-5000.0, 10.0, @core.Move, false)),
+  )
+  let clamped = @app.update(
+    clamp_move,
+    @app.SheetPointer(test_sheet_pointer_full(-5000.0, 10.0, @core.Up, false)),
+  )
+  inspect(clamped.sheet_col_width(1), content="2.5")
+
+  let undone = @app.update(clamped, @app.Undo)
+  inspect(undone.sheet_col_width(1), content="20")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(redone.sheet_col_width(1), content="2.5")
+
+  let row_down = @app.update(
+    model,
+    @app.SheetPointer(test_sheet_pointer_full(10.0, 66.0, @core.Down, false)),
+  )
+  let row_moved = @app.update(
+    row_down,
+    @app.SheetPointer(test_sheet_pointer_full(10.0, 78.0, @core.Move, false)),
+  )
+  let row_up = @app.update(
+    row_moved,
+    @app.SheetPointer(test_sheet_pointer_full(10.0, 78.0, @core.Up, false)),
+  )
+  inspect(row_up.sheet_row_height(1), content="39")
+  let clamped_row = @app.update(
+    @app.update(
+      @app.update(
+        row_up,
+        @app.SheetPointer(
+          test_sheet_pointer_full(10.0, 78.0, @core.Down, false),
+        ),
+      ),
+      @app.SheetPointer(
+        test_sheet_pointer_full(10.0, 5000.0, @core.Move, false),
+      ),
+    ),
+    @app.SheetPointer(test_sheet_pointer_full(10.0, 5000.0, @core.Up, false)),
+  )
+  inspect(clamped_row.sheet_row_height(1), content="375")
+  let row_undone = @app.update(clamped_row, @app.Undo)
+  inspect(row_undone.sheet_row_height(1), content="39")
+}
+
+///|
+#cfg(target="native")
+test "sheet save and reopen keeps typed paste, style subset, and dimensions" {
+  let model = sheet_fixture_model()
+  let copied = @app.update(
+    sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0),
+    @app.SheetCopy,
+  )
+  let target = sheet_click_point(copied, 126.0, 350.0, false)
+  let pasted = @app.update(target, @app.SheetPaste)
+  let bold = @app.update(pasted, @app.SheetFormat(@xlsx_engine.Bold(true)))
+  let filled = @app.update(
+    bold,
+    @app.SheetFormat(@xlsx_engine.FillColor("FFF2CC")),
+  )
+  let centered = @app.update(
+    filled,
+    @app.SheetFormat(@xlsx_engine.HorizontalAlign("center")),
+  )
+  let row = @app.update(centered, @app.SheetSetRowHeight(2, 44.0))
+  let col = @app.update(row, @app.SheetSetColWidth(2, 22.0))
+  let captured : Ref[FixedArray[Byte]] = Ref([])
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (_path, bytes) => {
+    captured.val = bytes
+    Ok(())
+  }
+  let saved = @app.update_with_save(col, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  inspect(captured.val.length() > 0, content="true")
+  let reopened = @app.Model::new(
+    initial_path="roundtrip.xlsx",
+    initial_bytes=Some(Bytes::from_array(captured.val)),
+  )
+  inspect(sheet_cell_display(reopened, 13, 1), content="42")
+  let blank = match reopened.sheet_cell(0, 13, 2) {
+    Some(cell) => cell
+    None => fail("round-trip styled blank cell missing")
+  }
+  inspect(blank.value.is_empty(), content="true")
+  inspect(blank.display, content="")
+  let formula = match reopened.sheet_cell(0, 13, 3) {
+    Some(cell) => cell
+    None => fail("round-trip formula missing")
+  }
+  inspect(formula.raw, content="=SUM(B2:B4)")
+  inspect(formula.display, content="257.5")
+  inspect(sheet_cell_display(reopened, 14, 2), content="TRUE")
+  let style = match reopened.sheet_cell_style(13, 1) {
+    Some(style) => style
+    None => fail("round-trip style missing")
+  }
+  inspect(style.bold, content="true")
+  inspect(style.fill_hex == Some("FFF2CC"), content="true")
+  inspect(style.align == Some("center"), content="true")
+  inspect(reopened.sheet_row_height(2), content="44")
+  inspect(reopened.sheet_col_width(2), content="22")
+  let header = match reopened.sheet_cell_style(1, 1) {
+    Some(style) => style
+    None => fail("round-trip header style missing")
+  }
+  inspect(header.bold, content="true")
+  inspect(header.fill_hex == Some("1F4E79"), content="true")
+  let total = match reopened.sheet_cell_style(5, 2) {
+    Some(style) => style
+    None => fail("round-trip total style missing")
+  }
+  inspect(total.has_border, content="true")
+  inspect(total.number_format == Some("builtin:2"), content="true")
+}
+
+///|
+#cfg(target="native")
+test "sheet history is bounded at 50 commands" {
+  let model = sheet_fixture_model()
+  let mut current = @app.update(model, @app.SelectCell(2, 2))
+  for index in 0..<55 {
+    current = @app.update(
+      current,
+      @app.SheetFormat(@xlsx_engine.Bold(index % 2 == 0)),
+    )
+  }
+  inspect(current.undo_length(), content="50")
+}
+
+///|
+test "default startup remains MoSlide and three workspace tabs switch" {
+  let model = @app.Model::new()
+  inspect(model.document_kind() == @app.MoSlide, content="true")
+  let sheet = @app.update(model, @app.SwitchDocument(@app.MoSheet))
+  inspect(sheet.document_kind() == @app.MoSheet, content="true")
+  let write = @app.update(sheet, @app.SwitchDocument(@app.MoWrite))
+  inspect(write.document_kind() == @app.MoWrite, content="true")
+  let slide = @app.update(write, @app.SwitchDocument(@app.MoSlide))
+  inspect(slide.document_kind() == @app.MoSlide, content="true")
+  inspect(slide.slide_count() >= 2, content="true")
+}
