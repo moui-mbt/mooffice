@@ -9,24 +9,26 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0/M1、MoSheet M0 与 MoWrite M0 已合并到 `main`，当前工作基线为
-`483df70513e67d4eb7b44877d1124471ce24f7ff`（`feat: add MoWrite M0 DOCX
-editing slice (#4)`）。当前分支 **`wzzc-dev/mooffice-moslide-m2`** 在单一 MoUI
-壳中新增 **MoSlide M2**：真实 PNG/JPEG、多 run 富文本与 native PDF 导出；
-MoSlide M0/M1、MoSheet M0 与 MoWrite M0 行为保持不变。启动默认仍是 MoSlide。
+MoSlide M0/M1/M2、MoSheet M0 与 MoWrite M0 均已合并到 `main`；其中 MoSlide M2
+已通过 PR #5 合并，不再有活跃的 `wzzc-dev/mooffice-moslide-m2` 分支。本 PR
+起点为 `main@64dbbf232cd383843bca9386283a03db9d886585`，分支
+**`wzzc-dev/mooffice-sheet-m1`** 在单一 MoUI 壳中交付 **MoSheet M1**：矩形
+范围选择、应用内/系统 TSV 复制粘贴、行列尺寸拖拽与基础格式；MoSlide M0/M1/M2、
+MoSheet M0 与 MoWrite M0 行为保持不变。启动默认仍是 MoSlide。
 
 ```text
 MoSlide M0  已合并：PPTX 打开、真实渲染、标题编辑、保存重开
 MoSlide M1  已合并：选择/handle、移动缩放、原位文本、幻灯片管理、undo/redo
 MoSheet M0  已合并：XLSX 打开、虚拟网格、单元格/公式栏编辑、保存重开
 MoWrite M0  已合并：DOCX 打开、真实首页、段落编辑、splice 保存重开
-MoSlide M2  当前分支：真实 PNG/JPEG、多 run 富文本、run 检查器、native PDF
+MoSlide M2  已合并（PR #5）：真实 PNG/JPEG、多 run 富文本、run 检查器、native PDF
+MoSheet M1  本 PR：范围选择、复制粘贴、行列尺寸、基础格式、保存重开
 ```
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
 与 MoWrite 三个工作区之间切换，每个工作区各自保留文档、选择、dirty、保存路径
-与历史；这不是完整的多文档 `DocumentSession` 重构，M0 只建立后续可扩展的
-文档类型接缝，M2 继续沿用同一壳与状态隔离。
+与历史；这不是完整的多文档 `DocumentSession` 重构，M0/M1 只建立后续可扩展的
+文档类型接缝，后续里程碑继续沿用同一壳与状态隔离。
 
 ![MoSlide M2](docs/images/moslide-m2.png)
 
@@ -44,12 +46,15 @@ CJK 排版文字、左侧页码列表、已提交的 CJK 段落修改、选中�
 编辑框、dirty 状态、段落地址与 zoom/undo 状态。截图由
 `tools/screenshot_mowrite_m0/` 通过公开 `Msg`/`update` 路径构造。
 
-![MoSheet M0](docs/images/mosheet-m0.png)
+![MoSheet M1](docs/images/mosheet-m1.png)
 
-上图为真实 offscreen Skia 渲染：显示 `数据` 工作表、虚拟网格、选中单元格 `A4`、
-已编辑的 CJK 内容 `CJK 已编辑 · MoSheet M0`、公式栏、左侧工作表 tabs、脏状态和
-缩放/撤销状态栏。截图由 `tools/screenshot_sheet_m0/` 通过公开 `Msg`/`update`
-路径构造，不使用占位图。
+上图为真实 offscreen Skia 渲染的 MoSheet M1：加载程序化 fixture
+`fixtures/mooffice-sheet.xlsx`，显示规范化范围 `B2:D6`（`5×3`）、活动单元格
+`B2` 边框、范围半透明高亮与行列头选中态；粗体/深蓝填充/居中中文表头、公式
+列、30/24/28/34 pt 行高和 18/11/13/15 字符列宽均来自真实 XLSX。底部同时显示
+格式工具栏、名称框/状态栏范围与“剪贴板 仅应用内”（offscreen 无窗口剪贴板上
+下文）。截图由 `tools/screenshot_sheet_m1/` 通过公开 `Msg`/`update` 路径构造，
+不使用占位图。
 
 ### MoSlide M2
 
@@ -115,26 +120,57 @@ CJK 排版文字、左侧页码列表、已提交的 CJK 段落修改、选中�
 - 段落/页面数学与 canvas paint 在 `editors/mowrite/`，DOCX 适配与 splice 在
   `engines/docx/`；`pagelayout` 的 glyph run 只用于绘制与命中映射，不伪造排版。
 
-### MoSheet M0
+### MoSheet M1
 
-- 可从 CLI 参数打开 `.xlsx` / `.xlsm`，也可加载内置演示；原生平台入口负责读取
-  文件字节并注入 app，app 按扩展名选择 MoSheet。
+- 可从 CLI 参数打开 `.xlsx` / `.xlsm`，也可加载内置演示或程序化 fixture
+  `fixtures/mooffice-sheet.xlsx`；原生平台入口读取文件字节并注入 app，app 按
+  扩展名选择 MoSheet。仍不提供原生文件对话框。
 - 左侧列出 sheet tabs，点击切换 active sheet；网格使用一个 MoUI canvas 自绘，
-  只遍历可见行列并绘制 row/column headers、gridlines、文本和选择框。
-- 虚拟网格支持水平和垂直滚动、`Ctrl/Cmd+wheel` 缩放；底层使用稀疏 cell map 与
-  XLSX 最大行列范围（1,048,576 × 16,384），不为每个 cell 创建 View。
-- 点击选中单元格；方向键移动（Shift 加速），双击、`Enter`/`F2` 或直接键入进入
-  原位编辑。`Enter`/`Tab` 提交，`Esc` 取消；切换 cell/sheet/doc kind 或保存前会
-  安全提交 pending edit。
+  只遍历可见行列并绘制 row/column headers、gridlines、文本、范围高亮、活动
+  单元格边框和 resize hover。底层仍是稀疏 cell map 与 XLSX 最大范围
+  （1,048,576 × 16,384），不为每个 cell 创建 View。
+- **范围选择**：单击选一个 cell；按下拖动形成矩形范围；`Shift+click` 从当前
+  anchor 扩展到目标。范围始终按左上/右下规范化，anchor 可在右下角，active cell
+  仍用 2.5px 边框和 handle 标出，范围内用半透明填充，行列头同步高亮。名称框/
+  公式栏与状态栏显示 `B2:D6` 和 `5×3`；单 cell 只显示 `B2`。
+- **键盘**：方向键移动 active cell；`Shift+方向键` 扩展范围；`Ctrl/Cmd+C`、
+  `Ctrl/Cmd+X`、`Ctrl/Cmd+V` 复制/剪切/粘贴；`Ctrl/Cmd+Z` 撤销，
+  `Ctrl/Cmd+Shift+Z` 或 `Ctrl/Cmd+Y` 重做。点击其他 cell、开始编辑、切换 sheet
+  或文档前会提交/清除旧范围；范围选择本身不进 undo。
+- **复制/剪切/粘贴**：复制整个矩形矩阵，保留字符串、数值、布尔、公式和空值
+  的位置；空 cell 也占用矩阵槽位。剪切在同一命令内先复制再清空源范围，源清空
+  与后续粘贴分别可撤销。粘贴以 active cell 为左上角；若当前目标范围与矩阵同尺寸
+  则填满该范围，否则从 active cell 展开。越过工作表边界时按边界裁剪并在状态栏
+  提示，不崩溃。
+- **公式与格式边界**：公式按原始文本复制/粘贴，例如 `=SUM(A1:A3)`；M1
+  **不做相对引用翻译**，状态栏和 README 均明确这一点。剪贴板矩阵不复制样式；
+  粘贴值/公式时保留目标 cell 的原有格式。系统 TSV 文本用于跨应用粘贴；进程内
+  矩阵用于保真公式和类型。
+- **系统剪贴板**：Linux native entrypoint 通过 MoUI 0.10.7 的
+  `wzzc-dev/window/linux` 同步读写接口接线系统剪贴板；只有在活动窗口报告可用时
+  UI 才显示“系统 TSV + 应用内矩阵”。macOS/Windows native 与 wasm-gc 当前没有
+  注入 bridge，UI 显示“仅应用内剪贴板”，不伪造跨应用粘贴成功。headless/offscreen
+  截图没有窗口剪贴板上文，因此也明确显示仅应用内。
+- **行高/列宽**：在列头/行头边界 hover 显示 resize 光标；拖动只改单列宽或单行
+  高。行高以 **pt** 存储，列宽以 **Excel 字符单位** 存储；app clamp 为
+  12–375 pt 与 2.5–62.5 字符，网格换算后限制在 16–500 px。一次拖动只 push
+  一个 undo 快照，不用每个 mousemove 污染历史。网格、表头、命中、滚动与可见区
+  都实时使用新尺寸。
+- **基础格式**：工具栏提供粗体、斜体、10/12/14/16 pt、黑/红/蓝字体色、
+  白/黄/蓝填充色、左/中/右对齐。命令作用于整个当前范围；混合样式时工具栏显示
+  “混合（活动单元格：…）”，应用属性时统一写入该属性。适配器从原始 style id
+  重建完整 `@xlsx.Style`，只修改目标属性，因此边框、数字格式、字体族、垂直对齐
+  等未编辑组件尽量保留；M1 只承诺 bold/italic/font_size/font_color/fill_color/
+  horizontal_align 的保存回开。
 - 公式栏显示 active cell 的 raw value/formula，并可直接编辑后提交。公式以 `=`
   开头；网格显示 mbtexcel 能计算出的值，无法计算时显示 raw formula，不伪造结果。
-- 文本、数字、布尔和公式都会写入 workbook；编辑后刷新适配器 DTO，不需要重新打开
-  文件才能看到新值。
+  文本、数字、布尔和公式都会写入 workbook；编辑后刷新 DTO，不需要重新打开文件。
 - CLI 打开的文档保存回来源路径；内置演示保存为当前目录的
-  `mosheet-demo-edited.xlsx`。
-- 单元格编辑使用有界 50 步快照 undo/redo；`Ctrl/Cmd+Z` 撤销，
-  `Ctrl/Cmd+Shift+Z` 或 `Ctrl/Cmd+Y` 重做。
-- MoSheet 的 grid/viewport 数学在 `editors/mosheet/`，引擎适配在
+  `mosheet-demo-edited.xlsx`。行高/列宽持久化到 XLSX，保存后重开恢复
+  36.5 pt/24.5 字符等显式值；未设置行列使用 workbook 默认值。
+- 单元格编辑、范围粘贴、剪切、格式修改和行列 resize 都进入有界 50 步快照
+  undo/redo。切换 cell/sheet/doc kind 或保存前会安全提交 pending edit。
+- MoSheet 的 grid/viewport/范围数学在 `editors/mosheet/`，XLSX 适配在
   `engines/xlsx/`；app/view 不接触 mbtexcel 类型。
 
 ### MoSlide M2 与 M0/M1 回归
@@ -262,6 +298,10 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon run tools/docx_fixture --target native
 段落对齐/字号/颜色差异，以及矩形/线条/旋转等回归 shape。
 `fixtures/mooffice-demo.xlsx` 含两个 sheet、CJK 文本、数字、布尔、`=SUM(...)`
 公式与带填充/粗体的 header row；生成器在 `tools/xlsx_fixture/`。
+`fixtures/mooffice-sheet.xlsx` 是 MoSheet M1 专用 fixture：粗体/深蓝填充/居中
+中文表头，数值列、`=SUM(...)` 公式列、文本/布尔混合区，30/24/28/34 pt 行高，
+18/11/13/15 字符列宽，`A10:C10` 合并标题，以及含空值的 2×3 复制源
+`B7:D8`；同一生成器在 `tools/xlsx_fixture/`。
 `fixtures/mooffice-demo.docx` 含 CJK 标题与 46 个 CJK 正文段落、单 run 段落
 结构，并通过真实 `pagelayout` 断言至少两页；生成器在 `tools/docx_fixture/`，
 底层使用 engine 的 `docx2html.write_docx` demo builder。
@@ -287,7 +327,12 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
   --target native
 ```
 
-native 测试门禁结果为 **79 passed / 0 failed**。MoSlide M2 新增覆盖包括：
+native 测试门禁结果为 **99 passed / 0 failed**。MoSheet M1 新增覆盖包括：
+范围拖动/Shift 扩展/地址规范化、active cell、2×3 含空值/字符串/数值/布尔/
+公式的复制剪切粘贴、同尺寸目标填满与越界裁剪、系统 TSV bridge 的往返、
+bold/italic/字号/字体色/填充色/对齐及混合范围、行列尺寸拖拽/clamp/单步
+undo、保存重开后的值/公式/样式子集/尺寸、合并区与未编辑样式组件保留、
+50 步历史上限，以及 app 三标签切换与默认启动 MoSlide。MoSlide M2 覆盖包括：
 PNG/JPEG media bytes、MIME、尺寸、crop 与 frame 解析；图片保存/重开后 bytes、
 关系与 crop 保持；插入图片后的选中、undo/redo 与保存/重开；multi-run 段落载入
 与逐 run 渲染样式；编辑中间 run 后保存/重开保留 run 数、文本、字号、粗体、
@@ -365,6 +410,27 @@ OCR 和像素检查确认截图中出现 `A4`、编辑后的 CJK 文本、公式
 与 `2/2` 状态；产物 SHA-256 为
 `84d0bf6df4891e32fcdf1121dae47f41a1cf69ef3aa22abc01e3edf8eca85b2d`。
 
+MoSheet M1：
+
+```sh
+moui agent screenshot --project . --app tools/screenshot_sheet_m1 \
+  --out docs/images/mosheet-m1.png --json
+```
+
+本机同样复用已校验的 Skia release/stub 与本地 `libvulkan.so` 链接别名，offscreen
+路径成功生成 `docs/images/mosheet-m1.png`（2160×1440，`renderer=skia`，
+`diagnostics=[]`）。原始 JSON 见
+[`docs/evidence/mosheet-m1-screenshot-skia.json`](docs/evidence/mosheet-m1-screenshot-skia.json)，
+尺寸/哈希/OCR/像素检查见
+[`docs/evidence/mosheet-m1-screenshot-checks.txt`](docs/evidence/mosheet-m1-screenshot-checks.txt)，
+交付证据见 [`docs/evidence/mosheet-m1.json`](docs/evidence/mosheet-m1.json)。
+截图 app 通过公开 `Msg`/`update` 加载 `fixtures/mooffice-sheet.xlsx`，在 `D6`
+下 anchor 后用四个 `Shift+ArrowUp` 和两个 `Shift+ArrowLeft` 扩展到 `B2:D6`
+（`5×3`）。OCR 确认名称框/状态栏范围、中文表头、公式列与“剪贴板 仅应用内”；
+像素检查确认 `#1F4E79` 表头填充 91797 px、`#FFF2CC` 合计行填充 20263 px。
+产物 SHA-256 为
+`38d7d56041d1907915f2f697d0147165a804c557044df69633e3e516e55dbcfb`。
+
 ### 往返验证
 
 - adapter/app 测试加载 checked-in demo，断言 slide 1 的 PNG 与 slide 2 的 JPEG
@@ -401,6 +467,17 @@ OCR 和像素检查确认截图中出现 `A4`、编辑后的 CJK 文本、公式
 - app 测试把 `数据!A4` 改为 `CJK 保存往返`，把 `数据!D4` 改为
   `=SUM(B2:B4)`（显示 `257.5`），保存到回调 `mosheet-demo-edited.xlsx`，再用
   `MoWorkbook::load` 重新打开并断言 CJK 与公式都保留。
+- MoSheet M1 adapter 测试把 `B13:D14` 写成 2×3 typed 矩阵（字符串、数值、布尔、
+  公式、空值），保存重开后断言每个位置的值/类型/公式保持，未触碰的 `A11`
+  注释与 `A10:C10` 合并区仍在。
+- 样式测试从 fixture 的原始 style id 重建样式，只改 `bold`、填充与居中；保存
+  重开后断言合计行原有边框和 `builtin:2` 数字格式没有被清空，表头字体族与
+  垂直对齐也保持不变。
+- 尺寸测试把第 2 行改为 36.5 pt、第 2 列改为 24.5 字符，保存重开后精确恢复；
+  未设置的行仍使用 workbook 的 15 pt 默认值。app 级 paste + 格式 + 行高/列宽
+  保存重开后断言 `B13:D14` 的值、公式、样式和尺寸同时保持。
+- app 测试用真实 cut 清空源范围，确认带样式空白 cell 仍保留格式；后续粘贴在
+  同一 50 步历史内可见，且不会悄悄清掉目标 cell 的已有样式。
 - undo/redo 测试先在非标题 CJK cell 上修改，再撤销回 `CJK 测试`、重做回
   `CJK 已编辑`；保存始终序列化当前回退/重做后的文档状态。
 - MoSlide 回归测试在 MoSheet 会话后切回幻灯片，选择并编辑 shape，断言选择、
@@ -433,10 +510,22 @@ full-fidelity XLSX 编辑。
 - DOCX 保存只替换目标单 run 文本；未修改 part 的保留范围由上游
   `docx2html`/`splice_docx` 决定，不声明完整 OOXML fidelity。上游 `DocxError`
   会转成可读状态栏错误，不吞掉。
-- MoSheet M0 不实现图表、pivot table、条件格式编辑、多范围选择、copy/paste、
-  行/列插入删除或完整格式 UI；只读取/保留 mbtexcel 支持的样式摘要。
-- 网格使用固定默认列宽/row height，不实现列宽行高拖拽、freeze panes、merged
-  cells、自动列宽或复杂 number format。
+- MoSheet M1 只支持单个矩形范围；不实现多范围选择、行列批量 resize、行列
+  插入删除、freeze panes、自动列宽、条件格式、图表/pivot table、合并单元格
+  编辑或完整格式对话框。`A10:C10` 等 merged ranges 只在 DTO 中保留为只读
+  元数据并随上游保存；M1 不提供 merge/unmerge 编辑，命中和绘制仍按普通 cell
+  处理。
+- 剪贴板公式按原始文本复制，**不做相对引用翻译**；不复制样式，粘贴保留目标
+  cell 原有格式。系统 TSV 优先用于跨应用文本粘贴，进程内 typed 矩阵用于保真
+  空值/数值/布尔/公式；仅 Linux native 入口接入了真实系统剪贴板，macOS、
+  Windows、wasm-gc 与 offscreen 截图上下文明确显示“仅应用内剪贴板”。
+- M1 只承诺 bold/italic/font_size/font_color/fill_color/horizontal_align 的
+  保存回开。样式编辑通过原始 style id 重建完整上游 `@xlsx.Style`，尽量保留
+  边框、数字格式、字体族、垂直对齐等未编辑字段；上游无法保留的未知部分不声明
+  完整 Excel fidelity。
+- 行高存 pt（app clamp 12–375 pt），列宽存 Excel 字符单位（app clamp
+  2.5–62.5 字符）；网格换算为 `pt * 4/3 * zoom` 与 `chars * 8 * zoom` 像素，
+  再 clamp 到 16–500 px / 20–500 px。单列/单行拖动各算一个 undo 步骤。
 - 公式显示依赖 mbtexcel 的 `calc_cell_typed`；不支持的公式显示 raw formula，
   不实现独立公式引擎。保存保留公式字符串，但计算缓存能力受上游限制。
 - `wasm-gc` 构建对 XLSX、DOCX 与 PDF 都使用同形 stub；XLSX/DOCX 打开、保存、
@@ -463,22 +552,21 @@ Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测�
 
 ## English Summary
 
-MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1, MoSheet M0,
-and MoWrite M0 are merged at baseline `483df70`; the current
-`wzzc-dev/mooffice-moslide-m2` branch adds **MoSlide M2** in the same MoUI
-shell. M2 loads real PNG/JPEG media through slide relationships and OPC media
-parts into MoOffice-owned `MoImage` DTOs, renders crop/frame/rotation/flip
-without re-parsing PPTX, preserves multi-run CJK text and per-run size /
-bold / italic / underline / color, supports run-level editing and a run
-inspector, and round-trips images and rich text through save/reopen.
-`engines/pdf_export` is a native-only seam that serializes the current
-in-memory presentation with `save_bytes()`, lays it out through
-`pagelayout/pptx`, and renders a real PDF with `pagelayout/pdf`; the wasm-gc
-stub reports PDF as native-only. The checked-in 2160×1440 offscreen Skia
-screenshot shows the real PNG, the three-run CJK subtitle, the run inspector,
-and a real PDF status (`2 pages`, `148400 bytes`); `pdfinfo`, `pdftoppm`, and
-text extraction evidence are checked in under `docs/evidence/`. Native tests
-pass 79/79 across the eight package gate. Remaining limits are run-level
-rich text (no cross-run range formatting), Enter-creates-paragraph /
-Backspace-does-not-merge, PNG/JPEG rectangular crop only, and static PDF
-only. The PR is open for owner review and must not be merged by the worker.
+MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1/M2, MoSheet
+M0, and MoWrite M0 are merged at baseline `64dbbf2`; this
+`wzzc-dev/mooffice-mosheet-m1` PR adds **MoSheet M1** in the same shell.
+M1 adds normalized rectangular range selection with drag and Shift extension,
+a typed in-app clipboard plus Linux native TSV system-clipboard bridge,
+bounds-clipped copy/cut/paste without formula reference translation, per-row
+and per-column resize with point and character-unit persistence, and a basic
+format toolbar (bold, italic, size, font/fill color, horizontal alignment).
+`engines/xlsx` remains the only package importing `@xlsx` / `@mbtexcel`; app
+and editors consume MoOffice-owned DTOs. Native tests pass 99/99 across the
+eight-package gate; the 2160×1440 offscreen Skia screenshot is a real render
+with `renderer=skia`, `diagnostics=[]`, and SHA-256
+`38d7d56041d1907915f2f697d0147165a804c557044df69633e3e516e55dbcfb`.
+Remaining limits are single-range selection, no formula relative-reference
+translation, no style copy, the M1 style subset only, in-app clipboard outside
+Linux native, and upstream-dependent XLSX fidelity. MoSlide M2 image/run/PDF
+behavior, MoWrite M0, and MoSheet M0 editing remain regression-covered. The PR
+is open for owner review and must not be merged by the worker.

@@ -120,6 +120,66 @@ The raw response is stored in
 render, not a mocked image. CI does not run this screenshot command because the
 GitHub runner does not install the full Skia/Vulkan link toolchain.
 
+## MoSheet M1 result
+
+- Artifact: `docs/images/mosheet-m1.png`
+- Format: PNG, 2160×1440, 8-bit RGBA, sRGB, non-interlaced
+- Renderer reported by MoUI: `skia`
+- MoUI diagnostics: `[]`
+- SHA-256: `38d7d56041d1907915f2f697d0147165a804c557044df69633e3e516e55dbcfb`
+- The screenshot app is `tools/screenshot_sheet_m1`. It loads the checked-in
+  programmatic fixture `fixtures/mooffice-sheet.xlsx`, anchors at `D6`, sends
+  four `Shift+ArrowUp` and two `Shift+ArrowLeft` through the public
+  `Msg`/`update` path, and leaves active cell `B2` with normalized range
+  `B2:D6` (`5×3`). The capture therefore shows the virtual grid, normalized
+  range overlay, active-cell frame, row/column header selection state, formula
+  bar/name box, format toolbar, sheet rail, dirty/zoom/undo state, and
+  `剪贴板 仅应用内` in the offscreen context.
+- The fixture supplies the visible bold/filled/centered CJK header, formula
+  cells, 30/24/28/34 pt row heights, and 18/11/13/15 character column widths,
+  so these are real XLSX-derived values rather than screenshot-only constants.
+- Tesseract OCR (`chi_sim+eng`, psm 6) sees `B2:D6`, the `5x3` range size,
+  `项目` / `一月` / `二月` / `合计`, the formula/total row, `复制源 2x3`,
+  `复制文本`, `TRUE`, `合并标题`, the `MoSheet · M1 证据 (1/1)` status, and
+  `剪贴板 仅应用内`.
+- Pixel checks against the fixture fills find 91,797 exact `#1F4E79` header
+  pixels and 20,263 exact `#FFF2CC` total-row pixels; selection/overlay blues
+  such as `#CCE6FF` and `#DFECFC` are also present.
+
+The requested command is:
+
+```sh
+moui agent screenshot --project . --app tools/screenshot_sheet_m1 \
+  --out docs/images/mosheet-m1.png --json
+```
+
+On this machine the default link line again needs the development name
+`libvulkan.so`; only `libvulkan.so.1` is installed. The successful offscreen
+command reused the verified Skia release and the current same-toolchain stub
+cache, with a local linker alias:
+
+```sh
+ROOT="$PWD"
+SKIA_CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+
+MOUI_SKIA_SKIA_INCLUDE="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package" \
+MOUI_SKIA_SKIA_LIB_DIR="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64" \
+MOUI_SKIA_STUB_LIB="$SKIA_CACHE/stub-build/linux-skia-392403-10-299/libmoui_skia_stub.a" \
+LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+moui agent screenshot --project "$ROOT" --app tools/screenshot_sheet_m1 \
+  --out "$ROOT/docs/images/mosheet-m1.png" --json
+```
+
+The command returned `ok: true`, `renderer: skia`, `width: 2160`,
+`height: 1440`, and `diagnostics: []`. The raw JSON is stored in
+`docs/evidence/mosheet-m1-screenshot-skia.json`; the geometry, hash, seeded
+state, OCR excerpt, and pixel checks are in
+`docs/evidence/mosheet-m1-screenshot-checks.txt`. This is a real offscreen
+Skia render, not a placeholder or mocked image. CI does not run this command
+because the GitHub runner does not install the full Skia/Vulkan toolchain.
+
 ## M1 result
 
 - Artifact: `docs/images/moslide-m1.png`
