@@ -1,0 +1,34 @@
+MoSlide M3 screenshot checks
+
+- Artifact: docs/images/moslide-m3.png
+- Size: 2160x1440 sRGBA (real offscreen Skia render, 1080x720 logical at 2x)
+- Renderer: skia
+- MoUI diagnostics: []
+- SHA-256: a8a8120a2739b3ba5a56fafa07ef4ced1db57c36572cde524d3b0e8c94b8ff09
+- Raw MoUI JSON: docs/evidence/moslide-m3-screenshot-skia.json
+- Capture seeds only public `Msg`/`update`: select slide 3, click the real bar
+  chart frame, close the text inspector, then expand transition and notes.
+  The chart-data section stays collapsed so transition and notes controls are
+  both visible in the fixed-height inspector at once.
+- The chart comes from `fixtures/mooffice-demo.pptx` via the engine DTO
+  (`MoChart`); the renderer consumes no PPTX/chart XML types.
+- Pixel sanity check inside the chart frame: 132,916 saturated samples,
+  79,596 px of the real bar-series blue (#2978D6) and 50,820 px of the real
+  second-series orange (#ED6E2E), so the chart is not a blank placeholder.
+- Selection overlay: all eight handle centers contain white handle boxes and
+  the frame is drawn at the chart bounds (accent #0D7AC7 outlines detected on
+  the corner boxes).
+- Full-image OCR (`chi_sim+eng`, psm 6) finds the MoOffice/MoSlide title
+  bar, slide 3 chart title text, transition speed row `3s | 5s | 10s`,
+  inspector/notes labels, and the bottom status line. CJK OCR is noisy; the
+  seeded model state plus passing DTO/app tests pin the exact labels and
+  values.
+- The successful offscreen command was:
+
+  ```sh
+  mkdir -p /tmp/mooffice-vulkan-dev
+  ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+  MOUI_SKIA_STUB_MODE=build LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+    moui agent screenshot --project "$PWD" --app tools/screenshot_moslide_m3 \
+      --out docs/images/moslide-m3.png --width 1080 --height 720 --json
+  ```
