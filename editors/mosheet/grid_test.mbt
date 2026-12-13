@@ -121,6 +121,7 @@ test "style fill parses six- and eight-digit hex colors" {
 fn metric_test_sheet() -> @engine.MoSheet {
   {
     name: "metrics",
+    index: 0,
     row_count: 100,
     col_count: 20,
     hidden: false,
@@ -130,6 +131,13 @@ fn metric_test_sheet() -> @engine.MoSheet {
     default_row_height_pt: 15.0,
     default_col_width_chars: 8.0,
     merged_ranges: [],
+    used_range: {
+      first_row: 0,
+      first_col: 0,
+      last_row: 0,
+      last_col: 0,
+      empty: true,
+    },
   }
 }
 

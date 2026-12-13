@@ -1930,6 +1930,56 @@ fn sheet_cell_display(model : @app.Model, row : Int32, col : Int32) -> String {
 
 ///|
 #cfg(target="native")
+fn sheet_m2_select(
+  model : @app.Model,
+  sheet : Int32,
+  row : Int32,
+  col : Int32,
+) -> @app.Model {
+  let switched = @app.update(model, @app.SelectSheet(sheet))
+  @app.update(switched, @app.SelectCell(row, col))
+}
+
+///|
+#cfg(target="native")
+fn sheet_m2_set_selected_text(model : @app.Model, text : String) -> @app.Model {
+  let editing = @app.update(model, @app.StartCellEdit)
+  let typed = @app.update(editing, @app.CellDraftChanged(text))
+  @app.update(typed, @app.CommitCell)
+}
+
+///|
+#cfg(target="native")
+fn sheet_m2_cell(
+  model : @app.Model,
+  sheet : Int32,
+  row : Int32,
+  col : Int32,
+) -> @xlsx_engine.MoCell {
+  match model.sheet_cell(sheet, row, col) {
+    Some(cell) => cell
+    None =>
+      abort(
+        "sheet cell missing at " +
+        sheet.to_string() +
+        "," +
+        row.to_string() +
+        "," +
+        col.to_string(),
+      )
+  }
+}
+
+///|
+#cfg(target="native")
+fn sheet_m2_rename_attempt(model : @app.Model, name : String) -> @app.Model {
+  let started = @app.update(model, @app.StartSheetRename)
+  let drafted = @app.update(started, @app.SheetRenameDraftChanged(name))
+  @app.update(drafted, @app.CommitSheetRename)
+}
+
+///|
+#cfg(target="native")
 test "sheet range drag normalizes, formats address, and keeps the active cell" {
   let model = sheet_fixture_model()
   let selected = sheet_drag_point(model, 242.0, 82.0, 450.0, 180.0)
@@ -2332,4 +2382,260 @@ test "default startup remains MoSlide and three workspace tabs switch" {
   let slide = @app.update(write, @app.SwitchDocument(@app.MoSlide))
   inspect(slide.document_kind() == @app.MoSlide, content="true")
   inspect(slide.slide_count() >= 2, content="true")
+}
+
+///|
+#cfg(target="native")
+test "MoSheet M2 formulas recompute dependencies and round-trip caches" {
+  let model = sheet_fixture_model()
+  inspect(model.sheet_count(), content="3")
+  let a3 = sheet_m2_select(model, 1, 3, 1)
+  inspect(a3.sheet_formula_draft(), content="=SUM(A1:A2)")
+  let a3_cell = sheet_m2_cell(a3, 1, 3, 1)
+  inspect(a3_cell.display, content="5")
+  inspect(a3_cell.formatted_display, content="5")
+
+  let stale = sheet_m2_select(model, 2, 2, 5)
+  let stale_cell = sheet_m2_cell(stale, 2, 2, 5)
+  inspect(stale_cell.display, content="102")
+  inspect(stale_cell.formatted_display, content="102")
+  inspect(stale_cell.cached_display == Some("999"), content="true")
+
+  let cycle = sheet_m2_select(stale, 2, 4, 4)
+  let cycle_cell = sheet_m2_cell(cycle, 2, 4, 4)
+  inspect(cycle_cell.display, content="#CYCLE!")
+  let cycle_error = match cycle_cell.error {
+    Some(error) => error
+    None => fail("cycle error missing")
+  }
+  inspect(cycle_error.cycle, content="true")
+  inspect(cycle.sheet_recalc_message().contains("循环"), content="true")
+
+  let div_zero = sheet_m2_select(cycle, 2, 4, 2)
+  inspect(sheet_m2_cell(div_zero, 2, 4, 2).display, content="#DIV/0!")
+  let bad_ref = sheet_m2_select(div_zero, 2, 5, 2)
+  inspect(
+    sheet_m2_cell(bad_ref, 2, 5, 2).display.has_prefix("#"),
+    content="true",
+  )
+
+  let a1 = sheet_m2_select(bad_ref, 1, 1, 1)
+  let committed = sheet_m2_set_selected_text(a1, "7")
+  inspect(committed.history_length(), content="1")
+  inspect(sheet_m2_cell(committed, 1, 3, 1).display, content="10")
+  inspect(sheet_m2_cell(committed, 1, 1, 2).display, content="20")
+  inspect(sheet_m2_cell(committed, 2, 2, 2).display, content="11")
+
+  let undone = @app.update(committed, @app.Undo)
+  inspect(sheet_m2_cell(undone, 1, 1, 1).display, content="2")
+  inspect(sheet_m2_cell(undone, 1, 3, 1).display, content="5")
+  inspect(sheet_m2_cell(undone, 2, 2, 2).display, content="6")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(sheet_m2_cell(redone, 1, 3, 1).display, content="10")
+  inspect(sheet_m2_cell(redone, 2, 2, 2).display, content="11")
+
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (_path, bytes) => {
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(redone, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @app.Model::new(
+    initial_path="fixtures/mooffice-sheet.xlsx",
+    initial_bytes=Some(Bytes::from_array(payloads[0])),
+  )
+  let reopened_a3 = sheet_m2_select(reopened, 1, 3, 1)
+  let reopened_a3_cell = sheet_m2_cell(reopened_a3, 1, 3, 1)
+  inspect(reopened_a3_cell.display, content="10")
+  inspect(reopened_a3_cell.formula == Some("SUM(A1:A2)"), content="true")
+  inspect(reopened_a3_cell.cached_display == Some("10"), content="true")
+  let reopened_b2 = sheet_m2_cell(reopened_a3, 2, 2, 2)
+  inspect(reopened_b2.display, content="11")
+  inspect(reopened_b2.formula == Some("'计算'!A3+1"), content="true")
+  inspect(reopened_b2.cached_display == Some("11"), content="true")
+}
+
+///|
+#cfg(target="native")
+test "MoSheet M2 number formats apply to mixed ranges and keep M1 styles" {
+  let model = sheet_m2_select(sheet_fixture_model(), 1, 1, 4)
+  inspect(sheet_m2_cell(model, 1, 2, 4).formatted_display, content="1234.50")
+  let extended = @app.update(
+    model,
+    @app.SheetKey(sheet_test_key_full("ArrowRight", true, false, false)),
+  )
+  let range = @app.update(
+    extended,
+    @app.SheetKey(sheet_test_key_full("ArrowDown", true, false, false)),
+  )
+  inspect(range.sheet_selection_address(), content="D1:E2")
+  inspect(range.sheet_number_format_mixed(), content="true")
+  inspect(range.sheet_number_format_label(), content="混合")
+
+  let applied = @app.update(
+    range,
+    @app.SheetSetNumberFormat(@xlsx_engine.Fixed2),
+  )
+  inspect(applied.history_length(), content="1")
+  inspect(applied.sheet_number_format_mixed(), content="false")
+  inspect(applied.sheet_number_format_label(), content="0.00")
+  inspect(sheet_m2_cell(applied, 1, 1, 4).formatted_display, content="1234.50")
+  inspect(sheet_m2_cell(applied, 1, 1, 5).formatted_display, content="1234.50")
+  inspect(sheet_m2_cell(applied, 1, 2, 4).formatted_display, content="1234.50")
+
+  let undone = @app.update(applied, @app.Undo)
+  inspect(
+    sheet_m2_cell(undone, 1, 2, 4).style.number_format_kind ==
+    @xlsx_engine.Fixed2,
+    content="true",
+  )
+  inspect(
+    sheet_m2_cell(undone, 1, 1, 5).style.number_format_kind ==
+    @xlsx_engine.CurrencyDollar,
+    content="true",
+  )
+  let redone = @app.update(undone, @app.Redo)
+  let dollar_range = @app.update(
+    @app.update(redone, @app.SelectCell(2, 4)),
+    @app.SheetSetNumberFormat(@xlsx_engine.CurrencyDollar),
+  )
+  let d2 = sheet_m2_cell(dollar_range, 1, 2, 4)
+  inspect(d2.formatted_display.contains("$"), content="true")
+  inspect(d2.formatted_display.contains("1,234.50"), content="true")
+  inspect(d2.style.bold, content="true")
+  inspect(d2.style.fill_hex == Some("E2EFDA"), content="true")
+  inspect(
+    d2.style.number_format_kind == @xlsx_engine.CurrencyDollar,
+    content="true",
+  )
+
+  let summary_sheet = @app.update(dollar_range, @app.SelectSheet(2))
+  let mut ranged = @app.update(summary_sheet, @app.SelectCell(2, 2))
+  for _ in 0..<3 {
+    ranged = @app.update(
+      ranged,
+      @app.SheetKey(sheet_test_key_full("ArrowDown", true, false, false)),
+    )
+  }
+  let header_range = @app.update(
+    ranged,
+    @app.SheetSetNumberFormat(@xlsx_engine.Fixed2),
+  )
+  inspect(header_range.sheet_selection_address(), content="B2:B5")
+  inspect(
+    sheet_m2_cell(header_range, 2, 2, 2).formatted_display,
+    content="6.00",
+  )
+  inspect(
+    sheet_m2_cell(header_range, 2, 4, 2).formatted_display,
+    content="#DIV/0!",
+  )
+  inspect(sheet_m2_cell(header_range, 2, 4, 1).display, content="除零")
+}
+
+///|
+#cfg(target="native")
+test "MoSheet M2 sheet lifecycle uses one snapshot per command" {
+  let model = sheet_fixture_model()
+  let added = @app.update(model, @app.SheetAddSheet)
+  inspect(added.sheet_count(), content="4")
+  inspect(added.sheet_names()[3], content="Sheet4")
+  inspect(added.active_sheet_index(), content="3")
+  inspect(added.history_length(), content="1")
+  let undone = @app.update(added, @app.Undo)
+  inspect(undone.sheet_count(), content="3")
+  inspect(undone.active_sheet_index(), content="0")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(redone.sheet_count(), content="4")
+  inspect(redone.active_sheet_index(), content="3")
+
+  let renamed = sheet_m2_rename_attempt(redone, "归档")
+  inspect(renamed.sheet_names()[3], content="归档")
+  inspect(renamed.history_length(), content="2")
+
+  let duplicate = sheet_m2_rename_attempt(renamed, "汇总")
+  inspect(duplicate.sheet_names()[3], content="归档")
+  inspect(duplicate.history_length(), content="2")
+  inspect(duplicate.sheet_rename_open(), content="true")
+  inspect(duplicate.sheet_error_contains("已存在"), content="true")
+  let cancelled = @app.update(duplicate, @app.CancelSheetRename)
+  inspect(cancelled.sheet_rename_open(), content="false")
+
+  let empty = sheet_m2_rename_attempt(cancelled, "   ")
+  inspect(empty.sheet_error_contains("不能为空"), content="true")
+  let illegal = sheet_m2_rename_attempt(empty, "a/b")
+  inspect(illegal.sheet_error_contains("不能包含"), content="true")
+  let long = sheet_m2_rename_attempt(
+    illegal, "12345678901234567890123456789012",
+  )
+  inspect(long.sheet_error_contains("31"), content="true")
+  inspect(long.sheet_names()[3], content="归档")
+  inspect(long.history_length(), content="2")
+
+  let switched = @app.update(long, @app.SelectSheet(1))
+  inspect(switched.active_sheet_index(), content="1")
+  inspect(switched.history_length(), content="2")
+
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (_path, bytes) => {
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(switched, @app.Save, save)
+  let reopened = @app.Model::new(
+    initial_path="fixtures/mooffice-sheet.xlsx",
+    initial_bytes=Some(Bytes::from_array(payloads[0])),
+  )
+  inspect(
+    reopened.sheet_names() == ["M1 证据", "计算", "汇总", "归档"],
+    content="true",
+  )
+  inspect(reopened.active_sheet_index(), content="1")
+  inspect(saved.is_dirty(), content="false")
+
+  let at_last = @app.update(switched, @app.SelectSheet(3))
+  let deleted = @app.update(at_last, @app.SheetDeleteSheet)
+  inspect(deleted.sheet_count(), content="3")
+  inspect(
+    deleted.sheet_names() == ["M1 证据", "计算", "汇总"],
+    content="true",
+  )
+  inspect(deleted.active_sheet_index(), content="2")
+  inspect(deleted.history_length(), content="3")
+
+  let mut guarded = deleted
+  for _ in 0..<2 {
+    let index = guarded.sheet_count() - 1
+    let selected = @app.update(guarded, @app.SelectSheet(index))
+    guarded = @app.update(selected, @app.SheetDeleteSheet)
+  }
+  inspect(guarded.sheet_count(), content="1")
+  let history_before_guard = guarded.history_length()
+  let last_guard = @app.update(guarded, @app.SheetDeleteSheet)
+  inspect(last_guard.sheet_count(), content="1")
+  inspect(last_guard.history_length(), content=history_before_guard.to_string())
+  inspect(
+    last_guard.sheet_state_status_contains("不能删除最后一个工作表"),
+    content="true",
+  )
+}
+
+///|
+#cfg(target="native")
+test "MoSheet M2 renaming a referenced sheet is rejected with a readable error" {
+  let model = sheet_m2_select(sheet_fixture_model(), 1, 1, 1)
+  let attempted = sheet_m2_rename_attempt(model, "数据源")
+  inspect(
+    attempted.sheet_names() == ["M1 证据", "计算", "汇总"],
+    content="true",
+  )
+  inspect(attempted.history_length(), content="0")
+  inspect(
+    attempted.sheet_state_status_contains("重命名工作表失败"),
+    content="true",
+  )
+  inspect(attempted.sheet_error_contains("公式引用"), content="true")
+  let cell = sheet_m2_cell(attempted, 2, 2, 2)
+  inspect(cell.display, content="6")
 }

@@ -745,7 +745,8 @@ fn draw_cell_text(
   rect : @core.Rect,
   zoom : Double,
 ) -> Unit {
-  if cell.display == "" {
+  let text = cell.formatted_display
+  if text == "" {
     return
   }
   let size = (13.0 * zoom).max(9.0)
@@ -759,7 +760,7 @@ fn draw_cell_text(
     size~,
     weight~,
   )
-  let color = if cell.kind == @engine.ErrorCell {
+  let color = if cell.kind == @engine.ErrorCell || cell.has_error() {
     @core.Color::rgba(r=0.82, g=0.16, b=0.16)
   } else if cell.kind == @engine.Formula {
     @core.Color::rgba(r=0.10, g=0.34, b=0.62)
@@ -769,7 +770,7 @@ fn draw_cell_text(
   @views.draw_text(
     ctx,
     @core.TextRun::new(
-      text=cell.display,
+      text~,
       frame=@core.Rect::new(
         x=rect.origin.x + 5.0 * zoom,
         y=rect.origin.y + 4.0 * zoom,
@@ -892,7 +893,8 @@ fn draw_cell_text_with(
   rect : @core.Rect,
   zoom : Double,
 ) -> Unit {
-  if cell.display == "" {
+  let text = cell.formatted_display
+  if text == "" {
     return
   }
   let size_pt = match cell.style.font_size_pt {
@@ -915,20 +917,22 @@ fn draw_cell_text_with(
     weight~,
     style=if italic { @core.FontStyle::Italic } else { @core.FontStyle::Normal },
   )
-  let color = match cell.style.font_color_hex {
-    Some(hex) =>
-      match style_fill(hex) {
-        Some(value) => value
-        None => @core.Color::rgba(r=0.12, g=0.15, b=0.20)
-      }
-    None =>
-      if cell.kind == @engine.ErrorCell {
-        @core.Color::rgba(r=0.82, g=0.16, b=0.16)
-      } else if cell.kind == @engine.Formula {
-        @core.Color::rgba(r=0.10, g=0.34, b=0.62)
-      } else {
-        @core.Color::rgba(r=0.12, g=0.15, b=0.20)
-      }
+  let color = if cell.kind == @engine.ErrorCell || cell.has_error() {
+    @core.Color::rgba(r=0.82, g=0.16, b=0.16)
+  } else {
+    match cell.style.font_color_hex {
+      Some(hex) =>
+        match style_fill(hex) {
+          Some(value) => value
+          None => @core.Color::rgba(r=0.12, g=0.15, b=0.20)
+        }
+      None =>
+        if cell.kind == @engine.Formula {
+          @core.Color::rgba(r=0.10, g=0.34, b=0.62)
+        } else {
+          @core.Color::rgba(r=0.12, g=0.15, b=0.20)
+        }
+    }
   }
   let align = match cell.style.align {
     Some("center") => @core.TextAlign::TextCenter
@@ -944,7 +948,7 @@ fn draw_cell_text_with(
   @views.draw_text(
     ctx,
     @core.TextRun::new(
-      text=cell.display,
+      text~,
       frame=@core.Rect::new(
         x=rect.origin.x + 4.0 * zoom,
         y=rect.origin.y + 3.0 * zoom,
