@@ -1185,12 +1185,16 @@ test "MoSlide commands still work after a sheet session" {
 test "switching to MoWrite loads real DOCX pages, paragraphs, and selection" {
   let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
   inspect(model.document_kind() == @app.MoWrite, content="true")
-  inspect(model.write_page_count() >= 2, content="true")
-  inspect(model.write_paragraph_count(), content="47")
+  inspect(model.write_page_count(), content="3")
+  inspect(model.write_paragraph_count(), content="14")
   inspect(model.write_page_index(), content="0")
   inspect(model.write_selected_paragraph() == Some(0), content="true")
   inspect(
     model.write_selected_paragraph_address() == Some("p[1]"),
+    content="true",
+  )
+  inspect(
+    model.write_selected_run_address() == Some("p[1]/r[1]"),
     content="true",
   )
   inspect(model.write_selected_page() == Some(0), content="true")
@@ -1205,10 +1209,17 @@ test "switching to MoWrite loads real DOCX pages, paragraphs, and selection" {
     body.write_selected_run_address() == Some("p[2]/r[1]"),
     content="true",
   )
+  inspect(body.write_selected_paragraph_runs().length(), content="3")
+  inspect(body.write_selected_run_text(), content="粗体纪要")
+  let runs = body.write_selected_paragraph_runs()
+  inspect(runs[0].format.bold, content="true")
+  inspect(runs[1].format.italic, content="true")
+  inspect(runs[2].format.underline, content="true")
+  inspect(runs[0].format.font_size_pt == Some(16.0), content="true")
+  inspect(runs[1].format.font_size_pt == Some(14.0), content="true")
+  inspect(runs[2].format.font_size_pt == Some(12.0), content="true")
   inspect(
-    body
-    .write_selected_paragraph_text()
-    .has_prefix("华南办公室季度纪要"),
+    runs[1].format.color == Some(@docx_engine.MoDocColor::new(0, 128, 128)),
     content="true",
   )
 }
@@ -1249,9 +1260,15 @@ test "edit a CJK DOCX paragraph through messages and save then reopen it" {
   inspect(committed.is_dirty(), content="true")
   inspect(committed.history_length(), content="1")
   inspect(
-    committed.write_selected_paragraph_text(),
+    committed.write_selected_run_text(),
     content="华南办公室季度纪要：CJK 已编辑 · MoWrite M0",
   )
+  let edited_runs = committed.write_selected_paragraph_runs()
+  inspect(edited_runs.length(), content="3")
+  inspect(edited_runs[1].text, content=" · 斜体说明")
+  inspect(edited_runs[2].text, content=" · 下划线强调")
+  inspect(edited_runs[1].format.italic, content="true")
+  inspect(edited_runs[2].format.underline, content="true")
 
   let paths : Array[String] = []
   let payloads : Array[FixedArray[Byte]] = []
@@ -1273,11 +1290,17 @@ test "edit a CJK DOCX paragraph through messages and save then reopen it" {
     Some(paragraph) => paragraph
     None => fail("edited paragraph missing after reopen")
   }
+  inspect(paragraph.runs.length(), content="3")
   inspect(
-    paragraph.plain_text,
+    paragraph.runs[0].text,
     content="华南办公室季度纪要：CJK 已编辑 · MoWrite M0",
   )
-  inspect(reopened.page_count() >= 2, content="true")
+  inspect(paragraph.runs[1].text, content=" · 斜体说明")
+  inspect(paragraph.runs[2].text, content=" · 下划线强调")
+  inspect(paragraph.runs[0].format.bold, content="true")
+  inspect(paragraph.runs[1].format.italic, content="true")
+  inspect(paragraph.runs[2].format.underline, content="true")
+  inspect(reopened.page_count(), content="3")
 }
 
 ///|
@@ -1294,9 +1317,13 @@ test "switching paragraphs commits the pending DOCX edit before selecting" {
   inspect(switched.write_selected_paragraph() == Some(2), content="true")
   let back = @app.update(switched, @app.SelectWriteParagraph(1))
   inspect(
-    back.write_selected_paragraph_text(),
+    back.write_selected_run_text(),
     content="切换段落前提交的 CJK 文本",
   )
+  let runs = back.write_selected_paragraph_runs()
+  inspect(runs.length(), content="3")
+  inspect(runs[1].text, content=" · 斜体说明")
+  inspect(runs[2].text, content=" · 下划线强调")
   inspect(back.history_length(), content="1")
 }
 
@@ -1304,16 +1331,18 @@ test "switching paragraphs commits the pending DOCX edit before selecting" {
 test "DOCX edit undo and redo restore the spliced paragraph text" {
   let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
   let body = @app.update(model, @app.SelectWriteParagraph(1))
-  let original = body.write_selected_paragraph_text()
+  let original = body.write_selected_run_text()
   let editing = @app.update(body, @app.StartWriteParagraphEdit)
   let typed = @app.update(editing, @app.WriteDraftChanged("CJK undo redo"))
   let committed = @app.update(typed, @app.CommitWriteParagraph)
-  inspect(committed.write_selected_paragraph_text(), content="CJK undo redo")
+  inspect(committed.write_selected_run_text(), content="CJK undo redo")
   let undone = @app.update(committed, @app.Undo)
-  inspect(undone.write_selected_paragraph_text(), content=original)
+  inspect(undone.write_selected_run_text(), content=original)
+  inspect(undone.write_selected_paragraph_runs().length(), content="3")
   inspect(undone.redo_length(), content="1")
   let redone = @app.update(undone, @app.Redo)
-  inspect(redone.write_selected_paragraph_text(), content="CJK undo redo")
+  inspect(redone.write_selected_run_text(), content="CJK undo redo")
+  inspect(redone.write_selected_paragraph_runs().length(), content="3")
 }
 
 ///|
@@ -1360,7 +1389,7 @@ test "DOCX save failure reports the callback error and stays dirty" {
   })
   inspect(failed.is_dirty(), content="true")
   inspect(failed.write_error() == Some("disk full"), content="true")
-  inspect(failed.write_selected_paragraph_text(), content="保存失败 CJK")
+  inspect(failed.write_selected_run_text(), content="保存失败 CJK")
 }
 
 ///|
@@ -1375,10 +1404,10 @@ test "MoWrite undo history is bounded at 50 snapshots" {
     current = @app.update(typed, @app.CommitWriteParagraph)
   }
   inspect(current.undo_length(), content="50")
-  inspect(current.write_selected_paragraph_text(), content="CJK 历史 54")
+  inspect(current.write_selected_run_text(), content="CJK 历史 54")
   let undone = @app.update(current, @app.Undo)
   inspect(undone.redo_length(), content="1")
-  inspect(undone.write_selected_paragraph_text(), content="CJK 历史 53")
+  inspect(undone.write_selected_run_text(), content="CJK 历史 53")
 }
 
 ///|
@@ -1417,10 +1446,374 @@ test "MoWrite, MoSheet, and MoSlide sessions keep isolated document state" {
   )
   inspect(write_back.document_kind() == @app.MoWrite, content="true")
   inspect(write_back.is_dirty(), content="true")
-  inspect(
-    write_back.write_selected_paragraph_text(),
-    content="会话隔离 CJK",
+  inspect(write_back.write_selected_run_text(), content="会话隔离 CJK")
+  inspect(write_back.write_selected_paragraph_runs().length(), content="3")
+}
+
+///|
+test "MoWrite page navigation commits the pending run edit and follows keys" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  inspect(model.write_page_count(), content="3")
+  let body = @app.update(model, @app.SelectWriteRun(1, 1))
+  let editing = @app.update(body, @app.StartWriteParagraphEdit)
+  inspect(editing.write_is_editing(), content="true")
+  let typed = @app.update(
+    editing,
+    @app.WriteDraftChanged("第一页中段 CJK"),
   )
+  let paged = @app.update(typed, @app.SelectWritePage(1))
+  inspect(paged.write_page_index(), content="1")
+  inspect(paged.write_is_editing(), content="false")
+  inspect(paged.is_dirty(), content="true")
+  inspect(paged.history_length(), content="1")
+  inspect(paged.write_selected_paragraph() == Some(1), content="true")
+  inspect(paged.write_selected_run_text(), content="第一页中段 CJK")
+
+  let back = @app.update(paged, @app.SelectWritePage(0))
+  inspect(back.write_page_index(), content="0")
+  inspect(back.write_selected_run_text(), content="第一页中段 CJK")
+  let down = @app.update(back, @app.WriteKey(test_key("PageDown", false)))
+  inspect(down.write_page_index(), content="1")
+  let up = @app.update(down, @app.WriteKey(test_key("PageUp", false)))
+  inspect(up.write_page_index(), content="0")
+  let clamped = @app.update(up, @app.SelectWritePage(back.write_page_count()))
+  inspect(clamped.write_page_index(), content="0")
+  inspect(clamped.write_error() is Some(_), content="true")
+}
+
+///|
+test "MoWrite toolbar formats only the selected run with one undo step each" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let body = @app.update(model, @app.SelectWriteRun(1, 1))
+  let no_italic = @app.update(body, @app.WriteToggleItalic)
+  inspect(no_italic.history_length(), content="1")
+  inspect(no_italic.is_dirty(), content="true")
+  let no_italic_format = match no_italic.write_selected_run_format() {
+    Some(format) => format
+    None => fail("selected run format missing")
+  }
+  inspect(no_italic_format.italic, content="false")
+  inspect(no_italic_format.bold, content="false")
+  inspect(no_italic_format.underline, content="false")
+  let runs_after_italic = no_italic.write_selected_paragraph_runs()
+  inspect(runs_after_italic.length(), content="3")
+  inspect(runs_after_italic[0].format.bold, content="true")
+  inspect(runs_after_italic[2].format.underline, content="true")
+  inspect(runs_after_italic[0].text, content="粗体纪要")
+  inspect(runs_after_italic[2].text, content=" · 下划线强调")
+
+  let sized = @app.update(no_italic, @app.WriteSetFontSize(18.0))
+  inspect(sized.history_length(), content="2")
+  let sized_format = match sized.write_selected_run_format() {
+    Some(format) => format
+    None => fail("sized run format missing")
+  }
+  inspect(sized_format.font_size_pt == Some(18.0), content="true")
+
+  let colored = @app.update(
+    sized,
+    @app.WriteSetColor(@docx_engine.MoDocColor::new(197, 90, 17)),
+  )
+  inspect(colored.history_length(), content="3")
+  let colored_format = match colored.write_selected_run_format() {
+    Some(format) => format
+    None => fail("colored run format missing")
+  }
+  inspect(
+    colored_format.color == Some(@docx_engine.MoDocColor::new(197, 90, 17)),
+    content="true",
+  )
+
+  let bolded = @app.update(colored, @app.WriteToggleBold)
+  let bolded_format = match bolded.write_selected_run_format() {
+    Some(format) => format
+    None => fail("bold run format missing")
+  }
+  inspect(bolded_format.bold, content="true")
+  let underlined = @app.update(bolded, @app.WriteToggleUnderline)
+  inspect(underlined.history_length(), content="5")
+  let underlined_format = match underlined.write_selected_run_format() {
+    Some(format) => format
+    None => fail("underlined run format missing")
+  }
+  inspect(underlined_format.underline, content="true")
+  let undone = @app.update(underlined, @app.Undo)
+  inspect(undone.history_length(), content="4")
+  inspect(undone.redo_length(), content="1")
+  let undone_format = match undone.write_selected_run_format() {
+    Some(format) => format
+    None => fail("undone run format missing")
+  }
+  inspect(undone_format.underline, content="false")
+  inspect(undone_format.bold, content="true")
+  let redone = @app.update(undone, @app.Redo)
+  let redone_format = match redone.write_selected_run_format() {
+    Some(format) => format
+    None => fail("redone run format missing")
+  }
+  inspect(redone_format.underline, content="true")
+  inspect(redone.history_length(), content="5")
+
+  inspect(body.write_text_inspector_open(), content="true")
+  let closed = @app.update(body, @app.ToggleWriteTextInspector)
+  inspect(closed.write_text_inspector_open(), content="false")
+  let opened = @app.update(closed, @app.ToggleWriteTextInspector)
+  inspect(opened.write_text_inspector_open(), content="true")
+}
+
+///|
+test "MoWrite paragraph insertion deletion and alignment are single undo steps" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let body = @app.update(model, @app.SelectWriteRun(1, 1))
+  let inserted = @app.update(body, @app.InsertWriteParagraph)
+  inspect(inserted.write_paragraph_count(), content="15")
+  inspect(inserted.history_length(), content="1")
+  inspect(inserted.write_selected_paragraph() == Some(2), content="true")
+  inspect(
+    inserted.write_selected_paragraph_text(),
+    content="新段落（CJK 可编辑）",
+  )
+  inspect(inserted.write_selected_paragraph_runs().length(), content="1")
+  let inserted_run = match inserted.write_selected_run() {
+    Some(run) => run
+    None => fail("inserted run missing")
+  }
+  inspect(inserted_run.format.bold, content="true")
+  inspect(inserted_run.format.italic, content="false")
+  inspect(inserted_run.format.underline, content="false")
+
+  let deleted = @app.update(inserted, @app.DeleteWriteParagraph)
+  inspect(deleted.write_paragraph_count(), content="14")
+  inspect(deleted.history_length(), content="2")
+  inspect(deleted.write_selected_paragraph() == Some(2), content="true")
+  inspect(
+    deleted
+    .write_selected_paragraph_text()
+    .has_prefix("本段用于验证多 run 保留"),
+    content="true",
+  )
+
+  let undo_delete = @app.update(deleted, @app.Undo)
+  inspect(undo_delete.write_paragraph_count(), content="15")
+  inspect(undo_delete.write_selected_paragraph() == Some(2), content="true")
+  inspect(
+    undo_delete.write_selected_paragraph_text(),
+    content="新段落（CJK 可编辑）",
+  )
+  inspect(undo_delete.history_length(), content="1")
+  inspect(undo_delete.redo_length(), content="1")
+  let undo_insert = @app.update(undo_delete, @app.Undo)
+  inspect(undo_insert.write_paragraph_count(), content="14")
+  inspect(undo_insert.history_length(), content="0")
+  inspect(undo_insert.redo_length(), content="2")
+  let redo_insert = @app.update(undo_insert, @app.Redo)
+  inspect(redo_insert.write_paragraph_count(), content="15")
+  let redo_delete = @app.update(redo_insert, @app.Redo)
+  inspect(redo_delete.write_paragraph_count(), content="14")
+
+  let fresh = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let mixed = @app.update(fresh, @app.SelectWriteParagraph(1))
+  let centered = @app.update(
+    mixed,
+    @app.WriteSetAlignment(@docx_engine.MoDocAlign::Center),
+  )
+  inspect(centered.history_length(), content="1")
+  inspect(
+    centered.write_selected_alignment() == Some(@docx_engine.MoDocAlign::Center),
+    content="true",
+  )
+  let right = @app.update(
+    centered,
+    @app.WriteSetAlignment(@docx_engine.MoDocAlign::Right),
+  )
+  inspect(right.history_length(), content="2")
+  let undo_align = @app.update(right, @app.Undo)
+  inspect(
+    undo_align.write_selected_alignment() ==
+    Some(@docx_engine.MoDocAlign::Center),
+    content="true",
+  )
+  let redo_align = @app.update(undo_align, @app.Redo)
+  inspect(
+    redo_align.write_selected_alignment() ==
+    Some(@docx_engine.MoDocAlign::Right),
+    content="true",
+  )
+
+  let first = @app.update(fresh, @app.SelectWriteParagraph(0))
+  let deleted_first = @app.update(first, @app.DeleteWriteParagraph)
+  inspect(deleted_first.write_paragraph_count(), content="13")
+  inspect(deleted_first.write_selected_paragraph() == Some(0), content="true")
+  inspect(
+    deleted_first.write_selected_paragraph_text(),
+    content="粗体纪要 · 斜体说明 · 下划线强调",
+  )
+  let last_index = deleted_first.write_paragraph_count() - 1
+  let last = @app.update(deleted_first, @app.SelectWriteParagraph(last_index))
+  let deleted_last = @app.update(last, @app.DeleteWriteParagraph)
+  inspect(deleted_last.write_paragraph_count(), content="12")
+  inspect(
+    deleted_last.write_selected_paragraph() == Some(last_index - 1),
+    content="true",
+  )
+}
+
+///|
+test "MoWrite multi-run edit formats and save reopen keep pages and runs" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let body = @app.update(model, @app.SelectWriteRun(1, 1))
+  let editing = @app.update(body, @app.StartWriteParagraphEdit)
+  let typed = @app.update(
+    editing,
+    @app.WriteDraftChanged("中间 run 已编辑 · CJK"),
+  )
+  let edited = @app.update(typed, @app.CommitWriteParagraph)
+  let bolded = @app.update(edited, @app.WriteToggleBold)
+  let underlined = @app.update(bolded, @app.WriteToggleUnderline)
+  let sized = @app.update(underlined, @app.WriteSetFontSize(20.0))
+  let colored = @app.update(
+    sized,
+    @app.WriteSetColor(@docx_engine.MoDocColor::new(197, 90, 17)),
+  )
+  let centered = @app.update(
+    colored,
+    @app.WriteSetAlignment(@docx_engine.MoDocAlign::Center),
+  )
+  inspect(centered.history_length(), content="6")
+  inspect(centered.is_dirty(), content="true")
+
+  let paths : Array[String] = []
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (path, bytes) => {
+    paths.push(path)
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(centered, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  inspect(paths.length(), content="1")
+  inspect(paths[0], content="mowrite-demo-edited.docx")
+
+  let reopened = match payloads.get(0) {
+    Some(bytes) =>
+      @app.Model::new(
+        initial_path="fixtures/mooffice-demo.docx",
+        initial_bytes=Some(Bytes::from_array(bytes)),
+      )
+    None => fail("saved payload missing")
+  }
+  inspect(reopened.document_kind() == @app.MoWrite, content="true")
+  inspect(reopened.write_page_count(), content="3")
+  inspect(reopened.write_paragraph_count(), content="14")
+  inspect(reopened.is_dirty(), content="false")
+  let title = match reopened.write_paragraph_text(0) {
+    Some(text) => text
+    None => fail("reopened title missing")
+  }
+  inspect(title.has_prefix("MoOffice MoWrite M1"), content="true")
+  let reopened_mixed = @app.update(reopened, @app.SelectWriteParagraph(1))
+  inspect(
+    reopened_mixed.write_selected_alignment() ==
+    Some(@docx_engine.MoDocAlign::Center),
+    content="true",
+  )
+  let reopened_runs = reopened_mixed.write_selected_paragraph_runs()
+  inspect(reopened_runs.length(), content="3")
+  inspect(reopened_runs[0].text, content="粗体纪要")
+  inspect(reopened_runs[0].format.bold, content="true")
+  inspect(reopened_runs[1].text, content="中间 run 已编辑 · CJK")
+  inspect(reopened_runs[1].format.bold, content="true")
+  inspect(reopened_runs[1].format.italic, content="true")
+  inspect(reopened_runs[1].format.underline, content="true")
+  inspect(reopened_runs[1].format.font_size_pt == Some(20.0), content="true")
+  inspect(
+    reopened_runs[1].format.color ==
+    Some(@docx_engine.MoDocColor::new(197, 90, 17)),
+    content="true",
+  )
+  inspect(reopened_runs[2].text, content=" · 下划线强调")
+  inspect(reopened_runs[2].format.underline, content="true")
+}
+
+///|
+#cfg(target="native")
+test "MoWrite canvas hit testing selects the mixed paragraph and run" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let doc = @docx_engine.MoDoc::demo() catch {
+    error => fail("demo failed: " + error.to_string())
+  }
+  let page = match doc.page_at(0) {
+    Some(page) => page
+    None => fail("first page missing")
+  }
+  let viewport = @write_renderer.WritePageViewport::new(1000.0, 700.0)
+  let rect = @write_renderer.page_rect(page.width_pt, page.height_pt, viewport)
+  let scale = @write_renderer.page_scale(
+    page.width_pt,
+    page.height_pt,
+    viewport,
+  )
+  let mut target : (@docx_engine.MoDocTextItem, @core.Rect)? = None
+  for item in page.items {
+    match item {
+      @docx_engine.MoDocPageItem::Text(text) =>
+        if text.paragraph_index == Some(1) &&
+          text.run_index == Some(0) &&
+          text.text.has_prefix("粗体纪要") {
+          target = Some(
+            (
+              text,
+              @write_renderer.text_rect(
+                text,
+                scale,
+                rect.origin.x,
+                rect.origin.y,
+              ),
+            ),
+          )
+        }
+      _ => ()
+    }
+  }
+  let (text, text_rect) = match target {
+    Some(value) => value
+    None => fail("mixed run text item missing")
+  }
+  let _ = text
+  let hit = @app.update(
+    model,
+    @app.WritePointer({
+      x: text_rect.origin.x + 2.0,
+      y: text_rect.origin.y + 2.0,
+      width: 1000.0,
+      height: 700.0,
+      phase: @core.Down,
+      wheel_x: 0.0,
+      wheel_y: 0.0,
+      control: false,
+      shift: false,
+    }),
+  )
+  inspect(hit.write_selected_paragraph() == Some(1), content="true")
+  inspect(hit.write_selected_run_index() == Some(0), content="true")
+  inspect(hit.write_selected_run_text(), content="粗体纪要")
+  let switched = @app.update(hit, @app.SelectWritePage(2))
+  inspect(switched.write_page_index(), content="2")
+  let hit_page_two = @app.update(
+    switched,
+    @app.WritePointer({
+      x: 400.0,
+      y: 300.0,
+      width: 1000.0,
+      height: 700.0,
+      phase: @core.Down,
+      wheel_x: 0.0,
+      wheel_y: 0.0,
+      control: false,
+      shift: false,
+    }),
+  )
+  inspect(hit_page_two.write_page_index(), content="2")
 }
 
 ///|
