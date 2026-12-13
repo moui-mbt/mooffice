@@ -248,6 +248,28 @@ pub(all) enum Msg {
   SetAlignment(@mooffice_pptx.MoAlign)
   InsertShape(@mooffice_pptx.MoInsertKind)
   InsertPicture
+  InsertChart(@mooffice_pptx.MoChartKind)
+  ToggleChartInspector
+  ToggleTransitionInspector
+  ToggleNotesInspector
+  ChartTitleDraftChanged(String)
+  ChartCategoryDraftChanged(Int32, String)
+  ChartSeriesLabelDraftChanged(Int32, String)
+  ChartSeriesValueDraftChanged(Int32, Int32, String)
+  AddChartCategory
+  DeleteChartCategory(Int32)
+  AddChartSeries
+  DeleteChartSeries(Int32)
+  CommitChartData
+  CancelChartData
+  SetTransition(@mooffice_pptx.MoTransitionKind)
+  SetTransitionDirection(@mooffice_pptx.MoTransitionDirection)
+  SetTransitionSpeed(@mooffice_pptx.MoTransitionSpeed)
+  SetTransitionAdvance(Int32?)
+  ToggleTransitionClick
+  NotesDraftChanged(String)
+  CommitNotes
+  CancelNotes
   ExportPdf
   AddSlide
   DuplicateSlide
