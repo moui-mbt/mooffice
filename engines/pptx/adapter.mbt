@@ -38,6 +38,10 @@ fn map_run(run : @slide.Run) -> MoRun {
     color: run_color(run.properties),
     bold: run.properties.bold.unwrap_or(false),
     italic: run.properties.italic.unwrap_or(false),
+    underline: match run.properties.underline {
+      Some(@slide.UlNone) | None => false
+      Some(_) => true
+    },
     font_family: run_font_family(run.properties),
   }
 }
@@ -69,6 +73,10 @@ fn map_paragraph(paragraph : @slide.Paragraph) -> MoParagraph {
           color: run_color(field.properties),
           bold: field.properties.bold.unwrap_or(false),
           italic: field.properties.italic.unwrap_or(false),
+          underline: match field.properties.underline {
+            Some(@slide.UlNone) | None => false
+            Some(_) => true
+          },
           font_family: run_font_family(field.properties),
         })
       @slide.Break(_) => ()
@@ -136,7 +144,155 @@ fn shape_plain_text(shape : @slide.Shape) -> String? {
 }
 
 ///|
-fn map_shape(shape : @slide.Shape, z : Int32) -> MoShape {
+fn slide_part_names(
+  prs : @presentation.Presentation,
+) -> Array[String] raise MoOfficeError {
+  let pkg = prs.opc_package()
+  let mut main_name : String? = None
+  for part in pkg.parts() {
+    if part.content_type == @oxml.ct_presentation {
+      main_name = Some(part.name)
+      break
+    }
+  }
+  let main_name = match main_name {
+    Some(name) => name
+    None => raise LoadFailed("presentation part is missing")
+  }
+  let presentation_part = prs.presentation_part() catch {
+    error => raise LoadFailed(error.to_string())
+  }
+  let ids : Array[String] = []
+  match presentation_part {
+    Some(value) =>
+      for id in value.sld_ids {
+        ids.push(id.r_id)
+      }
+    None => ()
+  }
+  let rels = pkg.relationships_for(main_name) catch {
+    error => raise LoadFailed(error.to_string())
+  }
+  let names : Array[String] = []
+  for id in ids {
+    let rel = match rels.by_id(id) {
+      Some(value) => value
+      None => raise LoadFailed("slide relationship is missing: " + id)
+    }
+    names.push(@opc.resolve_target(main_name, rel.target, rel.target_mode))
+  }
+  names
+}
+
+///|
+fn media_part_name(
+  prs : @presentation.Presentation,
+  slide_part : String,
+  embed_id : String,
+) -> String? {
+  if embed_id == "" {
+    return None
+  }
+  let pkg = prs.opc_package()
+  let rels = pkg.relationships_for(slide_part) catch { _ => return None }
+  match rels.by_id(embed_id) {
+    Some(rel) =>
+      Some(@opc.resolve_target(slide_part, rel.target, rel.target_mode))
+    None => None
+  }
+}
+
+///|
+fn percentage_value(value : @units.Percentage) -> Double {
+  value.value()
+}
+
+///|
+fn map_picture_image(
+  prs : @presentation.Presentation,
+  slide_part : String,
+  picture : @slide.Picture,
+) -> MoImage {
+  let embed_id = picture.blip_fill.embed_id
+  let part_name = match media_part_name(prs, slide_part, embed_id) {
+    Some(name) => name
+    None =>
+      return MoImage::unsupported(
+        Bytes::make(0, b'\x00'),
+        "",
+        "",
+        "图片关系缺失: " + embed_id,
+      )
+  }
+  let pkg = prs.opc_package()
+  let part = match pkg.part_by_name(part_name) {
+    Some(value) => value
+    None =>
+      return MoImage::unsupported(
+        Bytes::make(0, b'\x00'),
+        "",
+        part_name,
+        "图片 media part 缺失: " + part_name,
+      )
+  }
+  let raw = part.bytes()
+  let bytes = Bytes::from_array(raw[:])
+  let detected = @oxml.detect_image_format(raw)
+  let mime = match detected {
+    Some(format) => format.content_type()
+    None => part.content_type
+  }
+  let dimensions = @oxml.detect_image_dimensions(raw)
+  let (width_px, height_px) = match dimensions {
+    Some(value) => (value.width_px, value.height_px)
+    None => (0, 0)
+  }
+  let crop = picture.blip_fill.src_rect
+  let (crop_left, crop_top, crop_right, crop_bottom) = match crop {
+    Some(value) =>
+      (
+        percentage_value(value.left),
+        percentage_value(value.top),
+        percentage_value(value.right),
+        percentage_value(value.bottom),
+      )
+    None => (0.0, 0.0, 0.0, 0.0)
+  }
+  let diagnostic = match detected {
+    Some(_) =>
+      if dimensions is None {
+        Some("无法读取图片像素尺寸: " + mime)
+      } else {
+        None
+      }
+    None =>
+      Some(
+        "不支持的图片类型: " +
+        part.content_type +
+        "（已保留原始 bytes）",
+      )
+  }
+  {
+    bytes,
+    mime,
+    part_name,
+    width_px,
+    height_px,
+    crop_left,
+    crop_top,
+    crop_right,
+    crop_bottom,
+    diagnostic,
+  }
+}
+
+///|
+fn map_shape(
+  prs : @presentation.Presentation,
+  slide_part : String,
+  shape : @slide.Shape,
+  z : Int32,
+) -> MoShape {
   match shape {
     @slide.AutoShape(shape) =>
       {
@@ -147,6 +303,7 @@ fn map_shape(shape : @slide.Shape, z : Int32) -> MoShape {
         fill: map_fill(shape.fill),
         line: map_stroke(shape.stroke),
         paragraphs: map_paragraphs(shape.text_body),
+        image: None,
         z,
       }
     @slide.Picture(shape) =>
@@ -158,6 +315,7 @@ fn map_shape(shape : @slide.Shape, z : Int32) -> MoShape {
         fill: NoFill,
         line: map_stroke(shape.stroke),
         paragraphs: [],
+        image: Some(map_picture_image(prs, slide_part, shape)),
         z,
       }
     @slide.Connector(shape) =>
@@ -169,6 +327,7 @@ fn map_shape(shape : @slide.Shape, z : Int32) -> MoShape {
         fill: NoFill,
         line: map_stroke(shape.stroke),
         paragraphs: [],
+        image: None,
         z,
       }
     @slide.Group(shape) =>
@@ -182,6 +341,7 @@ fn map_shape(shape : @slide.Shape, z : Int32) -> MoShape {
         fill: NoFill,
         line: None,
         paragraphs: [],
+        image: None,
         z,
       }
     @slide.GraphicFrame(shape) => {
@@ -199,6 +359,7 @@ fn map_shape(shape : @slide.Shape, z : Int32) -> MoShape {
         fill: NoFill,
         line: None,
         paragraphs: [],
+        image: None,
         z,
       }
     }
@@ -211,6 +372,7 @@ fn map_shape(shape : @slide.Shape, z : Int32) -> MoShape {
         fill: NoFill,
         line: None,
         paragraphs: [],
+        image: None,
         z,
       }
   }
@@ -250,10 +412,14 @@ fn infer_slide_title(slide : @slide.Slide) -> String? {
 }
 
 ///|
-fn map_slide(slide : @slide.Slide) -> MoSlide {
+fn map_slide(
+  prs : @presentation.Presentation,
+  slide_part : String,
+  slide : @slide.Slide,
+) -> MoSlide {
   let shapes : Array[MoShape] = []
   for index, shape in slide.shapes {
-    shapes.push(map_shape(shape, index))
+    shapes.push(map_shape(prs, slide_part, shape, index))
   }
   {
     title: infer_slide_title(slide),
@@ -267,9 +433,15 @@ fn rebuilt_slides(
   prs : @presentation.Presentation,
 ) -> Array[MoSlide] raise MoOfficeError {
   let raw = prs.slides() catch { error => raise LoadFailed(error.to_string()) }
+  let part_names = slide_part_names(prs)
   let slides : Array[MoSlide] = []
-  for slide in raw {
-    slides.push(map_slide(slide))
+  for index, slide in raw {
+    let part_name = if index < part_names.length() {
+      part_names[index]
+    } else {
+      ""
+    }
+    slides.push(map_slide(prs, part_name, slide))
   }
   slides
 }
@@ -307,6 +479,15 @@ pub fn PptxDocument::save(
   self.prs.save() catch {
     error => raise SaveFailed(error.to_string())
   }
+}
+
+///|
+/// Serialize the current in-memory presentation. This is the exact byte
+/// stream PDF export must consume so unsaved edits are included.
+pub fn PptxDocument::save_bytes(
+  self : PptxDocument,
+) -> Bytes raise MoOfficeError {
+  Bytes::from_array(self.save())
 }
 
 ///|
@@ -369,6 +550,245 @@ pub fn PptxDocument::edit_text(
   }
   let slides_data = rebuilt_slides(self.prs)
   { ..self, slides_data, }
+}
+
+///|
+fn dto_shape_at(
+  document : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+) -> MoShape? raise MoOfficeError {
+  if slide_index < 0 || slide_index >= document.slides_data.length() {
+    raise EditFailed("slide index \{slide_index} is out of range")
+  }
+  for shape in document.slides_data[slide_index].shapes {
+    if shape.id == shape_id {
+      return Some(shape)
+    }
+  }
+  None
+}
+
+///|
+fn validate_run_address(
+  document : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+  paragraph_index : Int32,
+  run_index : Int32,
+) -> Unit raise MoOfficeError {
+  let shape = match dto_shape_at(document, slide_index, shape_id) {
+    Some(value) => value
+    None => raise EditFailed("shape not found: " + shape_id.to_string())
+  }
+  if paragraph_index < 0 || paragraph_index >= shape.paragraphs.length() {
+    raise EditFailed("paragraph index \{paragraph_index} is out of range")
+  }
+  let paragraph = shape.paragraphs[paragraph_index]
+  if run_index < 0 || run_index >= text_run_count(paragraph) {
+    raise EditFailed("run index \{run_index} is out of range")
+  }
+}
+
+///|
+fn replace_shape_run_text(
+  shape : @slide.Shape,
+  paragraph_index : Int32,
+  run_index : Int32,
+  text : String,
+) -> @slide.Shape {
+  match shape {
+    @slide.AutoShape(value) =>
+      match value.text_body {
+        Some(existing) => {
+          let paragraphs : Array[@slide.Paragraph] = []
+          for index, paragraph in existing.paragraphs {
+            paragraphs.push(
+              if index == paragraph_index {
+                paragraph_with_run_text(paragraph, run_index, text)
+              } else {
+                paragraph
+              },
+            )
+          }
+          @slide.AutoShape({
+            ..value,
+            text_body: Some({ ..existing, paragraphs, }),
+          })
+        }
+        None => shape
+      }
+    _ => shape
+  }
+}
+
+///|
+/// Replace one run's text in place. Other runs, paragraph properties and
+/// every unknown upstream field are preserved by struct update.
+pub fn PptxDocument::edit_run(
+  self : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+  paragraph_index : Int32,
+  run_index : Int32,
+  text : String,
+) -> PptxDocument raise MoOfficeError {
+  validate_run_address(self, slide_index, shape_id, paragraph_index, run_index)
+  self.prs.update_shape_by_id_mut(slide_index, shape_id, shape => {
+    replace_shape_run_text(shape, paragraph_index, run_index, text)
+  }) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  refresh_document(self)
+}
+
+///|
+fn replace_shape_run_format(
+  shape : @slide.Shape,
+  paragraph_index : Int32,
+  run_index : Int32,
+  format : MoRunFormat,
+) -> @slide.Shape {
+  match shape {
+    @slide.AutoShape(value) =>
+      match value.text_body {
+        Some(existing) => {
+          let paragraphs : Array[@slide.Paragraph] = []
+          for index, paragraph in existing.paragraphs {
+            paragraphs.push(
+              if index == paragraph_index {
+                paragraph_with_run_format(paragraph, run_index, format)
+              } else {
+                paragraph
+              },
+            )
+          }
+          @slide.AutoShape({
+            ..value,
+            text_body: Some({ ..existing, paragraphs, }),
+          })
+        }
+        None => shape
+      }
+    _ => shape
+  }
+}
+
+///|
+/// Apply a format patch to exactly one run. Paragraph alignment in the patch
+/// applies to the containing paragraph.
+pub fn PptxDocument::format_run(
+  self : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+  paragraph_index : Int32,
+  run_index : Int32,
+  format : MoRunFormat,
+) -> PptxDocument raise MoOfficeError {
+  validate_run_address(self, slide_index, shape_id, paragraph_index, run_index)
+  self.prs.update_shape_by_id_mut(slide_index, shape_id, shape => {
+    replace_shape_run_format(shape, paragraph_index, run_index, format)
+  }) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  refresh_document(self)
+}
+
+///|
+fn replace_shape_new_paragraph(
+  shape : @slide.Shape,
+  paragraph_index : Int32,
+  run_index : Int32,
+  text : String,
+) -> @slide.Shape {
+  match shape {
+    @slide.AutoShape(value) =>
+      match value.text_body {
+        Some(existing) => {
+          let paragraphs : Array[@slide.Paragraph] = []
+          let mut inserted = false
+          for index, paragraph in existing.paragraphs {
+            paragraphs.push(paragraph)
+            if index == paragraph_index {
+              let properties = match nth_run_properties(paragraph, run_index) {
+                Some(value) => value
+                None => @slide.RunProperties::default()
+              }
+              paragraphs.push(
+                @slide.Paragraph::of_styled_text(text, properties).with_properties(
+                  paragraph.properties,
+                ),
+              )
+              inserted = true
+            }
+          }
+          let _ = inserted
+          @slide.AutoShape({
+            ..value,
+            text_body: Some({ ..existing, paragraphs, }),
+          })
+        }
+        None => shape
+      }
+    _ => shape
+  }
+}
+
+///|
+/// Insert a new paragraph after the addressed one, inheriting that paragraph's
+/// properties and the selected run's formatting.
+pub fn PptxDocument::insert_paragraph_after(
+  self : PptxDocument,
+  slide_index : Int32,
+  shape_id : Int32,
+  paragraph_index : Int32,
+  run_index : Int32,
+  text : String,
+) -> PptxDocument raise MoOfficeError {
+  validate_run_address(self, slide_index, shape_id, paragraph_index, run_index)
+  self.prs.update_shape_by_id_mut(slide_index, shape_id, shape => {
+    replace_shape_new_paragraph(shape, paragraph_index, run_index, text)
+  }) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  refresh_document(self)
+}
+
+///|
+/// Insert a PNG/JPEG image from bytes. Media registration is delegated to the
+/// upstream OPC helpers, so existing media parts and relationships are kept.
+pub fn PptxDocument::insert_picture(
+  self : PptxDocument,
+  slide_index : Int32,
+  bytes : FixedArray[Byte],
+  frame : MoFrame,
+) -> (PptxDocument, Int32) raise MoOfficeError {
+  let embed_id = self.prs.embed_image_mut(slide_index, bytes) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  let picture = @slide.Picture::of_image(
+    id=0,
+    name="Picture",
+    embed_id,
+    x=@units.Emu(frame.x_emu),
+    y=@units.Emu(frame.y_emu),
+    cx=@units.Emu(frame.cx_emu),
+    cy=@units.Emu(frame.cy_emu),
+  )
+  let slide = self.prs.slides()[slide_index] catch {
+      error => raise EditFailed(error.to_string())
+    }
+  let updated = slide.with_shape_auto_id(@slide.Picture(picture))
+  let new_id = match
+    @slide.Shape::id(updated.shapes[updated.shapes.length() - 1]) {
+    Some(id) => id
+    None => raise EditFailed("inserted picture has no id")
+  }
+  self.prs.update_slide_mut(slide_index, updated) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  let document = refresh_document(self)
+  (document, new_id)
 }
 
 ///|
@@ -583,12 +1003,126 @@ fn format_run_properties(
     Some(value) => result = { ..result, italic: Some(value), }
     None => ()
   }
+  match format.underline {
+    Some(value) =>
+      result = {
+        ..result,
+        underline: Some(if value { @slide.UlSingle } else { @slide.UlNone }),
+      }
+    None => ()
+  }
   match format.font_size_pt {
     Some(value) => result = result.with_font_size(@units.Pt(value.max(1.0)))
     None => ()
   }
   match format.color {
     Some(value) => result = result.with_color(rgb_from_color(value))
+    None => ()
+  }
+  result
+}
+
+///|
+fn text_run_count(paragraph : MoParagraph) -> Int32 {
+  paragraph.runs.length()
+}
+
+///|
+fn nth_run_properties(
+  paragraph : @slide.Paragraph,
+  run_index : Int32,
+) -> @slide.RunProperties? {
+  let mut run_no = 0
+  for item in paragraph.content {
+    let properties = match item {
+      @slide.RunContent(run) => Some(run.properties)
+      @slide.FieldContent(field) => Some(field.properties)
+      _ => None
+    }
+    match properties {
+      Some(value) => if run_no == run_index { return Some(value) }
+      None => ()
+    }
+    match item {
+      @slide.RunContent(_) | @slide.FieldContent(_) => run_no = run_no + 1
+      _ => ()
+    }
+  }
+  None
+}
+
+///|
+fn paragraph_with_run_text(
+  paragraph : @slide.Paragraph,
+  run_index : Int32,
+  text : String,
+) -> @slide.Paragraph {
+  let content : Array[@slide.ParagraphContent] = []
+  let mut run_no = 0
+  for item in paragraph.content {
+    let updated = match item {
+      @slide.RunContent(run) =>
+        if run_no == run_index {
+          @slide.RunContent({ ..run, text, })
+        } else {
+          item
+        }
+      @slide.FieldContent(field) =>
+        if run_no == run_index {
+          @slide.FieldContent({ ..field, text, })
+        } else {
+          item
+        }
+      _ => item
+    }
+    match item {
+      @slide.RunContent(_) | @slide.FieldContent(_) => run_no = run_no + 1
+      _ => ()
+    }
+    content.push(updated)
+  }
+  { ..paragraph, content, }
+}
+
+///|
+fn paragraph_with_run_format(
+  paragraph : @slide.Paragraph,
+  run_index : Int32,
+  format : MoRunFormat,
+) -> @slide.Paragraph {
+  let content : Array[@slide.ParagraphContent] = []
+  let mut run_no = 0
+  for item in paragraph.content {
+    let updated = match item {
+      @slide.RunContent(run) =>
+        if run_no == run_index {
+          @slide.RunContent({
+            ..run,
+            properties: format_run_properties(run.properties, format),
+          })
+        } else {
+          item
+        }
+      @slide.FieldContent(field) =>
+        if run_no == run_index {
+          @slide.FieldContent({
+            ..field,
+            properties: format_run_properties(field.properties, format),
+          })
+        } else {
+          item
+        }
+      _ => item
+    }
+    match item {
+      @slide.RunContent(_) | @slide.FieldContent(_) => run_no = run_no + 1
+      _ => ()
+    }
+    content.push(updated)
+  }
+  let mut result = { ..paragraph, content, }
+  match format.align {
+    Some(value) => result = result.with_alignment(align_to_pptx(value))
     None => ()
   }
   result

@@ -8,6 +8,10 @@ import {
 // Values
 pub fn demo_bytes() -> FixedArray[Byte] raise MoOfficeError
 
+pub fn demo_jpeg_bytes() -> FixedArray[Byte]
+
+pub fn demo_png_bytes() -> FixedArray[Byte]
+
 // Errors
 pub(all) suberror MoOfficeError {
   LoadFailed(String)
@@ -58,6 +62,21 @@ pub(all) struct MoFrame {
 pub fn MoFrame::empty() -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) struct MoImage {
+  bytes : Bytes
+  mime : String
+  part_name : String
+  width_px : Int32
+  height_px : Int32
+  crop_left : Double
+  crop_top : Double
+  crop_right : Double
+  crop_bottom : Double
+  diagnostic : String?
+}
+pub fn MoImage::unsupported(Bytes, String, String, String) -> Self
+
+#derive(Eq, @debug.Debug)
 pub(all) enum MoInsertKind {
   InsertTextBox
   InsertRectangle
@@ -85,6 +104,7 @@ pub(all) struct MoRun {
   color : MoColor?
   bold : Bool
   italic : Bool
+  underline : Bool
   font_family : String?
 }
 
@@ -92,6 +112,7 @@ pub(all) struct MoRun {
 pub(all) struct MoRunFormat {
   bold : Bool?
   italic : Bool?
+  underline : Bool?
   font_size_pt : Double?
   color : MoColor?
   align : MoAlign?
@@ -107,6 +128,7 @@ pub(all) struct MoShape {
   fill : MoFill
   line : MoLine?
   paragraphs : Array[MoParagraph]
+  image : MoImage?
   z : Int32
 }
 pub fn MoShape::plain_text(Self) -> String
@@ -137,8 +159,12 @@ pub fn PptxDocument::delete_shape(Self, Int32, Int32) -> Self raise MoOfficeErro
 pub fn PptxDocument::demo() -> Self raise MoOfficeError
 pub fn PptxDocument::duplicate_shape(Self, Int32, Int32) -> (Self, Int32) raise MoOfficeError
 pub fn PptxDocument::duplicate_slide(Self, Int32) -> (Self, Int32) raise MoOfficeError
+pub fn PptxDocument::edit_run(Self, Int32, Int32, Int32, Int32, String) -> Self raise MoOfficeError
 pub fn PptxDocument::edit_text(Self, Int32, Int32, String) -> Self raise MoOfficeError
+pub fn PptxDocument::format_run(Self, Int32, Int32, Int32, Int32, MoRunFormat) -> Self raise MoOfficeError
 pub fn PptxDocument::format_shape(Self, Int32, Int32, MoRunFormat) -> Self raise MoOfficeError
+pub fn PptxDocument::insert_paragraph_after(Self, Int32, Int32, Int32, Int32, String) -> Self raise MoOfficeError
+pub fn PptxDocument::insert_picture(Self, Int32, FixedArray[Byte], MoFrame) -> (Self, Int32) raise MoOfficeError
 pub fn PptxDocument::insert_shape(Self, Int32, MoInsertKind, MoFrame, String) -> (Self, Int32) raise MoOfficeError
 pub fn PptxDocument::load(FixedArray[Byte]) -> Self raise MoOfficeError
 pub fn PptxDocument::load_path(String) -> Self raise MoOfficeError
@@ -146,6 +172,7 @@ pub fn PptxDocument::move_shape_to_index(Self, Int32, Int32, Int32) -> Self rais
 pub fn PptxDocument::move_slide(Self, Int32, Int32) -> Self raise MoOfficeError
 pub fn PptxDocument::remove_slide(Self, Int32) -> Self raise MoOfficeError
 pub fn PptxDocument::save(Self) -> FixedArray[Byte] raise MoOfficeError
+pub fn PptxDocument::save_bytes(Self) -> Bytes raise MoOfficeError
 pub fn PptxDocument::set_shape_frame(Self, Int32, Int32, MoFrame) -> Self raise MoOfficeError
 pub fn PptxDocument::slide_at(Self, Int32) -> MoSlide raise MoOfficeError
 pub fn PptxDocument::slide_count(Self) -> Int32
