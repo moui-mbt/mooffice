@@ -411,6 +411,150 @@ fn text_color(run : @engine.MoRun?) -> @core.Color {
 }
 
 ///|
+fn run_font_px(run : @engine.MoRun, scale : Double) -> Double {
+  run.font_size_pt * 12700.0 * scale
+}
+
+///|
+fn is_wide_char(code : Int32) -> Bool {
+  (code >= 0x2E80 && code <= 0x9FFF) ||
+  (code >= 0xF900 && code <= 0xFAFF) ||
+  (code >= 0xFF00 && code <= 0xFFEF) ||
+  code >= 0x20000
+}
+
+///|
+/// Approximate advance for one character. CJK advances are full-width; Latin
+/// text and spaces use a compact proportional estimate. This keeps mixed-run
+/// wrapping stable without re-parsing the presentation.
+fn char_advance(code : Int32, font_px : Double) -> Double {
+  if is_wide_char(code) {
+    font_px
+  } else if code == 32 {
+    font_px * 0.30
+  } else {
+    font_px * 0.55
+  }
+}
+
+///|
+fn text_slice(text : String, start : Int32, end : Int32) -> String {
+  match text.get_view(start~, end~) {
+    Some(view) => view.to_owned()
+    None => ""
+  }
+}
+
+///|
+fn measure_slice(
+  text : String,
+  start : Int32,
+  end : Int32,
+  font_px : Double,
+) -> Double {
+  let mut width = 0.0
+  let mut index = start
+  while index < end {
+    let code = match text.get_char(index) {
+      Some(value) => value.to_int()
+      None => 0
+    }
+    width = width + char_advance(code, font_px)
+    index = index + 1
+  }
+  width
+}
+
+///|
+priv struct MoTextAtom {
+  text : String
+  run : @engine.MoRun
+}
+
+///|
+fn wrap_paragraph(
+  paragraph : @engine.MoParagraph,
+  max_width : Double,
+  scale : Double,
+) -> Array[Array[MoTextAtom]] {
+  let lines : Array[Array[MoTextAtom]] = []
+  let mut line : Array[MoTextAtom] = []
+  let mut line_width = 0.0
+  for run in paragraph.runs {
+    let font_px = run_font_px(run, scale)
+    let mut atom_text = ""
+    let mut atom_width = 0.0
+    let mut index = 0
+    let count = run.text.char_length()
+    while index < count {
+      let code = match run.text.get_char(index) {
+        Some(value) => value.to_int()
+        None => 10
+      }
+      if code == 10 {
+        if atom_text != "" {
+          line.push({ text: atom_text, run, })
+          atom_text = ""
+          atom_width = 0.0
+        }
+        lines.push(line)
+        line = []
+        line_width = 0.0
+      } else {
+        let advance = char_advance(code, font_px)
+        if line_width + atom_width + advance > max_width &&
+          (atom_text != "" || line.length() > 0) {
+          if atom_text != "" {
+            line.push({ text: atom_text, run, })
+            atom_text = ""
+            atom_width = 0.0
+          }
+          lines.push(line)
+          line = []
+          line_width = 0.0
+        }
+        atom_text = atom_text + text_slice(run.text, index, index + 1)
+        atom_width = atom_width + advance
+      }
+      index = index + 1
+    }
+    if atom_text != "" {
+      line.push({ text: atom_text, run, })
+      line_width = line_width + atom_width
+    }
+  }
+  lines.push(line)
+  lines
+}
+
+///|
+fn line_width_of(line : Array[MoTextAtom], scale : Double) -> Double {
+  let mut width = 0.0
+  for atom in line {
+    width = width +
+      measure_slice(
+        atom.text,
+        0,
+        atom.text.char_length(),
+        run_font_px(atom.run, scale),
+      )
+  }
+  width
+}
+
+///|
+fn line_height_of(line : Array[MoTextAtom], scale : Double) -> Double {
+  let mut size = 12.0
+  for atom in line {
+    let font_px = run_font_px(atom.run, scale)
+    if font_px > size {
+      size = font_px
+    }
+  }
+  size * 1.28
+}
+
+///|
 /// Map a DTO run to a MoUI font spec, preserving size, weight, style, and
 /// the run's preferred font family.
 pub fn text_font(run : @engine.MoRun?, font_px : Double) -> @core.FontSpec {
@@ -452,16 +596,6 @@ pub fn text_font(run : @engine.MoRun?, font_px : Double) -> @core.FontSpec {
 }
 
 ///|
-fn text_align(align : @engine.MoAlign) -> @core.TextAlign {
-  match align {
-    @engine.Center => @core.TextAlign::TextCenter
-    @engine.Right => @core.TextAlign::TextEnd
-    @engine.Justify => @core.TextAlign::TextStart
-    @engine.Left => @core.TextAlign::TextStart
-  }
-}
-
-///|
 fn draw_text_in_rect(
   ctx : @views.PaintContext,
   text : String,
@@ -496,37 +630,69 @@ fn draw_shape_text(
   if paragraph_count == 0 {
     ()
   } else {
-    let paragraph_height = rect.size.height / paragraph_count.to_double()
-    for index, paragraph in shape.paragraphs {
-      let mut text = ""
-      for run in paragraph.runs {
-        text = text + run.text
-      }
-      let first_run = if paragraph.runs.length() > 0 {
-        Some(paragraph.runs[0])
-      } else {
-        None
-      }
-      let font_px = match first_run {
-        Some(run) => run.font_size_pt * 12700.0 * scale
-        None => paragraph_height * 0.45
-      }
-      let frame = @core.Rect::new(
-        x=rect.origin.x + 2.0,
-        y=rect.origin.y + paragraph_height * index.to_double(),
-        width=if rect.size.width > 4.0 { rect.size.width - 4.0 } else { 1.0 },
-        height=paragraph_height,
-      )
-      draw_text_in_rect(
-        ctx,
-        text,
-        frame,
-        font_px,
-        text_color(first_run),
-        text_align(paragraph.align),
-        first_run,
-      )
+    let max_width = if rect.size.width > 6.0 {
+      rect.size.width - 4.0
+    } else {
+      1.0
     }
+    @views.push_clip(ctx, rect)
+    let mut cursor_y = rect.origin.y + 2.0
+    for paragraph in shape.paragraphs {
+      let lines = wrap_paragraph(paragraph, max_width, scale)
+      for line in lines {
+        let height = line_height_of(line, scale)
+        let width = line_width_of(line, scale)
+        let mut cursor_x = match paragraph.align {
+          @engine.Center => rect.origin.x + 2.0 + (max_width - width) / 2.0
+          @engine.Right => rect.origin.x + 2.0 + max_width - width
+          _ => rect.origin.x + 2.0
+        }
+        for atom in line {
+          let font_px = run_font_px(atom.run, scale)
+          let atom_width = measure_slice(
+            atom.text,
+            0,
+            atom.text.char_length(),
+            font_px,
+          )
+          draw_text_in_rect(
+            ctx,
+            atom.text,
+            @core.Rect::new(
+              x=cursor_x,
+              y=cursor_y,
+              width=atom_width.max(1.0) + 1.0,
+              height~,
+            ),
+            font_px,
+            text_color(Some(atom.run)),
+            @core.TextAlign::TextStart,
+            Some(atom.run),
+          )
+          if atom.run.underline && atom.text != "" {
+            @views.fill_rect(
+              ctx,
+              @core.Rect::new(
+                x=cursor_x,
+                y=cursor_y + font_px * 1.02,
+                width=atom_width.max(1.0),
+                height=(font_px * 0.06).max(1.0),
+              ),
+              text_color(Some(atom.run)),
+            )
+          }
+          cursor_x = cursor_x + atom_width
+        }
+        cursor_y = cursor_y + height
+        if cursor_y > rect.max_y() {
+          break
+        }
+      }
+      if cursor_y > rect.max_y() {
+        break
+      }
+    }
+    @views.pop_clip(ctx)
   }
 }
 
@@ -534,7 +700,7 @@ fn draw_shape_text(
 fn unsupported_label(kind : @engine.MoShapeKind) -> String {
   match kind {
     @engine.Unsupported(label) => "暂未渲染：" + label
-    @engine.Image => "图片（M0 不解码媒体）"
+    @engine.Image => "图片不可用"
     _ => ""
   }
 }
@@ -583,7 +749,69 @@ fn draw_shape(
     None => ()
   }
   match shape.kind {
-    @engine.Image => draw_placeholder(ctx, unsupported_label(shape.kind), rect)
+    @engine.Image =>
+      match shape.image {
+        Some(image) =>
+          match image.diagnostic {
+            Some(message) =>
+              draw_placeholder(ctx, "图片未渲染：" + message, rect)
+            None => {
+              let source = "data:" +
+                image.mime +
+                ";base64," +
+                @base64.encode(image.bytes)
+              let src_rect = if (
+                  image.crop_left == 0.0 &&
+                  image.crop_top == 0.0 &&
+                  image.crop_right == 0.0 &&
+                  image.crop_bottom == 0.0
+                ) ||
+                image.width_px <= 0 ||
+                image.height_px <= 0 {
+                None
+              } else {
+                let left = image.crop_left / 100.0
+                let top = image.crop_top / 100.0
+                let right = image.crop_right / 100.0
+                let bottom = image.crop_bottom / 100.0
+                Some(
+                  @core.Rect::new(
+                    x=image.width_px.to_double() * left,
+                    y=image.height_px.to_double() * top,
+                    width=image.width_px.to_double() * (1.0 - left - right),
+                    height=image.height_px.to_double() * (1.0 - top - bottom),
+                  ),
+                )
+              }
+              @views.draw_image(
+                ctx,
+                @core.ImageRun::new(
+                  source,
+                  rect,
+                  src_rect~,
+                  fit=@core.ImageFit::Stretch,
+                ),
+              )
+              match shape.line {
+                Some(line) => {
+                  let width = px(line.width_emu, scale)
+                  @views.stroke_rect(
+                    ctx,
+                    rect,
+                    color_of(line.color),
+                    if width < 0.75 {
+                      0.75
+                    } else {
+                      width
+                    },
+                  )
+                }
+                None => ()
+              }
+            }
+          }
+        None => draw_placeholder(ctx, "图片缺少 media part", rect)
+      }
     @engine.Unsupported(_) if shape_plain_text_is_empty(shape) =>
       draw_placeholder(ctx, unsupported_label(shape.kind), rect)
     _ => {

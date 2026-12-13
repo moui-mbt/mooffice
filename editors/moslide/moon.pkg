@@ -2,6 +2,7 @@ import {
   "wzzc-dev/moui/views",
   "wzzc-dev/moui/core",
   "moonbitlang/core/math",
+  "moonbitlang/core/encoding/base64",
   "moui-mbt/mooffice_pptx" @engine,
 }
 
