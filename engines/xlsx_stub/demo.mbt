@@ -28,6 +28,9 @@ fn stub_cell(
     address: { row, col, },
     raw,
     display: raw,
+    formatted_display: raw,
+    cached_display: None,
+    error: None,
     formula: None,
     kind,
     style: MoCellStyle::plain(),
@@ -36,13 +39,14 @@ fn stub_cell(
 }
 
 ///|
-fn stub_sheet(name : String, cells : Array[MoCell]) -> MoSheet {
+fn stub_sheet(name : String, index : Int32, cells : Array[MoCell]) -> MoSheet {
   let sparse : Map[String, MoCell] = Map([])
   for cell in cells {
     sparse[cell.address.ref_name()] = cell
   }
   {
     name,
+    index,
     row_count: excel_max_rows,
     col_count: excel_max_cols,
     hidden: false,
@@ -52,6 +56,7 @@ fn stub_sheet(name : String, cells : Array[MoCell]) -> MoSheet {
     default_row_height_pt: 15.0,
     default_col_width_chars: 8.0,
     merged_ranges: [],
+    used_range: stub_used_range_of(sparse),
   }
 }
 
@@ -60,9 +65,9 @@ pub fn MoWorkbook::demo() -> MoWorkbook raise MoXlsxError {
   if excel_max_rows < 1 {
     raise BuildFailed("invalid spreadsheet grid")
   }
-  {
+  let result : MoWorkbook = {
     sheets_data: [
-      stub_sheet("概览", [
+      stub_sheet("概览", 0, [
         stub_cell(1, 1, "MoOffice MoSheet · Web 预览", Text),
         stub_cell(3, 1, "提示", Text),
         stub_cell(
@@ -72,7 +77,7 @@ pub fn MoWorkbook::demo() -> MoWorkbook raise MoXlsxError {
           Text,
         ),
       ]),
-      stub_sheet("数据", [
+      stub_sheet("数据", 1, [
         stub_cell(1, 1, "项目", Text),
         stub_cell(1, 2, "一月", Text),
         stub_cell(1, 3, "二月", Text),
@@ -85,7 +90,16 @@ pub fn MoWorkbook::demo() -> MoWorkbook raise MoXlsxError {
       ]),
     ],
     active_index: 0,
+    recalc_info: {
+      formula_count: 1,
+      evaluated_count: 0,
+      cycle_count: 0,
+      error_count: 0,
+      limit_hit: false,
+      limit: 4096,
+    },
   }
+  result
 }
 
 ///|

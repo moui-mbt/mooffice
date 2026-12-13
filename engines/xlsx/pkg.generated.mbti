@@ -28,16 +28,28 @@ pub impl Show for MoXlsxError
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) struct MoCalcError {
+  code : String
+  message : String
+  cycle : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct MoCell {
   address : MoCellAddress
   raw : String
   display : String
+  formatted_display : String
+  cached_display : String?
+  error : MoCalcError?
   formula : String?
   kind : MoCellKind
   style : MoCellStyle
   value : MoCellValue
 }
 pub fn MoCell::edit_text(Self) -> String
+pub fn MoCell::formatted_text(Self) -> String
+pub fn MoCell::has_error(Self) -> Bool
 pub fn MoCell::typed_value(Self) -> MoCellValue
 
 #derive(Eq, @debug.Debug)
@@ -69,6 +81,7 @@ pub(all) struct MoCellStyle {
   font_color_hex : String?
   has_border : Bool
   number_format : String?
+  number_format_kind : MoNumberFormat
   style_id : Int32?
 }
 pub fn MoCellStyle::plain() -> Self
@@ -86,8 +99,34 @@ pub fn MoCellValue::kind(Self) -> MoCellKind
 pub fn MoCellValue::text(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum MoNumberFormat {
+  General
+  Fixed2
+  Percent2
+  CurrencyYen
+  CurrencyDollar
+  Builtin(Int32)
+  Custom(String)
+}
+pub fn MoNumberFormat::from_picker_id(String) -> Self?
+pub fn MoNumberFormat::label(Self) -> String
+pub fn MoNumberFormat::picker_id(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoRecalcInfo {
+  formula_count : Int32
+  evaluated_count : Int32
+  cycle_count : Int32
+  error_count : Int32
+  limit_hit : Bool
+  limit : Int32
+}
+pub fn MoRecalcInfo::message(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) struct MoSheet {
   name : String
+  index : Int32
   row_count : Int32
   col_count : Int32
   hidden : Bool
@@ -97,6 +136,7 @@ pub(all) struct MoSheet {
   default_row_height_pt : Double
   default_col_width_chars : Double
   merged_ranges : Array[String]
+  used_range : MoUsedRange
 }
 pub fn MoSheet::cell(Self, Int32, Int32) -> MoCell?
 pub fn MoSheet::cell_count(Self) -> Int32
@@ -113,20 +153,39 @@ pub(all) enum MoStyleEdit {
   FontColor(String)
   FillColor(String)
   HorizontalAlign(String)
+  NumberFormat(MoNumberFormat)
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoUsedRange {
+  first_row : Int32
+  first_col : Int32
+  last_row : Int32
+  last_col : Int32
+  empty : Bool
+}
+pub fn MoUsedRange::address(Self) -> String
+pub fn MoUsedRange::cell_count(Self) -> Int32
 
 pub struct MoWorkbook {
   // private fields
 }
 pub fn MoWorkbook::active_sheet_index(Self) -> Int32
+pub fn MoWorkbook::add_sheet(Self, String) -> Int32 raise MoXlsxError
+pub fn MoWorkbook::add_sheet_default(Self) -> Int32 raise MoXlsxError
 pub fn MoWorkbook::cell_at(Self, Int32, Int32, Int32) -> MoCell?
 pub fn MoWorkbook::cell_style_at(Self, Int32, Int32, Int32) -> MoCellStyle
 pub fn MoWorkbook::cell_value_at(Self, Int32, Int32, Int32) -> MoCellValue
 pub fn MoWorkbook::clear_range(Self, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::col_width(Self, Int32, Int32) -> Double raise MoXlsxError
+pub fn MoWorkbook::delete_sheet(Self, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::demo() -> Self raise MoXlsxError
 pub fn MoWorkbook::load(FixedArray[Byte]) -> Self raise MoXlsxError
 pub fn MoWorkbook::load_path(String) -> Self raise MoXlsxError
+pub fn MoWorkbook::recalc_info(Self) -> MoRecalcInfo
+pub fn MoWorkbook::recalculate_all(Self) -> MoRecalcInfo
+pub fn MoWorkbook::recalculate_with_limit(Self, Int32) -> MoRecalcInfo
+pub fn MoWorkbook::rename_sheet(Self, Int32, String) -> Unit raise MoXlsxError
 pub fn MoWorkbook::row_height(Self, Int32, Int32) -> Double raise MoXlsxError
 pub fn MoWorkbook::save(Self) -> FixedArray[Byte] raise MoXlsxError
 pub fn MoWorkbook::save_path(Self, String) -> Unit raise MoXlsxError
@@ -135,11 +194,13 @@ pub fn MoWorkbook::set_cell(Self, Int32, Int32, Int32, String) -> Unit raise MoX
 pub fn MoWorkbook::set_cell_rc(Self, Int32, Int32, Int32, String) -> Unit raise MoXlsxError
 pub fn MoWorkbook::set_cell_value(Self, Int32, Int32, Int32, MoCellValue) -> Unit raise MoXlsxError
 pub fn MoWorkbook::set_col_width(Self, Int32, Int32, Double) -> Unit raise MoXlsxError
+pub fn MoWorkbook::set_number_format_range(Self, Int32, Int32, Int32, Int32, Int32, MoNumberFormat) -> Unit raise MoXlsxError
 pub fn MoWorkbook::set_range(Self, Int32, Int32, Int32, Array[Array[MoCellValue]]) -> Unit raise MoXlsxError
 pub fn MoWorkbook::set_row_height(Self, Int32, Int32, Double) -> Unit raise MoXlsxError
 pub fn MoWorkbook::set_style_range(Self, Int32, Int32, Int32, Int32, Int32, MoStyleEdit) -> Unit raise MoXlsxError
 pub fn MoWorkbook::sheet_at(Self, Int32) -> MoSheet raise MoXlsxError
 pub fn MoWorkbook::sheet_count(Self) -> Int32
+pub fn MoWorkbook::sheet_name_in_formulas(Self, String) -> Bool
 pub fn MoWorkbook::sheet_names(Self) -> Array[String]
 pub fn MoWorkbook::sheets(Self) -> Array[MoSheet]
 

@@ -4,6 +4,176 @@ fn xlsx_error(error : @xlsx.XlsxError) -> String {
 }
 
 ///|
+let mo_recalc_formula_limit : Int32 = 4096
+
+///|
+fn empty_used_range() -> MoUsedRange {
+  { first_row: 0, first_col: 0, last_row: 0, last_col: 0, empty: true, }
+}
+
+///|
+fn used_range_of(cells : Map[String, MoCell]) -> MoUsedRange {
+  if cells.length() == 0 {
+    return empty_used_range()
+  }
+  let mut first_row = excel_max_rows
+  let mut first_col = excel_max_cols
+  let mut last_row = 1
+  let mut last_col = 1
+  for _, cell in cells {
+    if cell.address.row < first_row {
+      first_row = cell.address.row
+    }
+    if cell.address.col < first_col {
+      first_col = cell.address.col
+    }
+    if cell.address.row > last_row {
+      last_row = cell.address.row
+    }
+    if cell.address.col > last_col {
+      last_col = cell.address.col
+    }
+  }
+  { first_row, first_col, last_row, last_col, empty: false, }
+}
+
+///|
+fn empty_recalc_info() -> MoRecalcInfo {
+  {
+    formula_count: 0,
+    evaluated_count: 0,
+    cycle_count: 0,
+    error_count: 0,
+    limit_hit: false,
+    limit: mo_recalc_formula_limit,
+  }
+}
+
+///|
+fn number_format_kind(format : @xlsx.NumberFormat?) -> MoNumberFormat {
+  match format {
+    None => General
+    Some(@xlsx.Builtin(id)) =>
+      if id == 2 {
+        Fixed2
+      } else if id == 10 {
+        Percent2
+      } else if id == 0 {
+        General
+      } else {
+        Builtin(id)
+      }
+    Some(@xlsx.Custom(code)) => {
+      let normalized = code.trim().to_lower()
+      if normalized == "general" {
+        General
+      } else if normalized == "0.00" {
+        Fixed2
+      } else if normalized == "0.00%" {
+        Percent2
+      } else if normalized.contains("¥") && normalized.contains("#,##0.00") {
+        CurrencyYen
+      } else if normalized.contains("$") && normalized.contains("#,##0.00") {
+        CurrencyDollar
+      } else {
+        Custom(code)
+      }
+    }
+  }
+}
+
+///|
+fn calc_error_for_code(code : String) -> MoCalcError {
+  match code {
+    "#CALC!" =>
+      {
+        code: "#CYCLE!",
+        message: "循环引用：公式依赖自身或形成循环",
+        cycle: true,
+      }
+    "#DIV/0!" => { code, message: "除零错误", cycle: false, }
+    "#REF!" =>
+      {
+        code,
+        message: "引用无效：工作表或单元格不存在",
+        cycle: false,
+      }
+    "#NAME?" => { code, message: "未知函数或名称", cycle: false, }
+    "#VALUE!" => { code, message: "参数类型不兼容", cycle: false, }
+    "#NUM!" => { code, message: "数值超出范围", cycle: false, }
+    "#N/A" => { code, message: "结果不可用", cycle: false, }
+    _ => { code, message: "公式计算错误 " + code, cycle: false, }
+  }
+}
+
+///|
+fn calc_parse_error(message : String) -> MoCalcError {
+  { code: "#ERROR!", message: "公式解析失败：" + message, cycle: false, }
+}
+
+///|
+fn limit_error(limit : Int32) -> MoCalcError {
+  {
+    code: "#LIMIT!",
+    message: "重算达到 \{limit} 个公式上限，未计算",
+    cycle: false,
+  }
+}
+
+///|
+fn typed_cell_text(value : @xlsx.CellValue?) -> String {
+  match value {
+    None => ""
+    Some(@xlsx.String(text)) => text
+    Some(@xlsx.Numeric(number)) => number.to_string()
+    Some(@xlsx.Bool(flag)) => if flag { "TRUE" } else { "FALSE" }
+    Some(@xlsx.Error(text)) => text
+  }
+}
+
+///|
+fn calc_typed_result(
+  workbook : @xlsx.Workbook,
+  sheet_name : String,
+  reference : String,
+) -> Result[@xlsx.CellValue?, String] {
+  let value = workbook.calc_cell_typed(sheet_name, reference) catch {
+    error => return Err(xlsx_error(error))
+  }
+  Ok(value)
+}
+
+///|
+/// Fresh formula evaluation. Returns (unformatted display, formatted display,
+/// error). A raised structural/parse error is surfaced as `#ERROR!`; cached
+/// values are never substituted here.
+fn evaluate_formula(
+  workbook : @xlsx.Workbook,
+  sheet_name : String,
+  reference : String,
+) -> (String, String, MoCalcError?) {
+  let typed = calc_typed_result(workbook, sheet_name, reference)
+  match typed {
+    Err(message) => {
+      let error = calc_parse_error(message)
+      (error.code, error.code, Some(error))
+    }
+    Ok(None) => ("", "", None)
+    Ok(Some(@xlsx.Error(code))) => {
+      let error = calc_error_for_code(code)
+      (error.code, error.code, Some(error))
+    }
+    Ok(Some(value)) => {
+      let display = typed_cell_text(Some(value))
+      let formatted = workbook.calc_cell_value(sheet_name, reference) catch {
+        _ => display
+      }
+      (display, formatted, None)
+    }
+  }
+}
+
+///|
 fn cell_value_text(value : @xlsx.CellValue) -> String {
   match value {
     @xlsx.String(text) => text
@@ -88,6 +258,10 @@ fn style_summary(workbook : @xlsx.Workbook, style_id : Int32?) -> MoCellStyle {
       result = { ..result, number_format: Some(code), }
     None => ()
   }
+  result = {
+    ..result,
+    number_format_kind: number_format_kind(style.number_format),
+  }
   result
 }
 
@@ -97,6 +271,7 @@ fn sheet_cell(
   sheet_name : String,
   row : Int32,
   col : Int32,
+  previous : MoCell?,
 ) -> MoCell? {
   let address : MoCellAddress = { row, col, }
   let reference = address.ref_name()
@@ -113,21 +288,33 @@ fn sheet_cell(
   let style = style_summary(workbook, style_id)
   match formula {
     Some(formula_text) => {
-      let computed = workbook.calc_cell_typed(sheet_name, reference) catch {
+      let cached_display = match stored {
+        Some(text) if text != "" => Some(text)
         _ => None
       }
-      let display = match computed {
-        Some(value) => cell_value_text(value)
-        None =>
-          match stored {
-            Some(text) if text != "" => text
-            _ => "=" + formula_text
+      // Fresh evaluation is performed by the bounded recalculate pass after
+      // DTO construction. Reuse the previous display only when the formula is
+      // unchanged; otherwise fall back to the XLSX cache until recalc runs.
+      let fallback = match cached_display {
+        Some(text) => text
+        None => "=" + formula_text
+      }
+      let (display, formatted_display, error) = match previous {
+        Some(old) =>
+          match old.formula {
+            Some(old_formula) if old_formula == formula_text =>
+              (old.display, old.formatted_display, old.error)
+            _ => (fallback, fallback, None)
           }
+        None => (fallback, fallback, None)
       }
       Some({
         address,
         raw: "=" + formula_text,
         display,
+        formatted_display,
+        cached_display,
+        error,
         formula: Some(formula_text),
         kind: Formula,
         style,
@@ -157,10 +344,24 @@ fn sheet_cell(
         Some(value) => cell_value_text(value)
         None => raw
       }
+      let formatted_display = workbook.get_cell_value(sheet_name, reference) catch {
+        _ => Some(display)
+      }
+      let formatted_display = match formatted_display {
+        Some(text) => text
+        None => display
+      }
+      let error = match raw_value {
+        Some(@xlsx.Error(code)) => Some(calc_error_for_code(code))
+        _ => None
+      }
       Some({
         address,
         raw,
         display,
+        formatted_display,
+        cached_display: None,
+        error,
         formula: None,
         kind: cell_value_kind(raw_value),
         style,
@@ -195,6 +396,8 @@ fn build_sheet(
   workbook : @xlsx.Workbook,
   worksheet : @xlsx.Worksheet,
   name : String,
+  index : Int32,
+  previous : MoSheet?,
 ) -> MoSheet {
   let cells : Map[String, MoCell] = Map([])
   let rows = worksheet.rows()
@@ -206,7 +409,13 @@ fn build_sheet(
     let values = rows.columns() catch { _ => [] }
     for index, _ in values {
       let col = index + 1
-      match sheet_cell(workbook, name, row, col) {
+      let address : MoCellAddress = { row, col, }
+      let reference = address.ref_name()
+      let previous_cell = match previous {
+        Some(sheet) => sheet.cells.get(reference)
+        None => None
+      }
+      match sheet_cell(workbook, name, row, col, previous_cell) {
         Some(cell) => cells[cell.address.ref_name()] = cell
         None => ()
       }
@@ -238,6 +447,7 @@ fn build_sheet(
   }
   {
     name,
+    index,
     row_count: excel_max_rows,
     col_count: excel_max_cols,
     hidden,
@@ -247,6 +457,7 @@ fn build_sheet(
     default_row_height_pt,
     default_col_width_chars,
     merged_ranges,
+    used_range: used_range_of(cells),
   }
 }
 
@@ -254,9 +465,10 @@ fn build_sheet(
 fn build_workbook(workbook : @xlsx.Workbook) -> Array[MoSheet] {
   let result : Array[MoSheet] = []
   let names = workbook.get_sheet_list()
-  for name in names {
+  for index, name in names {
     match workbook.sheet(name) {
-      Some(worksheet) => result.push(build_sheet(workbook, worksheet, name))
+      Some(worksheet) =>
+        result.push(build_sheet(workbook, worksheet, name, index, None))
       None => ()
     }
   }
@@ -265,11 +477,14 @@ fn build_workbook(workbook : @xlsx.Workbook) -> Array[MoSheet] {
 
 ///|
 fn make_workbook(workbook : @xlsx.Workbook) -> MoWorkbook {
-  {
+  let result : MoWorkbook = {
     workbook,
     sheets_data: build_workbook(workbook),
     active_index: workbook.get_active_sheet_index(),
+    recalc_info: empty_recalc_info(),
   }
+  ignore(result.recalculate_all())
+  result
 }
 
 ///|
@@ -291,9 +506,52 @@ pub fn MoWorkbook::load_path(path : String) -> MoWorkbook raise MoXlsxError {
 }
 
 ///|
+/// Writes a fresh cached value next to every formula before serialization.
+/// Later reopen still recalculates; the cache exists so other OOXML readers
+/// and the fallback path see the same value as the grid.
+fn MoWorkbook::sync_formula_caches(self : MoWorkbook) -> Unit {
+  let mut evaluated = 0
+  let mut sheet_index = 0
+  while sheet_index < self.sheets_data.length() {
+    let sheet = self.sheets_data[sheet_index]
+    match self.workbook.sheet(sheet.name) {
+      None => ()
+      Some(worksheet) =>
+        for reference, cell in sheet.cells {
+          match cell.formula {
+            None => ()
+            Some(formula) =>
+              if evaluated < mo_recalc_formula_limit {
+                let (display, _formatted, error) = evaluate_formula(
+                  self.workbook,
+                  sheet.name,
+                  reference,
+                )
+                let cached = match error {
+                  Some(problem) => problem.code
+                  None => display
+                }
+                worksheet.set_cell_formula(reference, formula, value=cached) catch {
+                  _ => ()
+                }
+                evaluated = evaluated + 1
+              } else {
+                worksheet.set_cell_formula(reference, formula, value="#LIMIT!") catch {
+                  _ => ()
+                }
+              }
+          }
+        }
+    }
+    sheet_index = sheet_index + 1
+  }
+}
+
+///|
 pub fn MoWorkbook::save(
   self : MoWorkbook,
 ) -> FixedArray[Byte] raise MoXlsxError {
+  self.sync_formula_caches()
   let bytes = @mbtexcel.write(self.workbook) catch {
     error => raise SaveFailed(xlsx_error(error))
   }
@@ -399,7 +657,90 @@ fn refresh_sheet(
     workbook.workbook,
     worksheet,
     sheet.name,
+    sheet_index,
+    Some(sheet),
   )
+}
+
+///|
+/// Recalculates every formula cell in every sheet. Only cells present in the
+/// sparse used maps are inspected. Evaluation stops after
+/// `mo_recalc_formula_limit` formulas so an adversarial workbook cannot block
+/// the UI; remaining formulas display `#LIMIT!`.
+
+///|
+/// Bounded recalculation used by `recalculate_all` and tests. A limit of
+/// zero or less marks every formula `#LIMIT!`.
+pub fn MoWorkbook::recalculate_with_limit(
+  self : MoWorkbook,
+  limit : Int32,
+) -> MoRecalcInfo {
+  let mut formula_count = 0
+  let mut evaluated_count = 0
+  let mut cycle_count = 0
+  let mut error_count = 0
+  let mut limit_hit = false
+  let mut sheet_index = 0
+  while sheet_index < self.sheets_data.length() {
+    let sheet = self.sheets_data[sheet_index]
+    let cells : Map[String, MoCell] = Map([])
+    for reference, cell in sheet.cells {
+      if cell.formula is Some(_) {
+        formula_count = formula_count + 1
+        if evaluated_count < limit {
+          let (display, formatted_display, error) = evaluate_formula(
+            self.workbook,
+            sheet.name,
+            reference,
+          )
+          evaluated_count = evaluated_count + 1
+          match error {
+            Some(problem) => {
+              error_count = error_count + 1
+              if problem.cycle {
+                cycle_count = cycle_count + 1
+              }
+            }
+            None => ()
+          }
+          cells[reference] = { ..cell, display, formatted_display, error, }
+        } else {
+          limit_hit = true
+          let error = limit_error(limit)
+          error_count = error_count + 1
+          cells[reference] = {
+            ..cell,
+            display: error.code,
+            formatted_display: error.code,
+            error: Some(error),
+          }
+        }
+      } else {
+        cells[reference] = cell
+      }
+    }
+    self.sheets_data[sheet_index] = {
+      ..sheet,
+      cells,
+      used_range: used_range_of(cells),
+    }
+    sheet_index = sheet_index + 1
+  }
+  let info : MoRecalcInfo = {
+    formula_count,
+    evaluated_count,
+    cycle_count,
+    error_count,
+    limit_hit,
+    limit,
+  }
+  self.recalc_info = info
+  info
+}
+
+///|
+pub fn MoWorkbook::recalculate_all(self : MoWorkbook) -> MoRecalcInfo {
+  self.recalculate_with_limit(mo_recalc_formula_limit)
 }
 
 ///|
@@ -444,6 +785,7 @@ pub fn MoWorkbook::set_cell_value(
   let address : MoCellAddress = { row, col, }
   write_typed_value(self.workbook, sheet.name, address.ref_name(), value)
   refresh_sheet(self, sheet_index)
+  ignore(self.recalculate_all())
 }
 
 ///|
@@ -494,6 +836,7 @@ pub fn MoWorkbook::set_range(
     row = row + 1
   }
   refresh_sheet(self, sheet_index)
+  ignore(self.recalculate_all())
 }
 
 ///|
@@ -528,6 +871,7 @@ pub fn MoWorkbook::clear_range(
     row = row + 1
   }
   refresh_sheet(self, sheet_index)
+  ignore(self.recalculate_all())
 }
 
 ///|
@@ -537,6 +881,22 @@ fn normalized_color(text : String) -> String {
     raw[2:].to_owned()
   } else {
     raw
+  }
+}
+
+///|
+fn style_with_number_format(
+  style : @xlsx.Style,
+  format : MoNumberFormat,
+) -> @xlsx.Style {
+  match format {
+    General => @xlsx.Style::with_number_format(style, "General")
+    Fixed2 => @xlsx.Style::with_builtin_number_format(style, 2)
+    Percent2 => @xlsx.Style::with_builtin_number_format(style, 10)
+    CurrencyYen => @xlsx.Style::with_number_format(style, "\"¥\"#,##0.00")
+    CurrencyDollar => @xlsx.Style::with_number_format(style, "\"$\"#,##0.00")
+    Builtin(id) => @xlsx.Style::with_builtin_number_format(style, id)
+    Custom(code) => @xlsx.Style::with_number_format(style, code)
   }
 }
 
@@ -665,6 +1025,7 @@ fn apply_style_edit(style : @xlsx.Style, edit : MoStyleEdit) -> @xlsx.Style {
         ),
       )
     }
+    NumberFormat(format) => style_with_number_format(style, format)
   }
 }
 
@@ -721,6 +1082,79 @@ pub fn MoWorkbook::set_style_range(
     row = row + 1
   }
   refresh_sheet(self, sheet_index)
+}
+
+///|
+pub fn MoWorkbook::set_number_format_range(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  start_row : Int32,
+  start_col : Int32,
+  end_row : Int32,
+  end_col : Int32,
+  format : MoNumberFormat,
+) -> Unit raise MoXlsxError {
+  let sheet = self.sheet_at(sheet_index) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  let worksheet = match self.workbook.sheet(sheet.name) {
+    Some(worksheet) => worksheet
+    None => raise EditFailed("sheet not found: " + sheet.name)
+  }
+  let first_row = if start_row < end_row { start_row } else { end_row }
+  let last_row = if start_row < end_row { end_row } else { start_row }
+  let first_col = if start_col < end_col { start_col } else { end_col }
+  let last_col = if start_col < end_col { end_col } else { start_col }
+  let cache : Map[Int32, Int32] = Map([])
+  let mut row = first_row
+  while row <= last_row {
+    let mut col = first_col
+    while col <= last_col {
+      let address : MoCellAddress = { row, col, }
+      let reference = address.ref_name()
+      let applicable = match sheet.cells.get(reference) {
+        None => true
+        Some(cell) =>
+          match cell.kind {
+            Empty | Number => true
+            Text | Bool | ErrorCell => false
+            Formula =>
+              match calc_typed_result(self.workbook, sheet.name, reference) {
+                Ok(Some(@xlsx.Numeric(_))) => true
+                _ => false
+              }
+          }
+      }
+      if applicable {
+        let stored_style = worksheet.get_cell_style(reference) catch {
+          _ => None
+        }
+        let old_style_id = match stored_style {
+          Some(value) => value
+          None => 0
+        }
+        let new_style_id = match cache.get(old_style_id) {
+          Some(value) => value
+          None => {
+            let original = self.workbook.get_style(old_style_id) catch {
+              _ => @xlsx.Style::new()
+            }
+            let updated = apply_style_edit(original, NumberFormat(format))
+            let id = self.workbook.add_style(updated)
+            cache[old_style_id] = id
+            id
+          }
+        }
+        worksheet.set_cell_style(reference, new_style_id) catch {
+          error => raise EditFailed(xlsx_error(error))
+        }
+      }
+      col = col + 1
+    }
+    row = row + 1
+  }
+  refresh_sheet(self, sheet_index)
+  ignore(self.recalculate_all())
 }
 
 ///|
@@ -810,4 +1244,225 @@ pub fn MoWorkbook::set_col_width(
     error => raise EditFailed(xlsx_error(error))
   }
   refresh_sheet(self, sheet_index)
+}
+
+///|
+fn sheet_name_problem(name : String) -> String? {
+  if name == "" {
+    return Some("工作表名不能为空")
+  }
+  if name.to_array().length() > 31 {
+    return Some("工作表名不能超过 31 个字符")
+  }
+  for ch in name.to_array() {
+    match ch {
+      ':' | '\\' | '/' | '?' | '*' | '[' | ']' =>
+        return Some("工作表名不能包含 : \\ / ? * [ ]")
+      _ => ()
+    }
+  }
+  if name.has_prefix("'") || name.has_suffix("'") {
+    return Some("工作表名不能以单引号开头或结尾")
+  }
+  None
+}
+
+///|
+fn formula_references_sheet(formula : String, sheet_name : String) -> Bool {
+  let chars = formula.to_array()
+  let target = sheet_name.to_array()
+  let mut index = 0
+  while index < chars.length() {
+    if chars[index] == '!' && index >= target.length() {
+      let mut offset = 0
+      let mut same = true
+      while offset < target.length() {
+        if chars[index - target.length() + offset] != target[offset] {
+          same = false
+        }
+        offset = offset + 1
+      }
+      if same {
+        return true
+      }
+    }
+    if chars[index] == '\'' {
+      let mut cursor = index + 1
+      let name_chars : Array[Char] = []
+      while cursor < chars.length() {
+        if chars[cursor] == '\'' {
+          if cursor + 1 < chars.length() && chars[cursor + 1] == '\'' {
+            name_chars.push('\'')
+            cursor = cursor + 2
+          } else {
+            break
+          }
+        } else {
+          name_chars.push(chars[cursor])
+          cursor = cursor + 1
+        }
+      }
+      if cursor + 1 < chars.length() &&
+        chars[cursor + 1] == '!' &&
+        name_chars.length() == target.length() {
+        let mut offset = 0
+        let mut same = true
+        while offset < target.length() {
+          if name_chars[offset] != target[offset] {
+            same = false
+          }
+          offset = offset + 1
+        }
+        if same {
+          return true
+        }
+      }
+      index = cursor + 1
+    } else {
+      index = index + 1
+    }
+  }
+  let normalized_formula = formula.to_lower()
+  let normalized_name = sheet_name.to_lower()
+  normalized_formula.contains(normalized_name + "!") ||
+  normalized_formula.contains(normalized_name + "'!")
+}
+
+///|
+pub fn MoWorkbook::sheet_name_in_formulas(
+  self : MoWorkbook,
+  sheet_name : String,
+) -> Bool {
+  for sheet in self.sheets_data {
+    for _, cell in sheet.cells {
+      match cell.formula {
+        Some(formula) =>
+          if formula_references_sheet(formula, sheet_name) {
+            return true
+          }
+        None => ()
+      }
+    }
+  }
+  false
+}
+
+///|
+fn MoWorkbook::rebuild_workbook(self : MoWorkbook) -> Unit {
+  self.sheets_data = build_workbook(self.workbook)
+  let max_sheet = (self.sheets_data.length() - 1).max(0)
+  let upstream_active = self.workbook.get_active_sheet_index()
+  self.active_index = if upstream_active < 0 {
+    0
+  } else if upstream_active > max_sheet {
+    max_sheet
+  } else {
+    upstream_active
+  }
+  ignore(self.recalculate_all())
+}
+
+///|
+pub fn MoWorkbook::add_sheet(
+  self : MoWorkbook,
+  name : String,
+) -> Int32 raise MoXlsxError {
+  match sheet_name_problem(name) {
+    Some(message) => raise EditFailed(message)
+    None => ()
+  }
+  if self.sheet_names().contains(name) {
+    raise EditFailed("工作表名已存在：" + name)
+  }
+  let index = self.sheets_data.length()
+  ignore(
+    self.workbook.add_sheet(name) catch {
+      error => raise EditFailed("新增工作表失败：" + xlsx_error(error))
+    },
+  )
+  self.workbook.set_active_sheet(index)
+  self.rebuild_workbook()
+  index
+}
+
+///|
+pub fn MoWorkbook::add_sheet_default(
+  self : MoWorkbook,
+) -> Int32 raise MoXlsxError {
+  let existing = self.sheet_names()
+  let mut suffix = self.sheets_data.length() + 1
+  if suffix < 2 {
+    suffix = 2
+  }
+  let mut candidate = "Sheet" + suffix.to_string()
+  while existing.contains(candidate) {
+    suffix = suffix + 1
+    candidate = "Sheet" + suffix.to_string()
+  }
+  self.add_sheet(candidate)
+}
+
+///|
+pub fn MoWorkbook::rename_sheet(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  new_name : String,
+) -> Unit raise MoXlsxError {
+  let sheet = self.sheet_at(sheet_index) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  match sheet_name_problem(new_name) {
+    Some(message) => raise EditFailed(message)
+    None => ()
+  }
+  if new_name == sheet.name {
+    return
+  }
+  for existing in self.sheets_data {
+    if existing.name == new_name {
+      raise EditFailed("工作表名已存在：" + new_name)
+    }
+  }
+  if self.sheet_name_in_formulas(sheet.name) {
+    raise EditFailed(
+      "无法重命名工作表：仍有公式引用 \"" +
+      sheet.name +
+      "\"，请先修改相关公式",
+    )
+  }
+  self.workbook.set_sheet_name(sheet.name, new_name) catch {
+    error => raise EditFailed("重命名工作表失败：" + xlsx_error(error))
+  }
+  self.rebuild_workbook()
+}
+
+///|
+pub fn MoWorkbook::delete_sheet(
+  self : MoWorkbook,
+  sheet_index : Int32,
+) -> Unit raise MoXlsxError {
+  let sheet = self.sheet_at(sheet_index) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  if self.sheets_data.length() <= 1 {
+    raise EditFailed("不能删除最后一个工作表")
+  }
+  let active_before = self.active_index
+  self.workbook.delete_sheet(sheet.name) catch {
+    error => raise EditFailed("删除工作表失败：" + xlsx_error(error))
+  }
+  let count_after = self.sheets_data.length() - 1
+  let active_after = if sheet_index < active_before {
+    active_before - 1
+  } else if sheet_index == active_before {
+    if sheet_index >= count_after {
+      (count_after - 1).max(0)
+    } else {
+      sheet_index
+    }
+  } else {
+    active_before
+  }
+  self.workbook.set_active_sheet(active_after)
+  self.rebuild_workbook()
 }

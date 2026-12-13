@@ -49,6 +49,24 @@ fn stub_sheet_at(
 }
 
 ///|
+fn stub_refresh_sheet(workbook : MoWorkbook, sheet_index : Int32) -> Unit {
+  let sheet = workbook.sheets_data[sheet_index]
+  workbook.sheets_data[sheet_index] = {
+    ..sheet,
+    used_range: stub_used_range_of(sheet.cells),
+  }
+}
+
+///|
+fn stub_reindex(sheets : Array[MoSheet]) -> Array[MoSheet] {
+  let result : Array[MoSheet] = []
+  for index, sheet in sheets {
+    result.push({ ..sheet, index, })
+  }
+  result
+}
+
+///|
 fn stub_cell_from_value(
   row : Int32,
   col : Int32,
@@ -67,6 +85,9 @@ fn stub_cell_from_value(
         address: { row, col, },
         raw: "=" + normalized,
         display: "=" + normalized,
+        formatted_display: "=" + normalized,
+        cached_display: None,
+        error: None,
         formula: Some(normalized),
         kind: Formula,
         style,
@@ -78,6 +99,9 @@ fn stub_cell_from_value(
         address: { row, col, },
         raw,
         display: raw,
+        formatted_display: raw,
+        cached_display: None,
+        error: None,
         formula: None,
         kind: value.kind(),
         style,
@@ -142,6 +166,7 @@ pub fn MoWorkbook::set_cell_value(
   let cells = sheet.cells.copy()
   cells[reference] = stub_cell_from_value(row, col, value, style)
   self.sheets_data[sheet_index] = { ..sheet, cells, }
+  stub_refresh_sheet(self, sheet_index)
 }
 
 ///|
@@ -198,6 +223,7 @@ pub fn MoWorkbook::set_range(
     row = row + 1
   }
   self.sheets_data[sheet_index] = { ..sheet, cells, }
+  stub_refresh_sheet(self, sheet_index)
 }
 
 ///|
@@ -233,6 +259,7 @@ pub fn MoWorkbook::clear_range(
     row = row + 1
   }
   self.sheets_data[sheet_index] = { ..sheet, cells, }
+  stub_refresh_sheet(self, sheet_index)
 }
 
 ///|
@@ -259,6 +286,12 @@ fn stub_apply_style_edit(
     FillColor(color) =>
       { ..style, fill_hex: Some(stub_normalized_color(color)), }
     HorizontalAlign(align) => { ..style, align: Some(align), }
+    NumberFormat(format) =>
+      {
+        ..style,
+        number_format_kind: format,
+        number_format: Some(format.label()),
+      }
   }
 }
 
@@ -300,6 +333,84 @@ pub fn MoWorkbook::set_style_range(
     row = row + 1
   }
   self.sheets_data[sheet_index] = { ..sheet, cells, }
+  stub_refresh_sheet(self, sheet_index)
+}
+
+///|
+pub fn MoWorkbook::set_number_format_range(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  start_row : Int32,
+  start_col : Int32,
+  end_row : Int32,
+  end_col : Int32,
+  format : MoNumberFormat,
+) -> Unit raise MoXlsxError {
+  let sheet = stub_sheet_at(self, sheet_index) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  let first_row = if start_row < end_row { start_row } else { end_row }
+  let last_row = if start_row < end_row { end_row } else { start_row }
+  let first_col = if start_col < end_col { start_col } else { end_col }
+  let last_col = if start_col < end_col { end_col } else { start_col }
+  let cells = sheet.cells.copy()
+  let mut row = first_row
+  while row <= last_row {
+    let mut col = first_col
+    while col <= last_col {
+      let address : MoCellAddress = { row, col, }
+      let reference = address.ref_name()
+      let existing = match cells.get(reference) {
+        Some(cell) => cell
+        None =>
+          stub_cell_from_value(row, col, MoValueEmpty, MoCellStyle::plain())
+      }
+      let applicable = match existing.kind {
+        Number | Empty => true
+        Text | Bool | ErrorCell | Formula => false
+      }
+      if applicable {
+        cells[reference] = {
+          ..existing,
+          style: stub_apply_style_edit(existing.style, NumberFormat(format)),
+        }
+      }
+      col = col + 1
+    }
+    row = row + 1
+  }
+  self.sheets_data[sheet_index] = { ..sheet, cells, }
+  stub_refresh_sheet(self, sheet_index)
+}
+
+///|
+pub fn MoWorkbook::recalculate_all(self : MoWorkbook) -> MoRecalcInfo {
+  self.recalculate_with_limit(4096)
+}
+
+///|
+pub fn MoWorkbook::recalculate_with_limit(
+  self : MoWorkbook,
+  limit : Int32,
+) -> MoRecalcInfo {
+  let mut formula_count = 0
+  for sheet in self.sheets_data {
+    for _, cell in sheet.cells {
+      if cell.formula is Some(_) {
+        formula_count = formula_count + 1
+      }
+    }
+  }
+  let info : MoRecalcInfo = {
+    formula_count,
+    evaluated_count: 0,
+    cycle_count: 0,
+    error_count: 0,
+    limit_hit: false,
+    limit,
+  }
+  self.recalc_info = info
+  info
 }
 
 ///|
@@ -373,4 +484,182 @@ pub fn MoWorkbook::set_col_width(
   let col_widths = sheet.col_widths.copy()
   col_widths[col] = width_chars
   self.sheets_data[sheet_index] = { ..sheet, col_widths, }
+}
+
+///|
+fn stub_sheet_name_problem(name : String) -> String? {
+  if name == "" {
+    return Some("工作表名不能为空")
+  }
+  if name.to_array().length() > 31 {
+    return Some("工作表名不能超过 31 个字符")
+  }
+  for ch in name.to_array() {
+    match ch {
+      ':' | '\\' | '/' | '?' | '*' | '[' | ']' =>
+        return Some("工作表名不能包含 : \\ / ? * [ ]")
+      _ => ()
+    }
+  }
+  if name.has_prefix("'") || name.has_suffix("'") {
+    return Some("工作表名不能以单引号开头或结尾")
+  }
+  None
+}
+
+///|
+fn stub_formula_references_sheet(formula : String, sheet_name : String) -> Bool {
+  let normalized_formula = formula.to_lower()
+  let normalized_name = sheet_name.to_lower()
+  normalized_formula.contains(normalized_name + "!") ||
+  normalized_formula.contains("'" + normalized_name + "'!")
+}
+
+///|
+pub fn MoWorkbook::sheet_name_in_formulas(
+  self : MoWorkbook,
+  sheet_name : String,
+) -> Bool {
+  for sheet in self.sheets_data {
+    for _, cell in sheet.cells {
+      match cell.formula {
+        Some(formula) =>
+          if stub_formula_references_sheet(formula, sheet_name) {
+            return true
+          }
+        None => ()
+      }
+    }
+  }
+  false
+}
+
+///|
+fn stub_empty_sheet(name : String, index : Int32) -> MoSheet {
+  {
+    name,
+    index,
+    row_count: excel_max_rows,
+    col_count: excel_max_cols,
+    hidden: false,
+    cells: Map([]),
+    row_heights: Map([]),
+    col_widths: Map([]),
+    default_row_height_pt: 15.0,
+    default_col_width_chars: 8.0,
+    merged_ranges: [],
+    used_range: {
+      first_row: 0,
+      first_col: 0,
+      last_row: 0,
+      last_col: 0,
+      empty: true,
+    },
+  }
+}
+
+///|
+pub fn MoWorkbook::add_sheet(
+  self : MoWorkbook,
+  name : String,
+) -> Int32 raise MoXlsxError {
+  match stub_sheet_name_problem(name) {
+    Some(message) => raise EditFailed(message)
+    None => ()
+  }
+  if self.sheet_names().contains(name) {
+    raise EditFailed("工作表名已存在：" + name)
+  }
+  let index = self.sheets_data.length()
+  self.sheets_data.push(stub_empty_sheet(name, index))
+  self.active_index = index
+  ignore(self.recalculate_all())
+  index
+}
+
+///|
+pub fn MoWorkbook::add_sheet_default(
+  self : MoWorkbook,
+) -> Int32 raise MoXlsxError {
+  let existing = self.sheet_names()
+  let mut suffix = self.sheets_data.length() + 1
+  if suffix < 2 {
+    suffix = 2
+  }
+  let mut candidate = "Sheet" + suffix.to_string()
+  while existing.contains(candidate) {
+    suffix = suffix + 1
+    candidate = "Sheet" + suffix.to_string()
+  }
+  self.add_sheet(candidate)
+}
+
+///|
+pub fn MoWorkbook::rename_sheet(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  new_name : String,
+) -> Unit raise MoXlsxError {
+  let sheet = stub_sheet_at(self, sheet_index) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  match stub_sheet_name_problem(new_name) {
+    Some(message) => raise EditFailed(message)
+    None => ()
+  }
+  if new_name == sheet.name {
+    return
+  }
+  for existing in self.sheets_data {
+    if existing.name == new_name {
+      raise EditFailed("工作表名已存在：" + new_name)
+    }
+  }
+  if self.sheet_name_in_formulas(sheet.name) {
+    raise EditFailed(
+      "无法重命名工作表：仍有公式引用 \"" +
+      sheet.name +
+      "\"，请先修改相关公式",
+    )
+  }
+  let sheets : Array[MoSheet] = []
+  for existing in self.sheets_data {
+    if existing.index == sheet_index {
+      sheets.push({ ..existing, name: new_name, })
+    } else {
+      sheets.push(existing)
+    }
+  }
+  self.sheets_data = stub_reindex(sheets)
+  ignore(self.recalculate_all())
+}
+
+///|
+pub fn MoWorkbook::delete_sheet(
+  self : MoWorkbook,
+  sheet_index : Int32,
+) -> Unit raise MoXlsxError {
+  let _ = stub_sheet_at(self, sheet_index) catch {
+    error => raise EditFailed(error.to_string())
+  }
+  if self.sheets_data.length() <= 1 {
+    raise EditFailed("不能删除最后一个工作表")
+  }
+  let active_before = self.active_index
+  ignore(self.sheets_data.remove(sheet_index))
+  let count_after = self.sheets_data.length()
+  let active_after = if sheet_index < active_before {
+    active_before - 1
+  } else if sheet_index == active_before {
+    if sheet_index >= count_after {
+      (count_after - 1).max(0)
+    } else {
+      sheet_index
+    }
+  } else {
+    active_before
+  }
+  self.sheets_data = stub_reindex(self.sheets_data)
+  self.active_index = active_after.max(0).min(self.sheets_data.length() - 1)
+  ignore(self.recalculate_all())
 }
