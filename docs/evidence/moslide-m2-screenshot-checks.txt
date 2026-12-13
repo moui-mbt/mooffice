@@ -1,0 +1,22 @@
+MoSlide M2 screenshot checks
+
+- Artifact: docs/images/moslide-m2.png
+- Size: 2160x1440 RGBA (real offscreen Skia render)
+- Renderer: skia
+- MoUI diagnostics: []
+- SHA-256: 2306a207d5d636e697931fb143b5348d583ee6e8d96dd4efb303db99edb7a4af
+- Raw MoUI JSON: docs/evidence/moslide-m2-screenshot-skia.json
+- The capture seeds only public `Msg`/`update`: select slide 1, click the
+  mixed-run subtitle, select run p1/r2, then export the current in-memory
+  presentation to PDF. The real PDF is written to docs/evidence/moslide-m2.pdf.
+- The canvas shows the real PNG media (OCR of the lower-left image region sees
+  `MoOffice PNG`), the three-run CJK subtitle (bold navy / italic teal /
+  underlined orange), the slide thumbnails, and the selection frame.
+- The right text inspector shows paragraph p1 and runs p1/r1, p1/r2, p1/r3 with
+  format summaries, plus the editable run field for p1/r2.
+- Bottom status OCR includes `run p1/r2`, `PDF moslide-demo.pdf`,
+  `2 页`, and `148400 字节`, proving the PDF export status is real.
+- Pixel sanity check: 6,249 saturated samples in the canvas with bbox
+  (210,372)-(1886,1148); the lower-left image crop has 1,082 unique colors,
+  not a flat placeholder.
+

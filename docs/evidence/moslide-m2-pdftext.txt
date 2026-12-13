@@ -1,0 +1,9 @@
+MoOffice M0
+MoSlide 演示 · 可编辑标题垂直切片
+
+M0 vertical spike
+打开 PPTX · 渲染形状 · 编辑文本框
+
+Save, reopen, and keep the edit intact.
+
+
