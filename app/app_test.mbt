@@ -19,9 +19,45 @@ fn shape_by_id(slide : @engine.MoSlide, shape_id : Int32) -> @engine.MoShape? {
 }
 
 ///|
+fn chart_shape(slide : @engine.MoSlide) -> @engine.MoShape? {
+  for shape in slide.shapes {
+    if shape.kind == @engine.Chart {
+      return Some(shape)
+    }
+  }
+  None
+}
+
+///|
+fn chart_shape_count(slide : @engine.MoSlide) -> Int32 {
+  let mut count = 0
+  for shape in slide.shapes {
+    if shape.kind == @engine.Chart {
+      count = count + 1
+    }
+  }
+  count
+}
+
+///|
+fn save_model_bytes(model : @app.Model) -> (@app.Model, FixedArray[Byte]) raise {
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (_path, bytes) => {
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(model, @app.Save, save)
+  if payloads.length() != 1 {
+    fail("expected exactly one save payload")
+  }
+  (saved, payloads[0])
+}
+
+///|
 test "demo model exposes the expected slide count and title" {
   let model = @app.Model::new()
-  inspect(model.slide_count(), content="2")
+  inspect(model.document_kind() == @app.MoSlide, content="true")
+  inspect(model.slide_count(), content="5")
   inspect(model.current_slide_title(), content="MoOffice M0")
   let slide = match model.current_slide() {
     Some(slide) => slide
@@ -779,7 +815,7 @@ test "Enter commits the run and appends a new paragraph without merging" {
 }
 
 ///|
-test "native PDF export writes a real PDF for current in-memory edits" {
+test "native PDF export rejects chart decks with a readable Unsupported error" {
   let model = @app.Model::new()
   let pdfs : Array[(String, FixedArray[Byte])] = []
   let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (path, bytes) => {
@@ -788,18 +824,16 @@ test "native PDF export writes a real PDF for current in-memory edits" {
   }
   let exported = @app.update_with_save(model, @app.ExportPdf, save)
   inspect(exported.pdf_available_value(), content="true")
-  inspect(exported.pdf_path_value(), content="moslide-demo.pdf")
-  inspect(exported.pdf_pages_value(), content="2")
-  inspect(exported.pdf_bytes_value() > 10000, content="true")
-  inspect(exported.pdf_error_value() is None, content="true")
-  inspect(pdfs.length(), content="1")
-  let (_, pdf) = pdfs[0]
-  inspect(pdf.length() == exported.pdf_bytes_value(), content="true")
-  inspect(pdf[0] == b'%', content="true")
-  inspect(pdf[1] == b'P', content="true")
-  inspect(pdf[2] == b'D', content="true")
-  inspect(pdf[3] == b'F', content="true")
-  inspect(pdf[4] == b'-', content="true")
+  inspect(exported.pdf_path_value(), content="")
+  inspect(exported.pdf_pages_value(), content="0")
+  inspect(exported.pdf_bytes_value(), content="0")
+  let error = match exported.pdf_error_value() {
+    Some(value) => value
+    None => fail("chart PDF export should report an error")
+  }
+  inspect(error.contains("不支持图表"), content="true")
+  inspect(error.contains("graphicFrame"), content="true")
+  inspect(pdfs.length(), content="0")
 
   let bytes = @engine.demo_bytes() catch {
     error => fail("demo failed: " + error.to_string())
@@ -821,15 +855,45 @@ test "native PDF export writes a real PDF for current in-memory edits" {
     @app.ExportPdf,
     save_source,
   )
-  inspect(source_exported.pdf_path_value(), content="fixtures/moslide-demo.pdf")
-  inspect(source_pdfs.length(), content="1")
+  inspect(source_exported.pdf_path_value(), content="")
+  inspect(source_pdfs.length(), content="0")
+}
+
+///|
+test "native PDF export still writes a real PDF for non-chart decks" {
+  let bytes = @engine.demo_non_chart_bytes() catch {
+    error => fail("non-chart demo failed: " + error.to_string())
+  }
+  let model = @app.Model::new(
+    initial_path="fixtures/mooffice-demo.pptx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+  )
+  let pdfs : Array[(String, FixedArray[Byte])] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (path, bytes) => {
+    pdfs.push((path, bytes))
+    Ok(())
+  }
+  let exported = @app.update_with_save(model, @app.ExportPdf, save)
+  inspect(exported.pdf_available_value(), content="true")
+  inspect(exported.pdf_path_value(), content="fixtures/moslide-demo.pdf")
+  inspect(exported.pdf_pages_value(), content="2")
+  inspect(exported.pdf_bytes_value() > 10000, content="true")
+  inspect(exported.pdf_error_value() is None, content="true")
+  inspect(pdfs.length(), content="1")
+  let (_, pdf) = pdfs[0]
+  inspect(pdf.length() == exported.pdf_bytes_value(), content="true")
+  inspect(pdf[0] == b'%', content="true")
+  inspect(pdf[1] == b'P', content="true")
+  inspect(pdf[2] == b'D', content="true")
+  inspect(pdf[3] == b'F', content="true")
+  inspect(pdf[4] == b'-', content="true")
 }
 
 ///|
 test "slide add duplicate delete and move update selection and undo" {
   let model = @app.Model::new()
   let added = @app.update(model, @app.AddSlide)
-  inspect(added.slide_count(), content="3")
+  inspect(added.slide_count(), content="6")
   inspect(added.current_slide_title() != "", content="true")
   inspect(added.is_dirty(), content="true")
   inspect(
@@ -838,28 +902,28 @@ test "slide add duplicate delete and move update selection and undo" {
   )
 
   let duplicated = @app.update(added, @app.DuplicateSlide)
-  inspect(duplicated.slide_count(), content="4")
+  inspect(duplicated.slide_count(), content="7")
   let moved_up = @app.update(duplicated, @app.MoveSlideUp)
-  inspect(moved_up.slide_count(), content="4")
+  inspect(moved_up.slide_count(), content="7")
   let moved_down = @app.update(moved_up, @app.MoveSlideDown)
-  inspect(moved_down.slide_count(), content="4")
+  inspect(moved_down.slide_count(), content="7")
   let deleted = @app.update(moved_down, @app.DeleteSlide)
-  inspect(deleted.slide_count(), content="3")
+  inspect(deleted.slide_count(), content="6")
 
   let undone = @app.update(deleted, @app.Undo)
-  inspect(undone.slide_count(), content="4")
+  inspect(undone.slide_count(), content="7")
   let redone = @app.update(undone, @app.Redo)
-  inspect(redone.slide_count(), content="3")
+  inspect(redone.slide_count(), content="6")
 }
 
 ///|
 test "last slide cannot be deleted" {
-  let one_slide = @app.update(
-    @app.update(@app.Model::new(), @app.DeleteSlide),
-    @app.DeleteSlide,
-  )
-  inspect(one_slide.slide_count(), content="1")
-  let refused = @app.update(one_slide, @app.DeleteSlide)
+  let mut model = @app.Model::new()
+  for _ in 0..<4 {
+    model = @app.update(model, @app.DeleteSlide)
+  }
+  inspect(model.slide_count(), content="1")
+  let refused = @app.update(model, @app.DeleteSlide)
   inspect(refused.slide_count(), content="1")
 }
 
@@ -940,7 +1004,7 @@ test "save and reopen preserve edited text, moved frame, and added slide" {
   let reopened = @engine.PptxDocument::load(payloads[0]) catch {
     error => fail("reopen failed: " + error.to_string())
   }
-  inspect(reopened.slide_count(), content="3")
+  inspect(reopened.slide_count(), content="6")
   let slide = reopened.slide_at(1) catch {
     error => fail("body slide load failed: " + error.to_string())
   }
@@ -968,6 +1032,380 @@ test "save and reopen preserve edited text, moved frame, and added slide" {
 }
 
 ///|
+test "insert chart undo redo and save reopen preserve chart data and frame" {
+  let model = @app.update(@app.Model::new(), @app.SelectSlide(0))
+  let inserted = @app.update(model, @app.InsertChart(@engine.Bar))
+  inspect(inserted.is_dirty(), content="true")
+  let selected = match inserted.selected_shape() {
+    Some(shape) => shape
+    None => fail("inserted chart was not selected")
+  }
+  inspect(selected.kind == @engine.Chart, content="true")
+  let inserted_chart = match selected.chart {
+    Some(chart) => chart
+    None => fail("inserted chart has no DTO")
+  }
+  inspect(inserted_chart.kind == @engine.Bar, content="true")
+  inspect(inserted_chart.categories == ["一月", "二月"], content="true")
+  inspect(inserted_chart.series.length(), content="2")
+  inspect(inserted_chart.series[0].label, content="收入")
+  inspect(inserted_chart.series[0].values == [120.0, 180.0], content="true")
+  let inserted_frame = selected.frame
+
+  let undone = @app.update(inserted, @app.Undo)
+  let undone_slide = match undone.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after undo")
+  }
+  inspect(chart_shape_count(undone_slide), content="0")
+  let redone = @app.update(undone, @app.Redo)
+  let redone_slide = match redone.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after redo")
+  }
+  inspect(chart_shape_count(redone_slide), content="1")
+
+  let (saved, bytes) = save_model_bytes(redone) catch {
+    error => fail("save failed: " + error.to_string())
+  }
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @engine.PptxDocument::load(bytes) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let reopened_slide = reopened.slide_at(0) catch {
+    error => fail("reopened slide missing: " + error.to_string())
+  }
+  let reopened_shape = match chart_shape(reopened_slide) {
+    Some(shape) => shape
+    None => fail("chart missing after reopen")
+  }
+  let reopened_chart = match reopened_shape.chart {
+    Some(chart) => chart
+    None => fail("chart DTO missing after reopen")
+  }
+  inspect(reopened_chart.categories == ["一月", "二月"], content="true")
+  inspect(reopened_chart.series[0].label, content="收入")
+  inspect(reopened_chart.series[1].values == [80.0, 110.0], content="true")
+  inspect(reopened_shape.frame.x_emu == inserted_frame.x_emu, content="true")
+  inspect(reopened_shape.frame.y_emu == inserted_frame.y_emu, content="true")
+  inspect(reopened_shape.frame.cx_emu == inserted_frame.cx_emu, content="true")
+  inspect(reopened_shape.frame.cy_emu == inserted_frame.cy_emu, content="true")
+}
+
+///|
+test "edit chart categories series values keeps one chart and round-trips" {
+  let base = @app.update(@app.Model::new(), @app.SelectSlide(2))
+  let base_slide = match base.current_slide() {
+    Some(slide) => slide
+    None => fail("bar slide missing")
+  }
+  let base_shape = match chart_shape(base_slide) {
+    Some(shape) => shape
+    None => fail("bar chart missing")
+  }
+  let original_frame = base_shape.frame
+  let selected = click_shape(base, 2, base_shape.id)
+  let edited = @app.update(
+    selected,
+    @app.ChartTitleDraftChanged("M3 编辑图表"),
+  )
+  let edited = @app.update(edited, @app.ChartCategoryDraftChanged(0, "甲"))
+  let edited = @app.update(edited, @app.ChartCategoryDraftChanged(1, "乙"))
+  let edited = @app.update(edited, @app.AddChartCategory)
+  let edited = @app.update(edited, @app.ChartCategoryDraftChanged(2, "丙"))
+  let edited = @app.update(
+    edited,
+    @app.ChartSeriesLabelDraftChanged(0, "系列A"),
+  )
+  let edited = @app.update(edited, @app.ChartSeriesValueDraftChanged(0, 0, "7"))
+  let edited = @app.update(edited, @app.ChartSeriesValueDraftChanged(0, 1, "9"))
+  let edited = @app.update(
+    edited,
+    @app.ChartSeriesValueDraftChanged(0, 2, "11"),
+  )
+  let edited = @app.update(edited, @app.ChartSeriesValueDraftChanged(1, 0, "4"))
+  let edited = @app.update(
+    edited,
+    @app.ChartSeriesLabelDraftChanged(1, "系列B"),
+  )
+  let edited = @app.update(edited, @app.ChartSeriesValueDraftChanged(1, 1, "6"))
+  let edited = @app.update(edited, @app.ChartSeriesValueDraftChanged(1, 2, "8"))
+  let edited = @app.update(edited, @app.AddChartSeries)
+  let edited = @app.update(
+    edited,
+    @app.ChartSeriesLabelDraftChanged(2, "系列C"),
+  )
+  let edited = @app.update(edited, @app.ChartSeriesValueDraftChanged(2, 0, "3"))
+  let edited = @app.update(edited, @app.ChartSeriesValueDraftChanged(2, 1, "5"))
+  let edited = @app.update(edited, @app.ChartSeriesValueDraftChanged(2, 2, "7"))
+  let committed = @app.update(edited, @app.CommitChartData)
+  let committed_slide = match committed.current_slide() {
+    Some(slide) => slide
+    None => fail("bar slide missing after chart commit")
+  }
+  inspect(chart_shape_count(committed_slide), content="1")
+  let committed_shape = match chart_shape(committed_slide) {
+    Some(shape) => shape
+    None => fail("edited chart missing")
+  }
+  let committed_chart = match committed_shape.chart {
+    Some(chart) => chart
+    None => fail("edited chart DTO missing")
+  }
+  inspect(committed_chart.title == Some("M3 编辑图表"), content="true")
+  inspect(committed_chart.categories == ["甲", "乙", "丙"], content="true")
+  inspect(committed_chart.series.length(), content="3")
+  inspect(committed_chart.series[0].label, content="系列A")
+  inspect(committed_chart.series[0].values == [7.0, 9.0, 11.0], content="true")
+  inspect(committed_chart.series[1].label, content="系列B")
+  inspect(committed_chart.series[1].values == [4.0, 6.0, 8.0], content="true")
+  inspect(committed_chart.series[2].label, content="系列C")
+  inspect(committed_chart.series[2].values == [3.0, 5.0, 7.0], content="true")
+  inspect(committed_shape.frame.x_emu == original_frame.x_emu, content="true")
+  inspect(committed_shape.frame.y_emu == original_frame.y_emu, content="true")
+  inspect(committed_shape.frame.cx_emu == original_frame.cx_emu, content="true")
+  inspect(committed_shape.frame.cy_emu == original_frame.cy_emu, content="true")
+
+  let (saved, bytes) = save_model_bytes(committed) catch {
+    error => fail("save failed: " + error.to_string())
+  }
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @engine.PptxDocument::load(bytes) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let reopened_slide = reopened.slide_at(2) catch {
+    error => fail("reopened slide missing: " + error.to_string())
+  }
+  inspect(chart_shape_count(reopened_slide), content="1")
+  let reopened_shape = match chart_shape(reopened_slide) {
+    Some(shape) => shape
+    None => fail("reopened chart missing")
+  }
+  let reopened_chart = match reopened_shape.chart {
+    Some(chart) => chart
+    None => fail("reopened chart DTO missing")
+  }
+  inspect(reopened_chart.categories == ["甲", "乙", "丙"], content="true")
+  inspect(reopened_chart.series.length(), content="3")
+  inspect(reopened_chart.series[2].label, content="系列C")
+  inspect(reopened_chart.series[2].values == [3.0, 5.0, 7.0], content="true")
+  inspect(reopened_shape.frame.cx_emu == original_frame.cx_emu, content="true")
+}
+
+///|
+test "invalid chart number is reported and blocks save without mutation" {
+  let base = @app.update(@app.Model::new(), @app.SelectSlide(2))
+  let base_slide = match base.current_slide() {
+    Some(slide) => slide
+    None => fail("bar slide missing")
+  }
+  let base_shape = match chart_shape(base_slide) {
+    Some(shape) => shape
+    None => fail("bar chart missing")
+  }
+  let selected = click_shape(base, 2, base_shape.id)
+  let invalid = @app.update(
+    selected,
+    @app.ChartSeriesValueDraftChanged(0, 0, "not-a-number"),
+  )
+  let history_before = invalid.undo_length()
+  let rejected = @app.update(invalid, @app.CommitChartData)
+  inspect(rejected.undo_length() == history_before, content="true")
+  let rejected_slide = match rejected.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after invalid chart number")
+  }
+  let rejected_shape = match chart_shape(rejected_slide) {
+    Some(shape) => shape
+    None => fail("chart disappeared after invalid number")
+  }
+  let rejected_chart = match rejected_shape.chart {
+    Some(chart) => chart
+    None => fail("chart DTO disappeared after invalid number")
+  }
+  inspect(rejected_chart.series[0].values[0] == 120.0, content="true")
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (_path, bytes) => {
+    payloads.push(bytes)
+    Ok(())
+  }
+  let _ = @app.update_with_save(rejected, @app.Save, save)
+  inspect(payloads.length(), content="0")
+  let cancelled = @app.update(rejected, @app.CancelChartData)
+  let cancelled_slide = match cancelled.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after cancel chart data")
+  }
+  let cancelled_shape = match chart_shape(cancelled_slide) {
+    Some(shape) => shape
+    None => fail("chart missing after cancel")
+  }
+  let cancelled_chart = match cancelled_shape.chart {
+    Some(chart) => chart
+    None => fail("chart DTO missing after cancel")
+  }
+  inspect(cancelled_chart.categories == ["一月", "二月"], content="true")
+}
+
+///|
+test "transition set undo redo and save reopen preserve typed state" {
+  let base = @app.update(@app.Model::new(), @app.SelectSlide(2))
+  let fade_slide = match base.current_slide() {
+    Some(slide) => slide
+    None => fail("bar slide missing")
+  }
+  let fade = match fade_slide.transition {
+    Some(value) => value
+    None => fail("demo fade transition missing")
+  }
+  inspect(fade.kind == @engine.Fade, content="true")
+  inspect(fade.speed == @engine.Medium, content="true")
+  inspect(fade.advance_after_ms == Some(5000), content="true")
+  inspect(fade.advance_on_click, content="false")
+
+  let pushed = @app.update(base, @app.SetTransition(@engine.Push))
+  let pushed = @app.update(pushed, @app.SetTransitionDirection(@engine.Left))
+  let pushed = @app.update(pushed, @app.SetTransitionSpeed(@engine.Fast))
+  let pushed = @app.update(pushed, @app.SetTransitionAdvance(Some(3)))
+  let pushed = @app.update(pushed, @app.ToggleTransitionClick)
+  let pushed_slide = match pushed.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after transition")
+  }
+  let typed = match pushed_slide.transition {
+    Some(value) => value
+    None => fail("push transition missing")
+  }
+  inspect(typed.kind == @engine.Push, content="true")
+  inspect(typed.direction == Some(@engine.Left), content="true")
+  inspect(typed.speed == @engine.Fast, content="true")
+  inspect(typed.advance_after_ms == Some(3000), content="true")
+  inspect(typed.advance_on_click, content="true")
+
+  let undone = @app.update(pushed, @app.Undo)
+  let undone_slide = match undone.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after transition undo")
+  }
+  let undone_transition = match undone_slide.transition {
+    Some(value) => value
+    None => fail("transition missing after undo")
+  }
+  inspect(undone_transition.advance_on_click, content="false")
+  let redone = @app.update(undone, @app.Redo)
+  let redone_slide = match redone.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after transition redo")
+  }
+  let redone_transition = match redone_slide.transition {
+    Some(value) => value
+    None => fail("transition missing after redo")
+  }
+  inspect(redone_transition.advance_on_click, content="true")
+
+  let (saved, bytes) = save_model_bytes(redone) catch {
+    error => fail("save failed: " + error.to_string())
+  }
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @engine.PptxDocument::load(bytes) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let reopened_slide = reopened.slide_at(2) catch {
+    error => fail("reopened slide missing: " + error.to_string())
+  }
+  let roundtrip = match reopened_slide.transition {
+    Some(value) => value
+    None => fail("transition missing after reopen")
+  }
+  inspect(roundtrip.kind == @engine.Push, content="true")
+  inspect(roundtrip.direction == Some(@engine.Left), content="true")
+  inspect(roundtrip.speed == @engine.Fast, content="true")
+  inspect(roundtrip.advance_after_ms == Some(3000), content="true")
+
+  let none = @app.update(redone, @app.SetTransition(@engine.NoTransition))
+  let none_slide = match none.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after clearing transition")
+  }
+  inspect(none_slide.transition is None, content="true")
+}
+
+///|
+test "notes edit switch commit undo redo and save reopen preserve paragraphs" {
+  let base = @app.update(@app.Model::new(), @app.SelectSlide(2))
+  let base_slide = match base.current_slide() {
+    Some(slide) => slide
+    None => fail("bar slide missing")
+  }
+  inspect(
+    base_slide.notes.paragraphs ==
+    [
+      "开场先讲月度对比。", "第二段：强调收入与成本差距。",
+    ],
+    content="true",
+  )
+  let typed = @app.update(
+    base,
+    @app.NotesDraftChanged("第一段\n第二段\n第三段"),
+  )
+  let committed = @app.update(typed, @app.CommitNotes)
+  let committed_slide = match committed.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after notes commit")
+  }
+  inspect(
+    committed_slide.notes.paragraphs == ["第一段", "第二段", "第三段"],
+    content="true",
+  )
+
+  let undone = @app.update(committed, @app.Undo)
+  let undone_slide = match undone.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after notes undo")
+  }
+  inspect(undone_slide.notes.paragraphs.length(), content="2")
+  let redone = @app.update(undone, @app.Redo)
+  let redone_slide = match redone.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after notes redo")
+  }
+  inspect(redone_slide.notes.paragraphs.length(), content="3")
+
+  let switching = @app.update(
+    @app.update(base, @app.NotesDraftChanged("切换前提交")),
+    @app.SelectSlide(3),
+  )
+  let switched_back = @app.update(switching, @app.SelectSlide(2))
+  let switched_slide = match switched_back.current_slide() {
+    Some(slide) => slide
+    None => fail("slide missing after switching back")
+  }
+  inspect(
+    switched_slide.notes.paragraphs == ["切换前提交"],
+    content="true",
+  )
+
+  let (saved, bytes) = save_model_bytes(redone) catch {
+    error => fail("save failed: " + error.to_string())
+  }
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @engine.PptxDocument::load(bytes) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let reopened_slide = reopened.slide_at(2) catch {
+    error => fail("reopened slide missing: " + error.to_string())
+  }
+  inspect(
+    reopened_slide.notes.paragraphs == ["第一段", "第二段", "第三段"],
+    content="true",
+  )
+  let line_slide = reopened.slide_at(3) catch {
+    error => fail("line slide missing: " + error.to_string())
+  }
+  inspect(line_slide.notes.paragraphs.length(), content="0")
+}
+
+///|
 test "document switch loads sheet demo and keeps MoSlide available" {
   let model = @app.Model::new()
   let sheet = @app.update(model, @app.SwitchDocument(@app.MoSheet))
@@ -978,7 +1416,7 @@ test "document switch loads sheet demo and keeps MoSlide available" {
 
   let slide = @app.update(sheet, @app.SwitchDocument(@app.MoSlide))
   inspect(slide.document_kind() == @app.MoSlide, content="true")
-  inspect(slide.slide_count(), content="2")
+  inspect(slide.slide_count(), content="5")
   inspect(slide.current_slide_title(), content="MoOffice M0")
 }
 
@@ -1426,7 +1864,7 @@ test "MoWrite, MoSheet, and MoSlide sessions keep isolated document state" {
 
   let slide = @app.update(sheet, @app.SwitchDocument(@app.MoSlide))
   inspect(slide.document_kind() == @app.MoSlide, content="true")
-  inspect(slide.slide_count(), content="2")
+  inspect(slide.slide_count(), content="5")
   let selected = click_shape(slide, 0, 2)
   let slide_editing = @app.update(selected, @app.StartTextEditSelected)
   let slide_typed = @app.update(

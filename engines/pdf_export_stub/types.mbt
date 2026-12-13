@@ -3,6 +3,7 @@
 pub(all) suberror MoPdfError {
   PdfFailed(String)
   NativeOnly(String)
+  Unsupported(String)
 }
 
 ///|
@@ -10,6 +11,7 @@ pub impl Show for MoPdfError with fn output(self, logger) {
   match self {
     PdfFailed(message) => logger.write_string("pdf failed: " + message)
     NativeOnly(message) => logger.write_string("pdf native only: " + message)
+    Unsupported(message) => logger.write_string(message)
   }
 }
 

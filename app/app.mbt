@@ -4,6 +4,36 @@
 /// share one command path.
 
 ///|
+priv struct ChartDraftSeries {
+  label : String
+  values : Array[String]
+}
+
+///|
+priv struct ChartDraft {
+  shape_id : Int32
+  ready : Bool
+  kind : @engine.MoChartKind
+  title : String
+  categories : Array[String]
+  series : Array[ChartDraftSeries]
+  error : String?
+}
+
+///|
+fn empty_chart_draft() -> ChartDraft {
+  {
+    shape_id: 0,
+    ready: false,
+    kind: @engine.MoChartKind::Bar,
+    title: "",
+    categories: [],
+    series: [],
+    error: None,
+  }
+}
+
+///|
 pub struct Model {
   priv document : @engine.PptxDocument?
   priv kind : DocKind
@@ -22,6 +52,14 @@ pub struct Model {
   priv selected_run : (Int32, Int32)?
   priv run_draft : String
   priv inspector_open : Bool
+  priv chart_inspector_open : Bool
+  priv transition_inspector_open : Bool
+  priv notes_inspector_open : Bool
+  priv chart_draft : ChartDraft
+  priv chart_draft_dirty : Bool
+  priv notes_draft : String
+  priv notes_draft_slide : Int32
+  priv notes_draft_dirty : Bool
   priv source_path : String
   priv save_path : String
   priv status : String
@@ -292,6 +330,28 @@ pub(all) enum Msg {
   SetAlignment(@engine.MoAlign)
   InsertShape(@engine.MoInsertKind)
   InsertPicture
+  InsertChart(@engine.MoChartKind)
+  ToggleChartInspector
+  ToggleTransitionInspector
+  ToggleNotesInspector
+  ChartTitleDraftChanged(String)
+  ChartCategoryDraftChanged(Int32, String)
+  ChartSeriesLabelDraftChanged(Int32, String)
+  ChartSeriesValueDraftChanged(Int32, Int32, String)
+  AddChartCategory
+  DeleteChartCategory(Int32)
+  AddChartSeries
+  DeleteChartSeries(Int32)
+  CommitChartData
+  CancelChartData
+  SetTransition(@engine.MoTransitionKind)
+  SetTransitionDirection(@engine.MoTransitionDirection)
+  SetTransitionSpeed(@engine.MoTransitionSpeed)
+  SetTransitionAdvance(Int32?)
+  ToggleTransitionClick
+  NotesDraftChanged(String)
+  CommitNotes
+  CancelNotes
   ExportPdf
   AddSlide
   DuplicateSlide
@@ -405,6 +465,14 @@ fn empty_model() -> Model {
     selected_run: None,
     run_draft: "",
     inspector_open: true,
+    chart_inspector_open: false,
+    transition_inspector_open: false,
+    notes_inspector_open: false,
+    chart_draft: empty_chart_draft(),
+    chart_draft_dirty: false,
+    notes_draft: "",
+    notes_draft_slide: -2,
+    notes_draft_dirty: false,
     source_path: "",
     save_path: default_save_path(),
     status: "正在加载演示",
@@ -456,6 +524,14 @@ fn load_document(
     edit_run: 0,
     selected_run: None,
     run_draft: "",
+    chart_inspector_open: false,
+    transition_inspector_open: false,
+    notes_inspector_open: false,
+    chart_draft: empty_chart_draft(),
+    chart_draft_dirty: false,
+    notes_draft: "",
+    notes_draft_slide: -2,
+    notes_draft_dirty: false,
     source_path,
     save_path,
     status,
@@ -1724,6 +1800,117 @@ fn find_shape(slide : @engine.MoSlide, shape_id : Int32) -> @engine.MoShape? {
 }
 
 ///|
+fn chart_number_text(value : Double) -> String {
+  if value == value.to_int().to_double() {
+    value.to_int().to_string()
+  } else {
+    value.to_string()
+  }
+}
+
+///|
+fn chart_draft_from_chart(
+  shape_id : Int32,
+  chart : @engine.MoChart,
+) -> ChartDraft {
+  let categories : Array[String] = []
+  for category in chart.categories {
+    categories.push(category)
+  }
+  let series : Array[ChartDraftSeries] = []
+  for item in chart.series {
+    let values : Array[String] = []
+    for value in item.values {
+      values.push(chart_number_text(value))
+    }
+    series.push({ label: item.label, values, })
+  }
+  {
+    shape_id,
+    ready: true,
+    kind: chart.kind,
+    title: match chart.title {
+      Some(value) => value
+      None => ""
+    },
+    categories,
+    series,
+    error: chart.diagnostic,
+  }
+}
+
+///|
+fn selected_chart_shape_id(model : Model) -> Int32 {
+  match model.selected_shape() {
+    Some(shape) if shape.kind == @engine.Chart => shape.id
+    _ => -1
+  }
+}
+
+///|
+fn sync_chart_draft(model : Model) -> Model {
+  let draft = match model.selected_shape() {
+    Some(shape) =>
+      match shape.chart {
+        Some(chart) => chart_draft_from_chart(shape.id, chart)
+        None => { ..empty_chart_draft(), shape_id: shape.id, ready: false, }
+      }
+    None => { ..empty_chart_draft(), shape_id: -1, ready: false, }
+  }
+  { ..model, chart_draft: draft, chart_draft_dirty: false, }
+}
+
+///|
+fn sync_notes_draft(model : Model) -> Model {
+  match model.document {
+    Some(document) => {
+      let slide = document.slide_at(model.selected) catch {
+        error =>
+          return {
+            ..model,
+            notes_draft: "",
+            notes_draft_slide: model.selected,
+            notes_draft_dirty: false,
+            error: Some("备注读取失败: " + error.to_string()),
+          }
+      }
+      {
+        ..model,
+        notes_draft: slide.notes.plain_text(),
+        notes_draft_slide: model.selected,
+        notes_draft_dirty: false,
+      }
+    }
+    None =>
+      {
+        ..model,
+        notes_draft: "",
+        notes_draft_slide: -2,
+        notes_draft_dirty: false,
+      }
+  }
+}
+
+///|
+fn sync_editor_context(model : Model) -> Model {
+  if model.kind != MoSlide {
+    return model
+  }
+  let chart_shape_id = selected_chart_shape_id(model)
+  let model = if model.chart_draft.shape_id != chart_shape_id ||
+    (chart_shape_id >= 0 && !model.chart_draft.ready) {
+    sync_chart_draft(model)
+  } else {
+    model
+  }
+  if model.notes_draft_slide != model.selected {
+    sync_notes_draft(model)
+  } else {
+    model
+  }
+}
+
+///|
 fn first_run(shape : @engine.MoShape) -> @engine.MoRun? {
   for paragraph in shape.paragraphs {
     if paragraph.runs.length() > 0 {
@@ -1747,6 +1934,7 @@ fn shape_kind_label(kind : @engine.MoShapeKind) -> String {
     @engine.Ellipse => "椭圆"
     @engine.Line => "线条"
     @engine.Image => "图片"
+    @engine.Chart => "图表"
     @engine.Unsupported(name) => "不支持(" + name + ")"
   }
 }
@@ -1863,7 +2051,7 @@ fn commit_document(
     status,
     error: None,
   }
-  revision_with(next, document)
+  sync_editor_context(revision_with(next, document))
 }
 
 ///|
@@ -1912,7 +2100,7 @@ fn Model::select_slide(self : Model, index : Int32) -> Model {
       "slide index \{index} is out of range",
     )
   } else {
-    {
+    sync_editor_context({
       ..self,
       selected: index,
       selected_shape_id: None,
@@ -1924,7 +2112,7 @@ fn Model::select_slide(self : Model, index : Int32) -> Model {
       drag: None,
       status: "已选择第 \{(index + 1).to_string()} 页",
       error: None,
-    }
+    })
   }
 }
 
@@ -1934,7 +2122,7 @@ fn Model::clear_selection(self : Model) -> Model {
   if self.has_pending_edit() {
     return self
   }
-  {
+  sync_editor_context({
     ..self,
     selected_shape_id: None,
     selected_run: None,
@@ -1942,7 +2130,7 @@ fn Model::clear_selection(self : Model) -> Model {
     edit_run_mode: false,
     status: "已清除形状选择",
     error: None,
-  }
+  })
 }
 
 ///|
@@ -2153,7 +2341,10 @@ fn Model::run_draft_is_dirty(self : Model) -> Bool {
 
 ///|
 fn Model::has_pending_edit(self : Model) -> Bool {
-  self.edit_open || self.run_draft_is_dirty()
+  self.edit_open ||
+  self.run_draft_is_dirty() ||
+  self.chart_draft_dirty ||
+  self.notes_draft_dirty
 }
 
 ///|
@@ -2161,13 +2352,31 @@ fn Model::has_pending_edit(self : Model) -> Bool {
 /// text inspector's run field. Switching shapes/slides, formatting, saving,
 /// inserting, and exporting all call this first so typed text is never lost.
 fn Model::commit_pending_edits(self : Model) -> Model {
-  if self.edit_open {
-    return self.commit_text()
+  let mut model = self
+  if model.edit_open {
+    model = model.commit_text()
+    if model.edit_open {
+      return model
+    }
   }
-  if self.run_draft_is_dirty() {
-    return self.commit_run_draft()
+  if model.run_draft_is_dirty() {
+    model = model.commit_run_draft()
+    if model.run_draft_is_dirty() {
+      return model
+    }
   }
-  self
+  model = if model.chart_draft_dirty {
+    model.commit_chart_data()
+  } else {
+    model
+  }
+  if model.chart_draft_dirty {
+    return model
+  }
+  if model.notes_draft_dirty {
+    return model.commit_notes()
+  }
+  model
 }
 
 ///|
@@ -2247,6 +2456,33 @@ fn Model::cancel_run_draft(self : Model) -> Model {
 ///|
 fn Model::toggle_text_inspector(self : Model) -> Model {
   { ..self, inspector_open: !self.inspector_open, }
+}
+
+///|
+fn Model::toggle_chart_inspector(self : Model) -> Model {
+  let opening = !self.chart_inspector_open
+  let model = if opening && !self.chart_draft_dirty {
+    sync_chart_draft(self)
+  } else {
+    self
+  }
+  { ..model, chart_inspector_open: opening, }
+}
+
+///|
+fn Model::toggle_transition_inspector(self : Model) -> Model {
+  { ..self, transition_inspector_open: !self.transition_inspector_open, }
+}
+
+///|
+fn Model::toggle_notes_inspector(self : Model) -> Model {
+  let opening = !self.notes_inspector_open
+  let model = if opening && !self.notes_draft_dirty {
+    sync_notes_draft(self)
+  } else {
+    self
+  }
+  { ..model, notes_inspector_open: opening, }
 }
 
 ///|
@@ -2609,7 +2845,7 @@ fn begin_drag(
       return invalid_state(model, "撤销快照失败", error.to_string())
   }
   let keep_run = model.selected_shape_id == Some(shape_id)
-  {
+  sync_editor_context({
     ..model,
     selected_shape_id: Some(shape_id),
     selected_run: if keep_run {
@@ -2637,7 +2873,7 @@ fn begin_drag(
       ResizeDrag => "拖动缩放形状"
     },
     error: None,
-  }
+  })
 }
 
 ///|
@@ -3226,6 +3462,633 @@ fn Model::insert_picture(self : Model) -> Model {
 }
 
 ///|
+fn chart_kind_label(kind : @engine.MoChartKind) -> String {
+  match kind {
+    @engine.MoChartKind::Bar => "柱状图"
+    @engine.MoChartKind::Line => "折线图"
+    @engine.MoChartKind::Pie => "饼图"
+    @engine.MoChartKind::Unsupported(name) => "不支持(" + name + ")"
+  }
+}
+
+///|
+fn builtin_chart_data(
+  kind : @engine.MoChartKind,
+) -> (String, Array[String], Array[@engine.MoChartSeries]) {
+  match kind {
+    @engine.MoChartKind::Line =>
+      (
+        "季度趋势",
+        ["Q1", "Q2", "Q3"],
+        [
+          @engine.MoChartSeries::{
+            label: "完成量",
+            values: [42.0, 68.0, 91.0],
+          },
+        ],
+      )
+    @engine.MoChartKind::Pie =>
+      (
+        "产品占比",
+        ["产品A", "产品B", "产品C", "产品D"],
+        [
+          @engine.MoChartSeries::{
+            label: "销量",
+            values: [35.0, 25.0, 20.0, 20.0],
+          },
+        ],
+      )
+    @engine.MoChartKind::Bar =>
+      (
+        "月度对比",
+        ["一月", "二月"],
+        [
+          @engine.MoChartSeries::{ label: "收入", values: [120.0, 180.0], },
+          @engine.MoChartSeries::{ label: "成本", values: [80.0, 110.0], },
+        ],
+      )
+    @engine.MoChartKind::Unsupported(_) => ("", [], [])
+  }
+}
+
+///|
+fn Model::insert_chart(self : Model, kind : @engine.MoChartKind) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
+  let document = match self.document {
+    None =>
+      return invalid_state(
+        self, "没有可编辑的演示", "document is not loaded",
+      )
+    Some(document) => document
+  }
+  let (title, categories, series) = builtin_chart_data(kind)
+  if categories.length() == 0 || series.length() == 0 {
+    return invalid_state(
+      self, "不支持的图表类型", "unsupported chart kind for insert",
+    )
+  }
+  let slide_width = document.slide_width_emu()
+  let slide_height = document.slide_height_emu()
+  let frame : @engine.MoFrame = {
+    ..@engine.MoFrame::empty(),
+    x_emu: slide_width * 20L / 100L,
+    y_emu: slide_height * 20L / 100L,
+    cx_emu: slide_width * 60L / 100L,
+    cy_emu: slide_height * 48L / 100L,
+  }
+  let snapshot = document.save() catch {
+    error => return invalid_state(self, "撤销快照失败", error.to_string())
+  }
+  let result = document.insert_chart(
+    self.selected,
+    kind,
+    title,
+    categories,
+    series,
+    frame,
+  ) catch {
+    error => return invalid_state(self, "插入图表失败", error.to_string())
+  }
+  let (updated, new_id) = result
+  let committed = commit_document(
+    self,
+    snapshot,
+    updated,
+    "已插入" + chart_kind_label(kind) + "（未保存）",
+    Some(new_id),
+  )
+  {
+    ..committed,
+    chart_inspector_open: true,
+    status: "已插入" +
+    chart_kind_label(kind) +
+    "，可编辑数据（未保存）",
+  }
+}
+
+///|
+fn chart_draft_series_copy(
+  series : Array[ChartDraftSeries],
+) -> Array[ChartDraftSeries] {
+  let result : Array[ChartDraftSeries] = []
+  for item in series {
+    result.push({ label: item.label, values: item.values.copy(), })
+  }
+  result
+}
+
+///|
+fn chart_draft_invalid(model : Model, message : String) -> Model {
+  let draft = { ..model.chart_draft, error: Some(message), }
+  {
+    ..model,
+    chart_draft: draft,
+    dirty: true,
+    status: "图表数据输入无效",
+    error: Some(message),
+  }
+}
+
+///|
+fn parse_chart_draft_series(
+  draft : ChartDraft,
+) -> Result[Array[@engine.MoChartSeries], String] {
+  if draft.categories.length() == 0 {
+    return Err("图表至少需要一个类别")
+  }
+  if draft.series.length() == 0 {
+    return Err("图表至少需要一个系列")
+  }
+  let result : Array[@engine.MoChartSeries] = []
+  for series_index, item in draft.series {
+    if item.values.length() != draft.categories.length() {
+      return Err(
+        "系列 " +
+        (series_index + 1).to_string() +
+        " 的数值个数与类别数不一致",
+      )
+    }
+    let values : Array[Double] = []
+    for value_index, text in item.values {
+      let parsed = Some(@string.parse_double(text)) catch { _ => None }
+      match parsed {
+        Some(value) => values.push(value)
+        None =>
+          return Err(
+            "系列 " +
+            (series_index + 1).to_string() +
+            " 第 " +
+            (value_index + 1).to_string() +
+            " 个数值不是合法数字：" +
+            text,
+          )
+      }
+    }
+    let label = if item.label == "" {
+      "系列 " + (series_index + 1).to_string()
+    } else {
+      item.label
+    }
+    result.push(@engine.MoChartSeries::{ label, values, })
+  }
+  Ok(result)
+}
+
+///|
+fn Model::commit_chart_data(self : Model) -> Model {
+  if !self.chart_draft_dirty {
+    return { ..self, status: "图表数据未变化", error: None, }
+  }
+  let draft = self.chart_draft
+  if !draft.ready || draft.shape_id < 0 {
+    return invalid_state(
+      self, "没有可编辑的图表", "no ready chart draft",
+    )
+  }
+  match draft.kind {
+    @engine.MoChartKind::Unsupported(name) =>
+      return invalid_state(
+        self,
+        "暂不支持编辑此图表类型",
+        "unsupported chart kind: " + name,
+      )
+    _ => ()
+  }
+  let series = match parse_chart_draft_series(draft) {
+    Ok(values) => values
+    Err(message) => return chart_draft_invalid(self, message)
+  }
+  let document = match self.document {
+    None =>
+      return invalid_state(
+        self, "没有可编辑的演示", "document is not loaded",
+      )
+    Some(document) => document
+  }
+  let snapshot = document.save() catch {
+    error => return invalid_state(self, "撤销快照失败", error.to_string())
+  }
+  let result = document.replace_chart_data(
+    self.selected,
+    draft.shape_id,
+    draft.kind,
+    draft.title,
+    draft.categories,
+    series,
+  ) catch {
+    error =>
+      return invalid_state(self, "图表数据修改失败", error.to_string())
+  }
+  let (updated, new_id) = result
+  let committed = commit_document(
+    self,
+    snapshot,
+    updated,
+    "图表数据已修改，图表已重建（未保存）",
+    Some(new_id),
+  )
+  let committed = {
+    ..committed,
+    chart_inspector_open: true,
+    status: "图表数据已修改；重建会重置图表样式（未保存）",
+  }
+  sync_chart_draft(committed)
+}
+
+///|
+fn Model::cancel_chart_data(self : Model) -> Model {
+  let model = sync_chart_draft(self)
+  { ..model, status: "已取消图表数据修改", error: None, }
+}
+
+///|
+fn Model::chart_draft_set_dirty(self : Model, draft : ChartDraft) -> Model {
+  {
+    ..self,
+    chart_draft: { ..draft, error: None, },
+    chart_draft_dirty: true,
+    dirty: true,
+    status: "图表数据已修改（未提交）",
+    error: None,
+  }
+}
+
+///|
+fn Model::update_chart_title(self : Model, title : String) -> Model {
+  self.chart_draft_set_dirty({ ..self.chart_draft, title, })
+}
+
+///|
+fn Model::update_chart_category(
+  self : Model,
+  index : Int32,
+  value : String,
+) -> Model {
+  if index < 0 || index >= self.chart_draft.categories.length() {
+    return chart_draft_invalid(self, "类别索引超出范围")
+  }
+  let categories = self.chart_draft.categories.copy()
+  categories[index] = value
+  self.chart_draft_set_dirty({ ..self.chart_draft, categories, })
+}
+
+///|
+fn Model::update_chart_series_label(
+  self : Model,
+  index : Int32,
+  value : String,
+) -> Model {
+  if index < 0 || index >= self.chart_draft.series.length() {
+    return chart_draft_invalid(self, "系列索引超出范围")
+  }
+  let series = chart_draft_series_copy(self.chart_draft.series)
+  series[index] = { ..series[index], label: value, }
+  self.chart_draft_set_dirty({ ..self.chart_draft, series, })
+}
+
+///|
+fn Model::update_chart_series_value(
+  self : Model,
+  series_index : Int32,
+  value_index : Int32,
+  value : String,
+) -> Model {
+  if series_index < 0 || series_index >= self.chart_draft.series.length() {
+    return chart_draft_invalid(self, "系列索引超出范围")
+  }
+  let series = chart_draft_series_copy(self.chart_draft.series)
+  if value_index < 0 || value_index >= series[series_index].values.length() {
+    return chart_draft_invalid(self, "数值索引超出范围")
+  }
+  let values = series[series_index].values.copy()
+  values[value_index] = value
+  series[series_index] = { ..series[series_index], values, }
+  self.chart_draft_set_dirty({ ..self.chart_draft, series, })
+}
+
+///|
+fn Model::add_chart_category(self : Model) -> Model {
+  let draft = self.chart_draft
+  if !draft.ready {
+    return invalid_state(
+      self, "没有可编辑的图表", "no ready chart draft",
+    )
+  }
+  let categories = draft.categories.copy()
+  categories.push("新类别")
+  let series = chart_draft_series_copy(draft.series)
+  for index in 0..<series.length() {
+    let values = series[index].values.copy()
+    values.push("0")
+    series[index] = { ..series[index], values, }
+  }
+  self.chart_draft_set_dirty({ ..draft, categories, series, })
+}
+
+///|
+fn Model::delete_chart_category(self : Model, index : Int32) -> Model {
+  let draft = self.chart_draft
+  if index < 0 || index >= draft.categories.length() {
+    return chart_draft_invalid(self, "类别索引超出范围")
+  }
+  if draft.categories.length() <= 1 {
+    return chart_draft_invalid(self, "图表至少需要保留一个类别")
+  }
+  let categories = draft.categories.copy()
+  let _ = categories.remove(index)
+  let series = chart_draft_series_copy(draft.series)
+  for series_index in 0..<series.length() {
+    let values = series[series_index].values.copy()
+    if index < values.length() {
+      let _ = values.remove(index)
+    }
+    series[series_index] = { ..series[series_index], values, }
+  }
+  self.chart_draft_set_dirty({ ..draft, categories, series, })
+}
+
+///|
+fn Model::add_chart_series(self : Model) -> Model {
+  let draft = self.chart_draft
+  if !draft.ready {
+    return invalid_state(
+      self, "没有可编辑的图表", "no ready chart draft",
+    )
+  }
+  let series = chart_draft_series_copy(draft.series)
+  let values : Array[String] = []
+  for _ in draft.categories {
+    values.push("0")
+  }
+  series.push({ label: "系列 " + (series.length() + 1).to_string(), values, })
+  self.chart_draft_set_dirty({ ..draft, series, })
+}
+
+///|
+fn Model::delete_chart_series(self : Model, index : Int32) -> Model {
+  let draft = self.chart_draft
+  if index < 0 || index >= draft.series.length() {
+    return chart_draft_invalid(self, "系列索引超出范围")
+  }
+  if draft.series.length() <= 1 {
+    return chart_draft_invalid(self, "图表至少需要保留一个系列")
+  }
+  let series = chart_draft_series_copy(draft.series)
+  let _ = series.remove(index)
+  self.chart_draft_set_dirty({ ..draft, series, })
+}
+
+///|
+fn transition_kind_label(kind : @engine.MoTransitionKind) -> String {
+  match kind {
+    @engine.MoTransitionKind::NoTransition => "无"
+    @engine.MoTransitionKind::Fade => "淡入"
+    @engine.MoTransitionKind::Push => "推入"
+    @engine.MoTransitionKind::Wipe => "擦除"
+    @engine.MoTransitionKind::Unsupported(name) => "未识别(" + name + ")"
+  }
+}
+
+///|
+fn transition_direction_label(
+  direction : @engine.MoTransitionDirection?,
+) -> String {
+  match direction {
+    Some(@engine.Left) => "左"
+    Some(@engine.Right) => "右"
+    Some(@engine.Up) => "上"
+    Some(@engine.Down) => "下"
+    None => "—"
+  }
+}
+
+///|
+fn transition_speed_label(speed : @engine.MoTransitionSpeed) -> String {
+  match speed {
+    @engine.Slow => "慢"
+    @engine.Medium => "中"
+    @engine.Fast => "快"
+  }
+}
+
+///|
+fn transition_summary(transition : @engine.MoTransition?) -> String {
+  match transition {
+    None => "无切换"
+    Some(value) => {
+      let direction = match value.kind {
+        @engine.MoTransitionKind::Push | @engine.MoTransitionKind::Wipe =>
+          " · " + transition_direction_label(value.direction)
+        _ => ""
+      }
+      let advance = match value.advance_after_ms {
+        Some(milliseconds) =>
+          " · 自动 " + (milliseconds / 1000).to_string() + "s"
+        None => ""
+      }
+      transition_kind_label(value.kind) +
+      direction +
+      " · " +
+      transition_speed_label(value.speed) +
+      advance
+    }
+  }
+}
+
+///|
+fn Model::current_transition(self : Model) -> @engine.MoTransition? {
+  match self.current_slide() {
+    Some(slide) => slide.transition
+    None => None
+  }
+}
+
+///|
+fn Model::apply_transition(
+  self : Model,
+  transition : @engine.MoTransition?,
+) -> Model {
+  let self = self.commit_pending_edits()
+  if self.has_pending_edit() {
+    return self
+  }
+  let document = match self.document {
+    None =>
+      return invalid_state(
+        self, "没有可编辑的演示", "document is not loaded",
+      )
+    Some(document) => document
+  }
+  let snapshot = document.save() catch {
+    error => return invalid_state(self, "撤销快照失败", error.to_string())
+  }
+  let updated = document.set_transition(self.selected, transition) catch {
+    error => return invalid_state(self, "切换设置失败", error.to_string())
+  }
+  let status = match transition {
+    None => "已清除当前页切换（未保存）"
+    Some(value) =>
+      "切换已设为" + transition_summary(Some(value)) + "（未保存）"
+  }
+  commit_document(self, snapshot, updated, status, self.selected_shape_id)
+}
+
+///|
+fn Model::set_transition_kind(
+  self : Model,
+  kind : @engine.MoTransitionKind,
+) -> Model {
+  let current = self.current_transition()
+  let (direction, speed, advance, click) = match current {
+    Some(value) =>
+      (
+        value.direction,
+        value.speed,
+        value.advance_after_ms,
+        value.advance_on_click,
+      )
+    None => (None, @engine.Medium, None, true)
+  }
+  let transition = match kind {
+    @engine.MoTransitionKind::NoTransition => None
+    @engine.MoTransitionKind::Unsupported(name) =>
+      return invalid_state(
+        self,
+        "未识别切换不可设置",
+        "unsupported transition: " + name,
+      )
+    _ =>
+      Some(@engine.MoTransition::{
+        kind,
+        direction: match kind {
+          @engine.MoTransitionKind::Push | @engine.MoTransitionKind::Wipe =>
+            match direction {
+              Some(value) => Some(value)
+              None => Some(@engine.Down)
+            }
+          _ => None
+        },
+        speed,
+        advance_after_ms: advance,
+        advance_on_click: click,
+      })
+  }
+  self.apply_transition(transition)
+}
+
+///|
+fn Model::set_transition_direction(
+  self : Model,
+  direction : @engine.MoTransitionDirection,
+) -> Model {
+  let current = match self.current_transition() {
+    Some(value) => value
+    None =>
+      return invalid_state(
+        self, "请先选择推入或擦除切换", "no transition selected",
+      )
+  }
+  match current.kind {
+    @engine.MoTransitionKind::Push | @engine.MoTransitionKind::Wipe =>
+      self.apply_transition(Some({ ..current, direction: Some(direction), }))
+    _ =>
+      invalid_state(
+        self, "方向仅适用于推入或擦除切换", "direction is only valid for push/wipe",
+      )
+  }
+}
+
+///|
+fn Model::set_transition_speed(
+  self : Model,
+  speed : @engine.MoTransitionSpeed,
+) -> Model {
+  let current = match self.current_transition() {
+    Some(value) => value
+    None =>
+      return invalid_state(self, "请先设置切换", "no transition selected")
+  }
+  self.apply_transition(Some({ ..current, speed, }))
+}
+
+///|
+fn Model::set_transition_advance(self : Model, seconds : Int32?) -> Model {
+  let current = match self.current_transition() {
+    Some(value) => value
+    None =>
+      return invalid_state(self, "请先设置切换", "no transition selected")
+  }
+  if seconds is Some(value) && value < 0 {
+    return invalid_state(
+      self, "自动换片时间不能为负", "advance seconds must be non-negative",
+    )
+  }
+  let milliseconds = match seconds {
+    Some(value) => Some(value * 1000)
+    None => None
+  }
+  self.apply_transition(Some({ ..current, advance_after_ms: milliseconds, }))
+}
+
+///|
+fn Model::toggle_transition_click(self : Model) -> Model {
+  let current = match self.current_transition() {
+    Some(value) => value
+    None =>
+      return invalid_state(self, "请先设置切换", "no transition selected")
+  }
+  self.apply_transition(
+    Some({ ..current, advance_on_click: !current.advance_on_click, }),
+  )
+}
+
+///|
+fn Model::current_notes(self : Model) -> @engine.MoNotes {
+  match self.current_slide() {
+    Some(slide) => slide.notes
+    None => @engine.MoNotes::empty()
+  }
+}
+
+///|
+fn Model::commit_notes(self : Model) -> Model {
+  if !self.notes_draft_dirty {
+    return { ..self, status: "备注未变化", error: None, }
+  }
+  let document = match self.document {
+    None =>
+      return invalid_state(
+        self, "没有可编辑的演示", "document is not loaded",
+      )
+    Some(document) => document
+  }
+  let snapshot = document.save() catch {
+    error => return invalid_state(self, "撤销快照失败", error.to_string())
+  }
+  let updated = document.set_notes(self.selected, self.notes_draft) catch {
+    error => return invalid_state(self, "备注修改失败", error.to_string())
+  }
+  let committed = commit_document(
+    self,
+    snapshot,
+    updated,
+    "演讲者备注已修改（未保存）",
+    self.selected_shape_id,
+  )
+  let committed = { ..committed, notes_draft_dirty: false, }
+  sync_notes_draft(committed)
+}
+
+///|
+fn Model::cancel_notes(self : Model) -> Model {
+  let model = sync_notes_draft(self)
+  { ..model, status: "已取消备注修改", error: None, }
+}
+
+///|
 fn Model::add_slide(self : Model) -> Model {
   let self = self.commit_pending_edits()
   if self.has_pending_edit() {
@@ -3250,7 +4113,7 @@ fn Model::add_slide(self : Model) -> Model {
     "已添加空白幻灯片",
     None,
   )
-  { ..next, selected: index, }
+  sync_editor_context({ ..next, selected: index, })
 }
 
 ///|
@@ -3278,7 +4141,7 @@ fn Model::duplicate_slide(self : Model) -> Model {
     "已复制幻灯片",
     None,
   )
-  { ..next, selected: index, }
+  sync_editor_context({ ..next, selected: index, })
 }
 
 ///|
@@ -3311,7 +4174,7 @@ fn Model::delete_slide(self : Model) -> Model {
     None,
   )
   let selected = clamp_selected_slide(updated, self.selected)
-  { ..next, selected, }
+  sync_editor_context({ ..next, selected, })
 }
 
 ///|
@@ -3350,7 +4213,7 @@ fn Model::move_slide(self : Model, delta : Int32) -> Model {
     "幻灯片顺序已调整",
     None,
   )
-  { ..next, selected: target, }
+  sync_editor_context({ ..next, selected: target, })
 }
 
 ///|
@@ -3398,7 +4261,7 @@ fn Model::undo_command(self : Model) -> Model {
         status: "已撤销（未保存）",
         error: None,
       }
-      revision_with(next, restored)
+      sync_editor_context(revision_with(next, restored))
     }
   }
 }
@@ -3448,7 +4311,7 @@ fn Model::redo_command(self : Model) -> Model {
         status: "已重做（未保存）",
         error: None,
       }
-      revision_with(next, restored)
+      sync_editor_context(revision_with(next, restored))
     }
   }
 }
@@ -7065,13 +7928,20 @@ fn Model::export_slide_pdf(
   let result = @pdf_engine.export_pdf(pptx_bytes) catch {
     error => {
       let message = error.to_string()
+      let unsupported = message.contains("不支持图表") ||
+        message.contains("不支持表格") ||
+        message.contains("graphicFrame")
       return {
         ..self,
         pdf_path: "",
         pdf_pages: 0,
         pdf_bytes: 0,
         pdf_error: Some(message),
-        status: "PDF 导出失败",
+        status: if unsupported {
+          "PDF 导出不支持图表/表格"
+        } else {
+          "PDF 导出失败"
+        },
         error: Some(message),
       }
     }
@@ -7643,6 +8513,43 @@ pub fn update_with_save(
     SetAlignment(align) => model.set_alignment(align)
     InsertShape(kind) => model.insert_shape(kind)
     InsertPicture => model.insert_picture()
+    InsertChart(kind) => model.insert_chart(kind)
+    ToggleChartInspector => model.toggle_chart_inspector()
+    ToggleTransitionInspector => model.toggle_transition_inspector()
+    ToggleNotesInspector => model.toggle_notes_inspector()
+    ChartTitleDraftChanged(text) => model.update_chart_title(text)
+    ChartCategoryDraftChanged(index, text) =>
+      model.update_chart_category(index, text)
+    ChartSeriesLabelDraftChanged(index, text) =>
+      model.update_chart_series_label(index, text)
+    ChartSeriesValueDraftChanged(series_index, value_index, text) =>
+      model.update_chart_series_value(series_index, value_index, text)
+    AddChartCategory => model.add_chart_category()
+    DeleteChartCategory(index) => model.delete_chart_category(index)
+    AddChartSeries => model.add_chart_series()
+    DeleteChartSeries(index) => model.delete_chart_series(index)
+    CommitChartData => model.commit_chart_data()
+    CancelChartData => model.cancel_chart_data()
+    SetTransition(kind) => model.set_transition_kind(kind)
+    SetTransitionDirection(direction) =>
+      model.set_transition_direction(direction)
+    SetTransitionSpeed(speed) => model.set_transition_speed(speed)
+    SetTransitionAdvance(seconds) => model.set_transition_advance(seconds)
+    ToggleTransitionClick => model.toggle_transition_click()
+    NotesDraftChanged(text) => {
+      let dirty = match model.current_slide() {
+        Some(slide) => slide.notes.plain_text() != text
+        None => true
+      }
+      {
+        ..model,
+        notes_draft: text,
+        notes_draft_slide: model.selected,
+        notes_draft_dirty: dirty,
+      }
+    }
+    CommitNotes => model.commit_notes()
+    CancelNotes => model.cancel_notes()
     ExportPdf => model.export_pdf(save)
     AddSlide => model.add_slide()
     DuplicateSlide => model.duplicate_slide()
@@ -7823,6 +8730,21 @@ fn toolbar(model : Model, width : Double) -> @moui.View[Msg] {
         action_button("矩形", InsertShape(@engine.InsertRectangle), 50.0),
         action_button("椭圆", InsertShape(@engine.InsertEllipse), 50.0),
         action_button("线条", InsertShape(@engine.InsertLine), 50.0),
+        action_button(
+          "插入柱图",
+          InsertChart(@engine.MoChartKind::Bar),
+          74.0,
+        ),
+        action_button(
+          "插入折线",
+          InsertChart(@engine.MoChartKind::Line),
+          82.0,
+        ),
+        action_button(
+          "插入饼图",
+          InsertChart(@engine.MoChartKind::Pie),
+          74.0,
+        ),
         action_button("加页", AddSlide, 50.0),
         action_button("复页", DuplicateSlide, 50.0),
         action_button("删页", DeleteSlide, 50.0),
@@ -7902,10 +8824,37 @@ fn format_bar(model : Model, width : Double) -> @moui.View[Msg] {
           ToggleTextInspector,
           58.0,
         ),
+        action_button(
+          if model.chart_inspector_open {
+            "图表数据 ▾"
+          } else {
+            "图表数据 ▸"
+          },
+          ToggleChartInspector,
+          86.0,
+        ),
+        action_button(
+          if model.transition_inspector_open {
+            "切换 ▾"
+          } else {
+            "切换 ▸"
+          },
+          ToggleTransitionInspector,
+          62.0,
+        ),
+        action_button(
+          if model.notes_inspector_open {
+            "备注 ▾"
+          } else {
+            "备注 ▸"
+          },
+          ToggleNotesInspector,
+          62.0,
+        ),
         @views.text(
           label + run_label,
           role=@views.TextRole::Caption,
-          width=if width > 720.0 { width - 510.0 } else { 160.0 },
+          width=if width > 920.0 { width - 710.0 } else { 160.0 },
           height=26.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
@@ -8389,42 +9338,648 @@ fn text_inspector_content(model : Model, width : Double) -> @moui.View[Msg] {
 }
 
 ///|
-fn text_inspector(
+fn chart_inspector_content(model : Model, width : Double) -> @moui.View[Msg] {
+  let shape = match model.selected_shape() {
+    Some(shape) if shape.kind == @engine.Chart => shape
+    Some(shape) =>
+      return @views.column(
+        [
+          @views.text(
+            "当前形状 #\{shape.id.to_string()} 不是图表",
+            role=@views.TextRole::Caption,
+            width~,
+            height=30.0,
+            align=@core.TextAlign::TextStart,
+          ),
+        ],
+        spacing=4.0,
+        align=@views.CrossAlign::Stretch,
+      )
+    None =>
+      return @views.column(
+        [
+          @views.text(
+            "选择图表后可编辑数据",
+            role=@views.TextRole::Caption,
+            width~,
+            height=40.0,
+            align=@core.TextAlign::TextStart,
+          ),
+        ],
+        spacing=4.0,
+        align=@views.CrossAlign::Stretch,
+      )
+  }
+  let chart = match shape.chart {
+    Some(chart) => chart
+    None =>
+      return @views.column(
+        [
+          @views.text(
+            "图表数据缺失，已保留图表框架",
+            role=@views.TextRole::Caption,
+            width~,
+            height=34.0,
+            align=@core.TextAlign::TextStart,
+          ),
+        ],
+        spacing=4.0,
+        align=@views.CrossAlign::Stretch,
+      )
+  }
+  let entries : Array[@moui.View[Msg]] = [
+    @views.text(
+      "图表 #\{(shape.id).to_string()} · " + chart_kind_label(chart.kind),
+      role=@views.TextRole::Caption,
+      width~,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ).foreground(@core.Color::rgba(r=0.16, g=0.42, b=0.74)),
+  ]
+  match chart.diagnostic {
+    Some(message) =>
+      entries.push(
+        @views.text(
+          "诊断：" + message,
+          role=@views.TextRole::Caption,
+          width~,
+          height=34.0,
+          align=@core.TextAlign::TextStart,
+          wrap=true,
+        ).foreground(@core.Color::rgba(r=0.64, g=0.28, b=0.10)),
+      )
+    None => ()
+  }
+  let editable = match chart.kind {
+    @engine.MoChartKind::Unsupported(_) => false
+    _ => true
+  }
+  if !editable {
+    entries.push(
+      @views.text(
+        "暂不支持此图表类型；框架与原始 XML 已保留",
+        role=@views.TextRole::Caption,
+        width~,
+        height=34.0,
+        align=@core.TextAlign::TextStart,
+        wrap=true,
+      ).foreground(@core.Color::rgba(r=0.64, g=0.28, b=0.10)),
+    )
+  } else {
+    let draft = model.chart_draft
+    entries.push(
+      @views.text(
+        "标题",
+        role=@views.TextRole::Overline,
+        width~,
+        height=20.0,
+        align=@core.TextAlign::TextStart,
+      ),
+    )
+    entries.push(
+      @views.text_field(
+        draft.title,
+        on_input=text => ChartTitleDraftChanged(text),
+        key="mooffice-chart-title",
+        placeholder="图表标题（可选）",
+        variant=@views.TextFieldVariant::Outline,
+        width~,
+        height=32.0,
+      ),
+    )
+    entries.push(
+      @views.text(
+        "类别",
+        role=@views.TextRole::Overline,
+        width~,
+        height=20.0,
+        align=@core.TextAlign::TextStart,
+      ),
+    )
+    for index in 0..<draft.categories.length() {
+      entries.push(
+        @views.row(
+          [
+            @views.text(
+              "类别 \{(index + 1).to_string()}",
+              role=@views.TextRole::Caption,
+              width=44.0,
+              height=26.0,
+              align=@core.TextAlign::TextStart,
+            ),
+            @views.text_field(
+              draft.categories[index],
+              on_input=text => ChartCategoryDraftChanged(index, text),
+              key="mooffice-chart-category-" + index.to_string(),
+              variant=@views.TextFieldVariant::Outline,
+              width=(width - 56.0).max(90.0),
+              height=30.0,
+            ),
+            action_button("删", DeleteChartCategory(index), 34.0),
+          ],
+          spacing=3.0,
+          align=@views.CrossAlign::Center,
+        ),
+      )
+    }
+    entries.push(
+      @views.row(
+        [
+          action_button("+ 类别", AddChartCategory, 72.0),
+          action_button("+ 系列", AddChartSeries, 72.0),
+        ],
+        spacing=4.0,
+        align=@views.CrossAlign::Center,
+      ),
+    )
+    entries.push(
+      @views.text(
+        "系列",
+        role=@views.TextRole::Overline,
+        width~,
+        height=20.0,
+        align=@core.TextAlign::TextStart,
+      ),
+    )
+    for series_index in 0..<draft.series.length() {
+      let item = draft.series[series_index]
+      entries.push(
+        @views.row(
+          [
+            @views.text_field(
+              item.label,
+              on_input=text => ChartSeriesLabelDraftChanged(series_index, text),
+              key="mooffice-chart-series-label-" + series_index.to_string(),
+              placeholder="系列名称",
+              variant=@views.TextFieldVariant::Outline,
+              width=(width - 52.0).max(90.0),
+              height=30.0,
+            ),
+            action_button("删", DeleteChartSeries(series_index), 34.0),
+          ],
+          spacing=3.0,
+          align=@views.CrossAlign::Center,
+        ),
+      )
+      for value_index in 0..<item.values.length() {
+        let category = if value_index < draft.categories.length() {
+          draft.categories[value_index]
+        } else {
+          "值 \{(value_index + 1).to_string()}"
+        }
+        entries.push(
+          @views.row(
+            [
+              @views.text(
+                category,
+                role=@views.TextRole::Caption,
+                width=64.0,
+                height=26.0,
+                align=@core.TextAlign::TextStart,
+                ellipsis=true,
+              ),
+              @views.text_field(
+                item.values[value_index],
+                on_input=text => {
+                  ChartSeriesValueDraftChanged(series_index, value_index, text)
+                },
+                key="mooffice-chart-value-" +
+                  series_index.to_string() +
+                  "-" +
+                  value_index.to_string(),
+                variant=@views.TextFieldVariant::Outline,
+                width=(width - 70.0).max(90.0),
+                height=30.0,
+              ),
+            ],
+            spacing=3.0,
+            align=@views.CrossAlign::Center,
+          ),
+        )
+      }
+    }
+    match draft.error {
+      Some(message) =>
+        entries.push(
+          @views.text(
+            "输入错误：" + message,
+            role=@views.TextRole::Caption,
+            width~,
+            height=34.0,
+            align=@core.TextAlign::TextStart,
+            wrap=true,
+          ).foreground(@core.Color::rgba(r=0.70, g=0.18, b=0.12)),
+        )
+      None => ()
+    }
+    entries.push(
+      @views.row(
+        [
+          action_button(
+            "提交数据",
+            CommitChartData,
+            78.0,
+            variant=@views.ButtonVariant::Primary,
+          ),
+          action_button("取消", CancelChartData, 52.0),
+        ],
+        spacing=4.0,
+        align=@views.CrossAlign::Center,
+      ),
+    )
+    entries.push(
+      @views.text(
+        "重建图表会重置图表样式",
+        role=@views.TextRole::Caption,
+        width~,
+        height=20.0,
+        align=@core.TextAlign::TextStart,
+      ).foreground(@core.Color::rgba(r=0.48, g=0.40, b=0.26)),
+    )
+  }
+  @views.column(entries, spacing=4.0, align=@views.CrossAlign::Stretch)
+}
+
+///|
+fn transition_inspector_content(
+  model : Model,
+  width : Double,
+) -> @moui.View[Msg] {
+  let current = model.current_transition()
+  let current_kind = match current {
+    None => @engine.MoTransitionKind::NoTransition
+    Some(value) => value.kind
+  }
+  let directional = match current_kind {
+    @engine.MoTransitionKind::Push | @engine.MoTransitionKind::Wipe => true
+    _ => false
+  }
+  let has_transition = current is Some(_)
+  let entries : Array[@moui.View[Msg]] = [
+    @views.text(
+      "当前页：" + transition_summary(current),
+      role=@views.TextRole::Caption,
+      width~,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ).foreground(@core.Color::rgba(r=0.16, g=0.42, b=0.74)),
+  ]
+  match current_kind {
+    @engine.MoTransitionKind::Unsupported(name) =>
+      entries.push(
+        @views.text(
+          "未识别切换（" + name + "），保存会保留原始 XML",
+          role=@views.TextRole::Caption,
+          width~,
+          height=32.0,
+          align=@core.TextAlign::TextStart,
+          wrap=true,
+        ).foreground(@core.Color::rgba(r=0.64, g=0.28, b=0.10)),
+      )
+    _ => ()
+  }
+  let kind_button = (
+    label : String,
+    kind : @engine.MoTransitionKind,
+    button_width : Double,
+  ) => {
+    let active = match (current_kind, kind) {
+      (
+        @engine.MoTransitionKind::NoTransition,
+        @engine.MoTransitionKind::NoTransition,
+      ) => true
+      (@engine.MoTransitionKind::Fade, @engine.MoTransitionKind::Fade) => true
+      (@engine.MoTransitionKind::Push, @engine.MoTransitionKind::Push) => true
+      (@engine.MoTransitionKind::Wipe, @engine.MoTransitionKind::Wipe) => true
+      _ => false
+    }
+    action_button(
+      label,
+      SetTransition(kind),
+      button_width,
+      variant=if active {
+        @views.ButtonVariant::Primary
+      } else {
+        @views.ButtonVariant::Outline
+      },
+    )
+  }
+  entries.push(
+    @views.row(
+      [
+        kind_button("无", @engine.MoTransitionKind::NoTransition, 46.0),
+        kind_button("淡入", @engine.MoTransitionKind::Fade, 56.0),
+        kind_button("推入", @engine.MoTransitionKind::Push, 56.0),
+        kind_button("擦除", @engine.MoTransitionKind::Wipe, 56.0),
+      ],
+      spacing=3.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  entries.push(
+    @views.text(
+      "方向",
+      role=@views.TextRole::Overline,
+      width~,
+      height=20.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  )
+  let active_direction = match current {
+    Some(value) => value.direction
+    None => None
+  }
+  let direction_button = (
+    label : String,
+    direction : @engine.MoTransitionDirection,
+  ) => {
+    let active = match active_direction {
+      Some(value) => value == direction
+      None => false
+    }
+    action_button(
+      label,
+      SetTransitionDirection(direction),
+      44.0,
+      enabled=directional,
+      variant=if active {
+        @views.ButtonVariant::Primary
+      } else {
+        @views.ButtonVariant::Outline
+      },
+    )
+  }
+  entries.push(
+    @views.row(
+      [
+        direction_button("左", @engine.Left),
+        direction_button("右", @engine.Right),
+        direction_button("上", @engine.Up),
+        direction_button("下", @engine.Down),
+      ],
+      spacing=3.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  entries.push(
+    @views.text(
+      "速度",
+      role=@views.TextRole::Overline,
+      width~,
+      height=20.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  )
+  let current_speed = match current {
+    Some(value) => Some(value.speed)
+    None => None
+  }
+  let speed_button = (label : String, speed : @engine.MoTransitionSpeed) => {
+    let active = match current_speed {
+      Some(value) => value == speed
+      None => false
+    }
+    action_button(
+      label,
+      SetTransitionSpeed(speed),
+      48.0,
+      enabled=has_transition,
+      variant=if active {
+        @views.ButtonVariant::Primary
+      } else {
+        @views.ButtonVariant::Outline
+      },
+    )
+  }
+  entries.push(
+    @views.row(
+      [
+        speed_button("慢", @engine.Slow),
+        speed_button("中", @engine.Medium),
+        speed_button("快", @engine.Fast),
+      ],
+      spacing=3.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  entries.push(
+    @views.text(
+      "自动换片",
+      role=@views.TextRole::Overline,
+      width~,
+      height=20.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  )
+  let advance_seconds = match current {
+    Some(value) =>
+      match value.advance_after_ms {
+        Some(milliseconds) => Some(milliseconds / 1000)
+        None => None
+      }
+    None => None
+  }
+  let advance_button = (label : String, seconds : Int32?) => {
+    let active = match (advance_seconds, seconds) {
+      (None, None) => true
+      (Some(left), Some(right)) => left == right
+      _ => false
+    }
+    action_button(
+      label,
+      SetTransitionAdvance(seconds),
+      48.0,
+      enabled=has_transition,
+      variant=if active {
+        @views.ButtonVariant::Primary
+      } else {
+        @views.ButtonVariant::Outline
+      },
+    )
+  }
+  entries.push(
+    @views.row(
+      [
+        advance_button("关闭", None),
+        advance_button("3s", Some(3)),
+        advance_button("5s", Some(5)),
+        advance_button("10s", Some(10)),
+      ],
+      spacing=3.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  entries.push(
+    action_button(
+      if current is Some(value) && value.advance_on_click {
+        "点击换片：开"
+      } else {
+        "点击换片：关"
+      },
+      ToggleTransitionClick,
+      104.0,
+      enabled=has_transition,
+    ),
+  )
+  @views.column(entries, spacing=4.0, align=@views.CrossAlign::Stretch)
+}
+
+///|
+fn notes_inspector_content(model : Model, width : Double) -> @moui.View[Msg] {
+  let notes = model.current_notes()
+  let entries : Array[@moui.View[Msg]] = [
+    @views.text(
+      "当前页 " +
+      notes.paragraphs.length().to_string() +
+      " 段备注" +
+      (if model.notes_draft_dirty { " · 未提交" } else { "" }),
+      role=@views.TextRole::Caption,
+      width~,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ).foreground(@core.Color::rgba(r=0.16, g=0.42, b=0.74)),
+  ]
+  match notes.diagnostic {
+    Some(message) =>
+      entries.push(
+        @views.text(
+          "诊断：" + message,
+          role=@views.TextRole::Caption,
+          width~,
+          height=32.0,
+          align=@core.TextAlign::TextStart,
+          wrap=true,
+        ).foreground(@core.Color::rgba(r=0.64, g=0.28, b=0.10)),
+      )
+    None => ()
+  }
+  entries.push(
+    @views.text_area(
+      model.notes_draft,
+      on_input=text => NotesDraftChanged(text),
+      placeholder="输入演讲者备注，Enter 分段",
+      lines=5,
+      variant=@views.TextFieldVariant::Outline,
+      width~,
+      line_height=22.0,
+    ),
+  )
+  entries.push(
+    @views.row(
+      [
+        action_button(
+          "提交备注",
+          CommitNotes,
+          78.0,
+          variant=@views.ButtonVariant::Primary,
+        ),
+        action_button("取消", CancelNotes, 52.0),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  @views.column(entries, spacing=4.0, align=@views.CrossAlign::Stretch)
+}
+
+///|
+fn inspector_header(
+  label : String,
+  open : Bool,
+  message : Msg,
+  width : Double,
+) -> @moui.View[Msg] {
+  @views.container(
+    @views.row(
+      [
+        @views.text(
+          label,
+          role=@views.TextRole::Overline,
+          width=(width - 68.0).max(50.0),
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+        ),
+        @views.text(
+          if open {
+            "收起 ▸"
+          } else {
+            "展开 ▾"
+          },
+          role=@views.TextRole::Caption,
+          width=60.0,
+          height=24.0,
+          align=@core.TextAlign::TextEnd,
+        ),
+      ],
+      justify=@views.MainAlign::Between,
+      align=@views.CrossAlign::Center,
+    ),
+    width~,
+    height=30.0,
+    background=@core.Color::rgba(r=0.95, g=0.97, b=1.0),
+    padding=4.0,
+  ).on_tap(message)
+}
+
+///|
+fn slide_inspector(
   model : Model,
   width : Double,
   height : Double,
 ) -> @moui.View[Msg] {
-  let content = text_inspector_content(model, (width - 16.0).max(120.0))
+  let content_width = (width - 16.0).max(120.0)
+  let entries : Array[@moui.View[Msg]] = [
+    inspector_header(
+      "文字",
+      model.inspector_open,
+      ToggleTextInspector,
+      content_width,
+    ),
+  ]
+  if model.inspector_open {
+    entries.push(text_inspector_content(model, content_width))
+  }
+  entries.push(
+    inspector_header(
+      "图表数据",
+      model.chart_inspector_open,
+      ToggleChartInspector,
+      content_width,
+    ),
+  )
+  if model.chart_inspector_open {
+    entries.push(chart_inspector_content(model, content_width))
+  }
+  entries.push(
+    inspector_header(
+      "切换",
+      model.transition_inspector_open,
+      ToggleTransitionInspector,
+      content_width,
+    ),
+  )
+  if model.transition_inspector_open {
+    entries.push(transition_inspector_content(model, content_width))
+  }
+  entries.push(
+    inspector_header(
+      "备注",
+      model.notes_inspector_open,
+      ToggleNotesInspector,
+      content_width,
+    ),
+  )
+  if model.notes_inspector_open {
+    entries.push(notes_inspector_content(model, content_width))
+  }
   @views.container(
     @views.column(
       [
-        @views.container(
-          @views.row(
-            [
-              @views.text(
-                "文字",
-                role=@views.TextRole::Overline,
-                width=(width - 90.0).max(60.0),
-                height=24.0,
-                align=@core.TextAlign::TextStart,
-              ),
-              @views.text(
-                "收起 ▸",
-                role=@views.TextRole::Caption,
-                width=60.0,
-                height=24.0,
-                align=@core.TextAlign::TextEnd,
-              ),
-            ],
-            justify=@views.MainAlign::Between,
-            align=@views.CrossAlign::Center,
-          ),
-          width~,
-          height=30.0,
-          background=@core.Color::rgba(r=0.95, g=0.97, b=1.0),
-          padding=4.0,
-        ).on_tap(ToggleTextInspector),
-        @views.scroll_view(content, height=(height - 42.0).max(120.0), width~),
+        @views.scroll_view(
+          @views.column(entries, spacing=8.0, align=@views.CrossAlign::Stretch),
+          height=(height - 16.0).max(120.0),
+          width=content_width,
+        ),
       ],
       spacing=0.0,
       align=@views.CrossAlign::Stretch,
@@ -8448,7 +10003,7 @@ fn workspace(
     canvas_area(model, canvas_width, canvas_height),
   ]
   if inspector_width > 0.0 {
-    children.push(text_inspector(model, inspector_width, canvas_height))
+    children.push(slide_inspector(model, inspector_width, canvas_height))
   }
   @views.row(children, spacing=0.0, align=@views.CrossAlign::Stretch)
 }
@@ -8478,6 +10033,26 @@ fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
     "撤销 \{model.undo.length().to_string()} / 重做 \{model.redo.length().to_string()}",
     "缩放 \{(model.zoom * 100.0).to_int().to_string()}%",
   ]
+  match model.selected_shape() {
+    Some(shape) =>
+      match shape.chart {
+        Some(chart) =>
+          items.push(
+            "图表 " +
+            chart_kind_label(chart.kind) +
+            (match chart.diagnostic {
+              Some(message) => "（诊断：" + message + "）"
+              None => ""
+            }),
+          )
+        None => ()
+      }
+    None => ()
+  }
+  items.push("切换 " + transition_summary(model.current_transition()))
+  items.push(
+    "备注 " + model.current_notes().paragraphs.length().to_string() + " 段",
+  )
   match model.error {
     Some(message) => items.push("错误：" + message)
     None => items.push(model.status)
@@ -9909,7 +11484,14 @@ fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
 fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
-  let inspector_width = if model.text_inspector_open() { 264.0 } else { 0.0 }
+  let inspector_width = if model.text_inspector_open() ||
+    model.chart_inspector_open ||
+    model.transition_inspector_open ||
+    model.notes_inspector_open {
+    300.0
+  } else {
+    0.0
+  }
   let canvas_width = (width - 208.0 - inspector_width).max(360.0)
   let canvas_height = (height - 46.0 - 50.0 - 44.0 - 32.0).max(300.0)
   @views.container(

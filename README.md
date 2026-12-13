@@ -9,7 +9,7 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0/M1/M2、MoSheet M0/M1/M2 与 MoWrite M0/M1 均已合并到 `main`。
+MoSlide M0/M1/M2、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 均已合并到 `main`。
 MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge commit
 为 `cd1bc2de64b44f58e952de258e07b6ca61803803`；**MoWrite M1 已通过 PR #7
 合并到 `main`**，merge commit 为
@@ -18,12 +18,13 @@ MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge comm
 `main`**，merge commit 为
 `df03fae995b28787c2fb36d232f4c6d888009234`，不再有活跃的
 `wzzc-dev/mooffice-sheet-m2` 分支。当前基线为
-`main@df03fae995b28787c2fb36d232f4c6d888009234`。本 PR 的分支
-**`wzzc-dev/mooffice-mowrite-m2`** 在单一 MoUI 壳中交付 **MoWrite M2**：
-真实表格 DTO/分页布局与单元格文本/run 格式编辑、内嵌 PNG/JPEG 像素渲染、
-保存时 media 逐字节保留、以及 native-only 全篇 PDF 导出；MoSlide
-M0/M1/M2、MoSheet M0/M1/M2 与 MoWrite M0/M1 行为保持不变。不带参数启动仍
-默认 MoSlide。
+`main@6103c919eac7e6664a33f50e5a68084a0f5fe46f`。**MoWrite M2 已通过
+PR #9 合并到 `main`**，merge commit 为
+`6103c919eac7e6664a33f50e5a68084a0f5fe46f`。本 PR 的分支
+**`wzzc-dev/mooffice-moslide-m3`** 在单一 MoUI 壳中交付 **MoSlide M3**：
+真实 bar/line/pie 图表读写、图表插入与数据编辑、基础幻灯片切换、演讲者备注；
+MoSlide M0/M1/M2、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 行为保持不变。
+不带参数启动仍默认 MoSlide。
 
 ```text
 MoSlide M0  已合并：PPTX 打开、真实渲染、标题编辑、保存重开
@@ -34,13 +35,27 @@ MoSheet M1  已合并（PR #6）：范围选择、复制粘贴、行列尺寸、
 MoWrite M0  已合并（PR #4）：DOCX 打开、真实页面、段落编辑、splice 保存重开
 MoWrite M1  已合并（PR #7，95a8ea09）：全篇分页、多 run 富文本、段落编辑、round-trip
 MoSheet M2  已合并（PR #8，df03fae9）：公式重算/错误、数字格式、工作表管理、round-trip
-MoWrite M2  本 PR：3×3 表格渲染/cell 编辑、真实 PNG/JPEG、native 全篇 PDF
+MoWrite M2  已合并（PR #9，6103c919）：3×3 表格、cell 编辑、真实 PNG/JPEG、native PDF
+MoSlide M3  本 PR：真实 bar/line/pie 图表、插入/数据编辑、切换、演讲者备注
 ```
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
 与 MoWrite 三个工作区之间切换，每个工作区各自保留文档、选择、dirty、保存路径
 与历史；这不是完整的多文档 `DocumentSession` 重构，M0/M1 只建立后续可扩展的
 文档类型接缝，后续里程碑继续沿用同一壳与状态隔离。
+
+![MoSlide M3](docs/images/moslide-m3.png)
+
+上图为真实 offscreen Skia 渲染的 MoSlide M3（2160×1440）：中间画布显示从
+`fixtures/mooffice-demo.pptx` 真实 chart part 解析出的 bar 图表（2 categories
+× 2 series），带选中 frame 与 8 个 handle；右侧同时显示可折叠“图表数据”、
+“切换”与“备注”区域，其中切换为 `Fade / Medium / 5s`，备注为真实 2 段。
+底部状态栏显示图表类型/诊断、切换摘要、备注段数、dirty 与 undo/redo。
+截图由 `tools/screenshot_moslide_m3/` 通过公开 `Msg`/`update` 路径构造，
+渲染器只消费 `MoChart` DTO，不使用占位图。原始 JSON 见
+[`docs/evidence/moslide-m3-screenshot-skia.json`](docs/evidence/moslide-m3-screenshot-skia.json)，
+尺寸/SHA-256/OCR/像素检查见
+[`docs/evidence/moslide-m3-screenshot-checks.txt`](docs/evidence/moslide-m3-screenshot-checks.txt)。
 
 ![MoSlide M2](docs/images/moslide-m2.png)
 
@@ -103,7 +118,62 @@ DOCX 经 native `render_docx` + `render_pdf` 生成。截图由
 `使用范围 A1:E7`、范围选择和 M1 的粗体/`#E2EFDA` 填充同时可见。截图由
 `tools/screenshot_sheet_m2/` 通过公开 `Msg`/`update` 路径构造，不使用占位图。
 
-### MoSlide M2
+### MoSlide M3
+
+- **图表 DTO 与关系解析**：`engines/pptx/` 是唯一 import
+  `moonbitlang/pptx`、`moonbitlang/chart`、`moonbitlang/notes` 与
+  `pagelayout` 的包。打开 deck 时先由 slide shape 找到
+  `GraphicFrameContent::ChartContent(rid)`，再通过该 slide part 的
+  relationships 解析到 `ppt/charts/chartN.xml`，最后把 chart part 转成
+  MoOffice-owned `MoChart`：`kind`（`Bar` / `Line` / `Pie` /
+  `Unsupported`）、标题、categories、series（label + values）、shape frame、
+  bar 方向、诊断与 part 名。app/editor/renderer 不接触 `Chart` 或
+  `XmlElement`。
+- **真实数据提取**：categories 与 values 同时支持 `<c:strLit>` /
+  `<c:strCache>` / `<c:numLit>` / `<c:numCache>` 的 `<c:pt><c:v>`；
+  `<c:strRef>` / `<c:numRef>` 优先读 cache。点按显式 `idx` 排序，稀疏 cache
+  不会错位。只承诺 bar/line/pie；其他 chart 类型保留 shape frame 与原始
+  part，显示“暂不支持此图表类型”的可读占位。chart part 缺失、关系断裂或
+  XML 损坏时仍保留 frame 并在 DTO/状态栏显示诊断，不会让整份 deck 打开失败。
+- **DTO-only 渲染**：`editors/moslide/chart_renderer.mbt` 只消费 `MoChart`。
+  Bar 按 max value 归一化并支持多 series；Line 绘制折线 + 数据点；Pie 使用
+  series[0] 的 values 绘制扇区；包含标题、坐标轴、网格、legend 与类别/数值
+  文本。图表内容超出 frame 时 `push_clip`/`pop_clip` 裁剪，不画到幻灯片外。
+  主画布、左侧缩略图与截图使用同一套 DTO 绘制路径；选中图表时复用普通
+  shape 的 frame、8 个 handle、拖动/缩放/删除/复制/z-order 与 50 步 undo。
+- **插入图表**：工具栏提供“插入柱图 / 插入折线 / 插入饼图”，分别使用内置
+  bar/line/pie 示例数据。插入调用
+  `Presentation::add_chart_mut(... embed_data=data)`，生成真实 chart part、
+  关系、content type 与 `<p:graphicFrame>`，并附带与 DTO 一致的 embedded
+  workbook；frame 默认居中、尺寸合理，插入后立即选中，可 undo/redo。
+- **图表数据检查器**：右侧可折叠“图表数据”可编辑标题、categories、每个
+  series 的 label/values，并支持增加/删除 category 与 series。非法数字和
+  “至少一个系列”等错误在 UI 中可读地阻止提交，不修改文档；取消恢复原
+  draft。提交后按当前 kind 重建真实 chart：
+  删除旧 chart shape，在相同 frame 与 z-order 插入新 chart，并删除不再被
+  引用的旧 chart part。重建会**重置图表样式**（PowerPoint 自定义样式/主题
+  颜色不保留），这一限制在 UI 与本文档中明确显示；测试断言只存在一个可见
+  图表，保存/重开后 categories、series label、values 与 frame 一致。
+- **切换 DTO**：读取已有 `<p:transition>` 为 `MoTransition`，支持
+  `NoTransition` / `Fade` / `Push` / `Wipe`、方向（Left/Right/Up/Down）、
+  speed（Slow/Medium/Fast）与 auto-advance 秒数。其他 typed/unknown
+  切换进入 `Unsupported(label)`，UI 显示“未识别切换”，不设置时不破坏原始
+  XML。检查器只作用于 current slide，设置可 undo/redo，保存/重开后 typed
+  transition 仍可读。M3 不播放动画。
+- **演讲者备注 DTO**：通过 slide relationships 的
+  `rt_notes_slide` 找到 notesSlide，读取 body 占位符的纯文本段落为
+  `MoNotes`，不塞进 shape。右侧“备注”文本区支持多行输入、Enter 分段；
+  `set_notes_mut` 写回并正确创建 notes master、notesSlide 与关系。切换
+  slide/shape、保存前提交 pending 文本；备注编辑可 undo/redo，保存/重开后
+  段落逐段一致。M3 只承诺纯文本，不承诺 notes 富文本/项目符号。
+- **PDF 边界**：不含 graphic frame 的 deck 继续走 native
+  `pagelayout` PDF 路径；检测到 chart 或 table 时在写出前返回精确
+  `Unsupported`，状态栏显示“PDF 导出不支持图表/表格”，不会生成半截或空
+  PDF。wasm-gc 保持同形 stub 与“PDF 导出仅 native”提示。
+- **动画边界**：M3 未实现动画播放或完整时间线编辑；typed timeline 写出留到
+  M4。回开既有 `<p:timing>` 只保留在 `Slide.extension`，不承诺再次编辑。
+
+### MoSlide M2（回归保留）
 
 - **真实图片**：`engines/pptx/` 读取 slide 的 relationships 与 OPC media part，
   把 PNG/JPEG 原始 bytes、MIME、part 名、像素尺寸和 `a:srcRect` crop 解析为
@@ -367,12 +437,14 @@ DOCX 经 native `render_docx` + `render_pdf` 生成。截图由
 - MoSheet 的 grid/viewport/范围数学在 `editors/mosheet/`，XLSX 适配在
   `engines/xlsx/`；app/view 不接触 mbtexcel 类型。
 
-### MoSlide M2 与 M0/M1 回归
+### MoSlide M3 后的 M2/M1/M0 回归
 
 MoSlide M0/M1 基础行为保持可用：demo 与 CLI `.pptx` 打开、真实内容缩略图、自绘
 slide canvas、shape 选择与 8 handles、拖动/缩放、复制/层级、任意文本 shape 原位
 编辑、格式命令、shape/slide 管理、有界 undo/redo 和保存重开均未回退。M2 在此
-基础上增加真实 PNG/JPEG、multi-run 富文本和 native PDF；M2 截图见
+基础上增加真实 PNG/JPEG、multi-run 富文本和 native PDF；M3 保留这些路径并新增
+图表、切换与备注。M3 截图见
+[`docs/images/moslide-m3.png`](docs/images/moslide-m3.png)，M2 截图见
 [`docs/images/moslide-m2.png`](docs/images/moslide-m2.png)，M1 历史截图见
 [`docs/images/moslide-m1.png`](docs/images/moslide-m1.png)。
 
@@ -385,15 +457,22 @@ platform entrypoint -> app -> editors/moslide -> engines/pptx -> moonbitlang/ppt
                     -> editors/mowrite -> engines/docx  -> docx2html/pagelayout
 ```
 
-- `engines/pptx/` 是唯一 import `moonbitlang/pptx@0.2.1` 的 PPTX 包；公开
-  `MoSlide`、`MoShape`、`MoParagraph`、`MoRun`、`MoImage`、`MoFrame`、
-  `PptxDocument` 等 DTO，以及
+- `engines/pptx/` 是唯一 import `moonbitlang/pptx@0.2.1`、
+  `moonbitlang/chart`、`moonbitlang/notes` 与 `pagelayout` 的 PPTX 包；公开
+  `MoSlide`、`MoShape`、`MoParagraph`、`MoRun`、`MoImage`、`MoChart`、
+  `MoTransition`、`MoNotes`、`MoFrame`、`PptxDocument` 等 DTO，以及
   `load` / `save` / `save_bytes` / `edit_run` / `format_run` /
-  `insert_paragraph_after` / `insert_picture` 等操作。`MoImage` 携带 media
-  bytes、MIME、part 名、像素尺寸、crop 与诊断，renderer 不需要重新解析 PPTX。
+  `insert_paragraph_after` / `insert_picture` / `insert_chart` /
+  `replace_chart_data` / `set_transition` / `set_notes` 等操作。
+  `MoImage` 携带 media bytes、MIME、part 名、像素尺寸、crop 与诊断；
+  `MoChart` 携带 kind/title/categories/series/frame/诊断，renderer 不需要
+  重新解析 PPTX 或 chart XML。
 - `engines/pdf_export/` 是唯一 import `pagelayout/pptx` 与 `pagelayout/pdf`
   的 native PDF seam；只接收当前内存 PPTX bytes 并返回 `MoPdfResult`（bytes、
-  pages、font substitutions）。layout 与 render 共用一个 `FontRegistry`。
+  pages、font substitutions）。layout 与 render 共用一个 `FontRegistry`；
+  检测到 chart/table `graphicFrame` 时在调用 layout 前返回精确
+  `Unsupported("pagelayout PPTX 不支持 graphicFrame（图表/表格）")`，不写
+  半截 PDF。
 - `engines/xlsx/` 是唯一 import `moonbitlang/mbtexcel@0.4.1` 的包，公开
   MoOffice-owned DTO：`MoWorkbook`、`MoSheet`、`MoCell`、`MoCellAddress`、
   `MoCellKind`、`MoCellStyle`、`MoNumberFormat`、`MoCalcError`、
@@ -448,10 +527,13 @@ moon run linux_skia --target native -- fixtures/mooffice-demo.pptx
 moon run linux_skia --target native
 ```
 
-MoSlide PDF 证据导出（也用于 CLI 的 `pdfinfo`/`pdftoppm` 验证）：
+MoSlide M2 非图表 PDF 回归证据（也用于 CLI 的 `pdfinfo`/`pdftoppm`
+验证；M3 含图表/表格 deck 会明确返回 `Unsupported`）：
 
 ```sh
 moon run tools/pdf_export_demo --target native
+pdfinfo docs/evidence/moslide-m2.pdf
+pdftoppm -f 1 -l 1 -png -r 144 docs/evidence/moslide-m2.pdf docs/evidence/moslide-m2-page
 ```
 
 MoWrite M2 PDF 证据导出（含一条已编辑的表格 cell）：
@@ -502,9 +584,14 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon run tools/docx_fixture --target native
 ```
 
 `fixtures/mooffice-demo.pptx` 由 `tools/fixture/` 通过 engine demo builder
-生成：两页幻灯片，含真实 PNG（`ppt/media/image1.png`，带 6%/4% crop 与旋转）
-和真实 JPEG（`ppt/media/image2.jpeg`，带旋转与水平翻转）、CJK 三 run 富文本、
-段落对齐/字号/颜色差异，以及矩形/线条/旋转等回归 shape。
+生成：五页幻灯片。前两页保留 M2 的真实 PNG（`ppt/media/image1.png`，带
+6%/4% crop 与旋转）和真实 JPEG（`ppt/media/image2.jpeg`，带旋转与水平翻转）、
+CJK 三 run 富文本、段落对齐/字号/颜色差异，以及矩形/线条/旋转等回归 shape；
+后三页分别内嵌真实 bar chart（2 categories × 2 series）、line chart
+（3 categories × 1 series）与 pie chart（4 categories），每个 chart 都有
+`ppt/charts/chartN.xml`、slide relationship、`<p:graphicFrame>` 和真实
+embedded workbook。bar 页带 `Fade / Medium / 5000 ms` 切换，bar 页 notes
+part 有 2 段演讲者备注。
 `fixtures/mooffice-demo.xlsx` 含两个 sheet、CJK 文本、数字、布尔、`=SUM(...)`
 公式与带填充/粗体的 header row；生成器在 `tools/xlsx_fixture/`。
 `fixtures/mooffice-sheet.xlsx` 同时覆盖 MoSheet M1 与 M2：`M1 证据` sheet
@@ -531,14 +618,16 @@ bytes 来自内置 assets，不依赖网络。
 
 ### 测试与检查
 
-本分支在 Linux 上实际运行并通过：
+本分支在 Linux 上实际运行并通过。CI 使用
+`MOUI_SKIA_DISABLE_PREBUILD_SKIA=1`；本机 headless 为绕过 Skia release stub
+下载实际使用 `MOUI_SKIA_STUB_MODE=build`，两者都不打开原生窗口：
 
 ```sh
-MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon check --deny-warn
-MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon check --target wasm-gc --deny-warn
+MOUI_SKIA_STUB_MODE=build moon check --deny-warn
+MOUI_SKIA_STUB_MODE=build moon check --target wasm-gc --deny-warn
 moon fmt
 moon fmt --check
-MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
+MOUI_SKIA_STUB_MODE=build moon test \
   -p moui-mbt/mooffice_pptx \
   -p moui-mbt/mooffice_pdf_export \
   -p moui-mbt/mooffice_xlsx \
@@ -550,7 +639,18 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
   --target native
 ```
 
-native 测试门禁结果为 **139 passed / 0 failed**。MoSheet M2 新增覆盖包括：
+native 测试门禁结果为 **157 passed / 0 failed**。MoSlide M3 新增覆盖包括：
+chart slide relationship → chart part 映射、bar/line/pie 的 plot kind 与
+literal/cache/ref 数据提取、idx 排序、unsupported 图表保留 frame 与可读诊断、
+损坏 chart part 不导致整份 deck 打开失败；bar/line/pie DTO-only 渲染产生
+非空像素/多色 fill/path/扇区与裁剪命令；插入 bar chart 后立即选中、undo/redo、
+保存重开后 categories/series/frame 一致；编辑标题/categories/values、增加
+category/series 后只保留一个可见 chart，frame/z-order 保持，保存重开数据一致；
+非法数字阻止提交/保存且不修改原数据；Fade 读取、Push/Wipe 与方向/speed/
+auto-advance 设置、undo/redo、保存重开与清除；notes 2 段读取、编辑为 3 段、
+undo/redo、切换 slide 前提交、保存重开逐段一致；非图表 deck native PDF 仍成功
+（2 页/%PDF-），含 chart deck 返回可读 `Unsupported` 且不写 PDF。MoSheet M2
+回归覆盖包括：
 三 sheet fixture、同表链式/绝对/quoted 跨表公式、cached `999` 被 fresh `102`
 替换、编辑依赖 cell 后链式与跨表结果立即更新、undo/redo 恢复公式与显示值、
 除零/非法引用/解析错误、`D4=D4+1` 循环检测与 `cycle=true`、4096 公式重算
@@ -599,6 +699,28 @@ MoSheet 会话后的 MoSlide 回归。
 门禁使用上面的 headless native 包列表。
 
 ### 截图
+
+MoSlide M3：
+
+```sh
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+MOUI_SKIA_STUB_MODE=build LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+  moui agent screenshot --project "$PWD" --app tools/screenshot_moslide_m3 \
+    --out docs/images/moslide-m3.png --width 1080 --height 720 --json
+```
+
+本机用 `MOUI_SKIA_STUB_MODE=build` 与已安装 `libvulkan.so.1` 的本地链接别名，
+offscreen 路径成功生成 `docs/images/moslide-m3.png`（2160×1440，
+`renderer=skia`，`diagnostics=[]`）。原始 JSON 见
+[`docs/evidence/moslide-m3-screenshot-skia.json`](docs/evidence/moslide-m3-screenshot-skia.json)，
+尺寸/SHA-256/OCR/像素检查见
+[`docs/evidence/moslide-m3-screenshot-checks.txt`](docs/evidence/moslide-m3-screenshot-checks.txt)。
+截图通过公开 `Msg`/`update` 选中第 3 页真实 bar chart，打开切换与备注区；
+像素检查确认两 series 颜色 `#2978D6` 79,596 px 与 `#ED6E2E` 50,820 px，
+chart 内部 132,916 个饱和像素，且选中 frame 的 8 个 handle 均存在。
+产物 SHA-256 为
+`a8a8120a2739b3ba5a56fafa07ef4ced1db57c36572cde524d3b0e8c94b8ff09`。
 
 MoSlide M2：
 
@@ -762,6 +884,28 @@ anchor 后用两个 `Shift+ArrowUp` 和三个 `Shift+ArrowLeft` 扩展到 `A3:D5
 
 ### 往返验证
 
+- MoSlide M3 adapter 测试逐张解析 checked-in demo 的第 3/4/5 页，断言 chart
+  `GraphicFrameContent.ChartContent(rid)` 经 slide relationships 找到真实
+  `ppt/charts/chartN.xml`；bar/line/pie plot kind、categories、series label 与
+  values 都来自 inline literal/cache（测试另有 `strRef`/`numRef` cache
+  用例），且 idx 排序后 categories/values 对齐。unsupported 图表与损坏 chart
+  part 保留 frame、part 名与可读 diagnostic，不丢 shape。
+- 插入图表测试使用工具栏等价消息插入 bar chart，断言新 shape 为 Chart 且立即
+  选中、DTO 数据与 embedded workbook 一致；undo 后 chart 消失、redo 后恢复；
+  保存并重新 `PptxDocument::load`，断言 categories、series label/values 与
+  frame 全部一致。
+- 数据编辑测试把标题改为 `M3 编辑图表`，增加 category 与 series，修改
+  categories/values 后提交；断言 slide 上只有一个可见 chart、frame/z-order
+  保持、保存重开后 categories/series label/values/frame 一致。非法数字输入
+  被拒绝且不提交，取消恢复原 categories。重建 chart 的样式重置在 UI 与本文
+  明确记录。
+- 切换测试读取 demo bar 页的 `Fade / Medium / 5000 ms / on-click=false`；设置
+  `Push / Left / Fast / 3s` 与 click，undo/redo 后保存重开仍可读；再清除为
+  `NoTransition` 并保存重开。未知 typed 切换只显示“未识别切换”，不主动
+  重写原始 XML。
+- 备注测试读取 bar 页 notes part 的 2 段纯文本，编辑为 3 段并提交；undo/redo、
+  切换 slide 前提交 pending 文本、保存重开后逐段一致；首次写 notes 时
+  notes master/notesSlide/关系由 `set_notes_mut` 创建。
 - adapter/app 测试加载 checked-in demo，断言 slide 1 的 PNG 与 slide 2 的 JPEG
   DTO 都带真实 media bytes、`image/png`/`image/jpeg` MIME、像素尺寸、crop、
   rotation/flip；保存后重新 `PptxDocument::load`，断言 bytes、关系和 crop 不变。
@@ -872,6 +1016,24 @@ full-fidelity XLSX 编辑。
 
 ### 已知限制
 
+- MoSlide M3 只支持 bar/line/pie。chartEx、SmartArt、3D/散点/气泡/股票图及
+  其他 plot 类型保留为 `Unsupported` shape 与原始 chart part，UI 显示可读占位
+  与诊断，不崩溃、不丢 frame，但不渲染假数据。
+- 图表数据编辑采用“同 frame 重建 chart shape”而不是原地 replace chart part；
+  因此 **图表样式会被重置**，PowerPoint 自定义样式/主题颜色不保留。重建后
+  只保留一个可见 chart，数据、frame 与 z-order 有测试断言；UI 与 README
+  均明确该限制。
+- M3 不承诺 chart 富格式编辑（坐标轴样式、数据标签、主题、3D 效果等），也不
+  提供原生文件对话框。图表标题只能编辑纯文本；unsupported 图表不可编辑数据。
+- 切换只覆盖 None/Fade/Push/Wipe 与方向/speed/auto-advance；不播放切换动画。
+  动画/timeline 留到 M4，回开既有 `<p:timing>` 只保留在
+  `Slide.extension`，不承诺再次编辑。
+- 演讲者备注只支持纯文本段落；不承诺 notes 富文本、项目符号、图片或
+  notes master 版式编辑。读取按 slide relationships 映射到当前 slide。
+- PDF 导出不支持 `pagelayout` 的 graphic frame（chart/table 等）：检测到
+  chart/table 时在写出前返回精确 `Unsupported`，UI 显示“PDF 导出不支持
+  图表/表格”，不会生成半截或空 PDF。不含 graphic frame 的 M2 deck 仍走
+  native PDF 并保留 `pdfinfo`/`pdftoppm` 证据。
 - MoSlide M2 是 **run 级富文本**：工具栏格式和输入只作用于当前选中的 run，
   不支持跨 run 的文字范围选择或范围格式化；每个 run 可通过右侧文字检查器编辑。
 - MoSlide 的 Enter 生成新段落（继承当前段落/run 属性），退格不跨段落合并；
@@ -948,7 +1110,7 @@ full-fidelity XLSX 编辑。
 GitHub Actions 在 push/PR 上安装 pinned MoonBit 工具链，设置
 `MOUI_SKIA_DISABLE_PREBUILD_SKIA=1`，依次运行 native `moon check --deny-warn`、
 wasm-gc check、八个 headless 包的 native `moon test`（含
-`moui-mbt/mooffice_pdf_export`）与 `moon fmt --check`。
+`moui-mbt/mooffice_pdf_export`，本 PR 为 157 个测试）与 `moon fmt --check`。
 工作流沿用 M0/M1 的既有 CI 并扩展测试包；CI 不打开原生窗口、不运行 offscreen
 Skia 截图。Linux runner 会安装 Wayland/X11/headless window build 依赖；真实
 Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测试是主要
@@ -957,15 +1119,35 @@ Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测�
 ## English Summary
 
 MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1/M2, MoSheet
-M0/M1/M2, and MoWrite M0/M1 are merged. MoSheet M2 was merged by PR #8 at
-`df03fae995b28787c2fb36d232f4c6d888009234`, so there is no active
-`wzzc-dev/mooffice-sheet-m2` branch. The current baseline is
-`main@df03fae9`, and the default startup remains MoSlide. This
-`wzzc-dev/mooffice-mowrite-m2` PR delivers **MoWrite M2** in the same shell:
-real table DTOs and pagelayout geometry, table-cell selection and run-level
-text/format editing with splice save/reopen, real embedded PNG/JPEG rendering
-with byte-for-byte media and relationship preservation, and native-only
-full-document PDF export.
+M0/M1/M2, and MoWrite M0/M1/M2 are merged. MoWrite M2 was merged by PR #9 at
+`6103c919eac7e6664a33f50e5a68084a0f5fe46f`. The current baseline is
+`main@6103c919`, and the default startup remains MoSlide. This
+`wzzc-dev/mooffice-moslide-m3` PR delivers **MoSlide M3** in the same shell:
+real bar/line/pie chart parts with slide-relationship mapping and DTO-only
+rendering, chart insert/rebuild with embedded workbooks and editable
+categories/series, typed Fade/Push/Wipe transitions, and plain-text speaker
+notes, all with 50-step undo/redo and save/reopen round-trips.
+
+`engines/pptx` remains the only package importing `@pptx`, `@chart`, `@notes`,
+or `pagelayout`; `MoChart` carries kind/title/categories/series/frame/
+diagnostic, `MoTransition` carries kind/direction/speed/auto-advance, and
+`MoNotes` carries plain-text paragraphs. The chart renderer, canvas, thumbnails
+and screenshot consume `MoChart` only. Chart parts are resolved from each
+slide's chart `GraphicFrameContent(rid)` relationship; inline literals and
+`strRef`/`numRef` caches are extracted, and unsupported/corrupt charts keep
+their frame with a readable diagnostic instead of crashing the deck. The
+fixture has five slides including bar (2x2), line (3x1), pie (4x1) charts,
+a Fade/Medium/5000 ms transition, and two notes paragraphs. Chart-data edits
+rebuild the chart shape at the same frame/z-order (only one visible chart,
+old part removed when unreferenced), but explicitly reset PowerPoint chart
+styles. PDF export keeps the non-chart deck working and returns a precise
+`Unsupported` graphic-frame error for chart/table decks without writing a
+partial PDF. Animation XML remains non-editable until M4.
+
+MoWrite M2 remains regression-covered: real table DTOs and pagelayout
+geometry, table-cell selection and run-level text/format editing with splice
+save/reopen, real embedded PNG/JPEG rendering with byte-for-byte media and
+relationship preservation, and native-only full-document PDF export.
 
 `engines/docx` remains the only package importing docx2html/pagelayout and
 exposes MoOffice-owned table, image and PDF DTOs. The fixture is a
@@ -989,15 +1171,17 @@ including the edited cell), and `pdftoppm` (1224x1584 page with real image/
 border pixels). The wasm-gc stub has the same DTO/API shape but reports
 "PDF 导出仅 native" instead of faking success.
 
-The eight-package native headless gate passes 139/139 tests; native and
+The eight-package native headless gate passes 157/157 tests; native and
 wasm-gc `moon check --deny-warn` and `moon fmt --check` pass. The real
 2160x1440 offscreen Skia capture has `renderer=skia`, `diagnostics=[]`, and
-SHA-256 `f648e636cca90f426bf5b0bee174f02b8c7eac8faf80c7a96f0af3e5befe52cd`,
-with evidence in `docs/evidence/mowrite-m2.json`, `mowrite-m2.pdf`, and
-`mowrite-m2-page-3.png`. Known limits are M2 table editing without
+SHA-256 `a8a8120a2739b3ba5a56fafa07ef4ced1db57c36572cde524d3b0e8c94b8ff09`,
+with evidence in `docs/evidence/moslide-m3-screenshot-skia.json` and
+`docs/evidence/moslide-m3-screenshot-checks.txt`. Known limits are M3 chart
+types limited to bar/line/pie, chart rebuild style reset, graphic-frame PDF
+unsupported, and non-editable animation XML; M2 table editing without
 row/column/merge/width editing, read-only merged-cell geometry, read-only
 images without insert/replace/crop/floating placement, only PNG/JPEG raster
 support, native-only DOCX I/O and PDF export under wasm-gc, and no claim of
-full DOCX/PDF fidelity. MoSlide M0/M1/M2, MoSheet M0/M1/M2, and MoWrite M0/M1
+full DOCX/PDF fidelity. MoSlide M0/M1/M2, MoSheet M0/M1/M2, and MoWrite M0/M1/M2
 remain regression-covered. The PR is open for owner review and must not be
 merged by the worker.

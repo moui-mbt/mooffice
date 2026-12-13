@@ -749,6 +749,11 @@ fn draw_shape(
     None => ()
   }
   match shape.kind {
+    @engine.Chart =>
+      match shape.chart {
+        Some(chart) => draw_chart(ctx, chart, rect)
+        None => draw_placeholder(ctx, "图表数据缺失", rect)
+      }
     @engine.Image =>
       match shape.image {
         Some(image) =>
