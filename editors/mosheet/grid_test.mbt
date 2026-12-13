@@ -138,6 +138,9 @@ fn metric_test_sheet() -> @engine.MoSheet {
       last_col: 0,
       empty: true,
     },
+    charts: [],
+    conditional_formats: [],
+    freeze_panes: @engine.MoFreezePanes::none(),
   }
 }
 

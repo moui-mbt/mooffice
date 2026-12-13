@@ -892,18 +892,32 @@ fn draw_cell_text_with(
   cell : @engine.MoCell,
   rect : @core.Rect,
   zoom : Double,
+  color_override~ : @core.Color? = None,
+  bold_override~ : Bool? = None,
+  italic_override~ : Bool? = None,
+  size_override~ : Double? = None,
 ) -> Unit {
   let text = cell.formatted_display
   if text == "" {
     return
   }
-  let size_pt = match cell.style.font_size_pt {
+  let size_pt = match size_override {
     Some(size) => size
-    None => 12.0
+    None =>
+      match cell.style.font_size_pt {
+        Some(size) => size
+        None => 12.0
+      }
   }
   let size = (size_pt * 4.0 / 3.0 * zoom).max(8.0)
-  let weight = if cell.style.bold { 700 } else { 400 }
-  let italic = cell.style.italic
+  let weight = match bold_override {
+    Some(bold) => if bold { 700 } else { 400 }
+    None => if cell.style.bold { 700 } else { 400 }
+  }
+  let italic = match italic_override {
+    Some(value) => value
+    None => cell.style.italic
+  }
   let font = @core.FontSpec::new(
     families=@core.FontFamilyStack::new([
       match cell.style.font_family {
@@ -917,22 +931,26 @@ fn draw_cell_text_with(
     weight~,
     style=if italic { @core.FontStyle::Italic } else { @core.FontStyle::Normal },
   )
-  let color = if cell.kind == @engine.ErrorCell || cell.has_error() {
-    @core.Color::rgba(r=0.82, g=0.16, b=0.16)
-  } else {
-    match cell.style.font_color_hex {
-      Some(hex) =>
-        match style_fill(hex) {
-          Some(value) => value
-          None => @core.Color::rgba(r=0.12, g=0.15, b=0.20)
+  let color = match color_override {
+    Some(value) => value
+    None =>
+      if cell.kind == @engine.ErrorCell || cell.has_error() {
+        @core.Color::rgba(r=0.82, g=0.16, b=0.16)
+      } else {
+        match cell.style.font_color_hex {
+          Some(hex) =>
+            match style_fill(hex) {
+              Some(value) => value
+              None => @core.Color::rgba(r=0.12, g=0.15, b=0.20)
+            }
+          None =>
+            if cell.kind == @engine.Formula {
+              @core.Color::rgba(r=0.10, g=0.34, b=0.62)
+            } else {
+              @core.Color::rgba(r=0.12, g=0.15, b=0.20)
+            }
         }
-      None =>
-        if cell.kind == @engine.Formula {
-          @core.Color::rgba(r=0.10, g=0.34, b=0.62)
-        } else {
-          @core.Color::rgba(r=0.12, g=0.15, b=0.20)
-        }
-    }
+      }
   }
   let align = match cell.style.align {
     Some("center") => @core.TextAlign::TextCenter
@@ -968,6 +986,7 @@ fn draw_headers_with(
   metrics : SheetMetrics,
   viewport : GridViewport,
   frame : @core.Rect,
+  sheet : @engine.MoSheet,
   first_row : Int32,
   last_row : Int32,
   first_col : Int32,
@@ -1021,7 +1040,7 @@ fn draw_headers_with(
   )
   let mut col = first_col
   while col <= last_col {
-    let rect = cell_rect_with(metrics, viewport, 1, col)
+    let rect = cell_rect_frozen(metrics, viewport, sheet, 1, col)
     if col >= range_first_col && col <= range_last_col {
       @views.fill_rect(
         ctx,
@@ -1038,7 +1057,7 @@ fn draw_headers_with(
   }
   let mut row = first_row
   while row <= last_row {
-    let rect = cell_rect_with(metrics, viewport, row, 1)
+    let rect = cell_rect_frozen(metrics, viewport, sheet, row, 1)
     if row >= range_first_row && row <= range_last_row {
       @views.fill_rect(
         ctx,
@@ -1055,7 +1074,7 @@ fn draw_headers_with(
   }
   col = first_col
   while col <= last_col {
-    let rect = cell_rect_with(metrics, viewport, 1, col)
+    let rect = cell_rect_frozen(metrics, viewport, sheet, 1, col)
     let x = frame.origin.x + rect.origin.x
     if x >= frame.origin.x + header_width_px - 1.0 &&
       x < frame.origin.x + viewport.width {
@@ -1081,7 +1100,7 @@ fn draw_headers_with(
   }
   row = first_row
   while row <= last_row {
-    let rect = cell_rect_with(metrics, viewport, row, 1)
+    let rect = cell_rect_frozen(metrics, viewport, sheet, row, 1)
     let y = frame.origin.y + rect.origin.y
     if y >= frame.origin.y + header_height_px - 1.0 &&
       y < frame.origin.y + viewport.height {
@@ -1251,6 +1270,69 @@ pub fn draw_sheet(
 }
 
 ///|
+fn draw_sheet_cell_at(
+  ctx : @views.PaintContext,
+  sheet : @engine.MoSheet,
+  metrics : SheetMetrics,
+  viewport : GridViewport,
+  frame : @core.Rect,
+  row : Int32,
+  col : Int32,
+) -> Unit {
+  let cell_local = cell_rect_frozen(metrics, viewport, sheet, row, col)
+  let rect = @core.Rect::new(
+    x=frame.origin.x + cell_local.origin.x,
+    y=frame.origin.y + cell_local.origin.y,
+    width=cell_local.size.width,
+    height=cell_local.size.height,
+  )
+  match sheet.cell(row, col) {
+    Some(cell) => {
+      match cell.style.fill_hex {
+        Some(hex) =>
+          match style_fill(hex) {
+            Some(fill) => @views.fill_rect(ctx, rect, fill)
+            None => ()
+          }
+        None => ()
+      }
+      let (font_color, bold) = draw_cell_conditional(
+        ctx,
+        sheet,
+        cell,
+        row,
+        col,
+        rect,
+        viewport.zoom,
+      )
+      draw_cell_text_with(
+        ctx,
+        cell,
+        rect,
+        viewport.zoom,
+        color_override=font_color,
+        bold_override=if bold { Some(true) } else { None },
+      )
+    }
+    None => ()
+  }
+  draw_grid_line(
+    ctx,
+    rect.origin.x + rect.size.width,
+    rect.origin.y,
+    1.0,
+    rect.size.height,
+  )
+  draw_grid_line(
+    ctx,
+    rect.origin.x,
+    rect.origin.y + rect.size.height,
+    rect.size.width,
+    1.0,
+  )
+}
+
+///|
 pub fn draw_sheet_with(
   ctx : @views.PaintContext,
   workbook : @engine.MoWorkbook,
@@ -1262,6 +1344,7 @@ pub fn draw_sheet_with(
   viewport : GridViewport,
   frame : @core.Rect,
   resize_hover~ : SheetResizeHit? = None,
+  selected_chart~ : Int32? = None,
 ) -> Unit {
   @views.fill_rect(ctx, frame, @core.Color::rgba(r=0.985, g=0.99, b=1.0))
   let sheet = workbook.sheet_at(sheet_index) catch { _ => return () }
@@ -1272,71 +1355,113 @@ pub fn draw_sheet_with(
     width=content_width(viewport),
     height=content_height(viewport),
   )
+  let frozen_rows = sheet.freeze_panes.frozen_rows.max(0)
+  let frozen_cols = sheet.freeze_panes.frozen_cols.max(0)
+  let frozen_width = m3_frozen_width(metrics, sheet)
+  let frozen_height = m3_frozen_height(metrics, sheet)
+  let scroll_area = @core.Rect::new(
+    x=content.origin.x + frozen_width,
+    y=content.origin.y + frozen_height,
+    width=(content.size.width - frozen_width).max(0.0),
+    height=(content.size.height - frozen_height).max(0.0),
+  )
   @views.push_clip(ctx, content)
   @views.fill_rect(ctx, content, @core.Color::white())
-  let (first_row, last_row, first_col, last_col) = visible_range_with(
-    metrics, viewport,
+  @views.pop_clip(ctx)
+  let (first_row, last_row, first_col, last_col) = visible_range_frozen(
+    metrics, viewport, sheet,
   )
+  if scroll_area.size.width > 0.0 && scroll_area.size.height > 0.0 {
+    @views.push_clip(ctx, scroll_area)
+    let mut row = first_row
+    while row <= last_row {
+      if row > frozen_rows {
+        let mut col = first_col
+        while col <= last_col {
+          if col > frozen_cols {
+            draw_sheet_cell_at(ctx, sheet, metrics, viewport, frame, row, col)
+          }
+          col = col + 1
+        }
+      }
+      row = row + 1
+    }
+    @views.pop_clip(ctx)
+  }
+  @views.push_clip(ctx, content)
   let mut row = first_row
   while row <= last_row {
-    let mut col = first_col
-    while col <= last_col {
-      let cell_local = cell_rect_with(metrics, viewport, row, col)
-      let rect = @core.Rect::new(
-        x=frame.origin.x + cell_local.origin.x,
-        y=frame.origin.y + cell_local.origin.y,
-        width=cell_local.size.width,
-        height=cell_local.size.height,
-      )
-      match sheet.cell(row, col) {
-        Some(cell) => {
-          match cell.style.fill_hex {
-            Some(hex) =>
-              match style_fill(hex) {
-                Some(fill) => @views.fill_rect(ctx, rect, fill)
-                None => ()
-              }
-            None => ()
-          }
-          draw_cell_text_with(ctx, cell, rect, viewport.zoom)
-        }
-        None => ()
+    if row <= frozen_rows {
+      let mut col = first_col
+      while col <= last_col {
+        draw_sheet_cell_at(ctx, sheet, metrics, viewport, frame, row, col)
+        col = col + 1
       }
-      draw_grid_line(
-        ctx,
-        rect.origin.x + rect.size.width,
-        rect.origin.y,
-        1.0,
-        rect.size.height,
-      )
-      draw_grid_line(
-        ctx,
-        rect.origin.x,
-        rect.origin.y + rect.size.height,
-        rect.size.width,
-        1.0,
-      )
-      col = col + 1
+    } else if frozen_cols > 0 {
+      let mut col = first_col
+      while col <= last_col && col <= frozen_cols {
+        draw_sheet_cell_at(ctx, sheet, metrics, viewport, frame, row, col)
+        col = col + 1
+      }
+    } else {
+      break
     }
     row = row + 1
+  }
+  for index, chart in sheet.charts {
+    let chart_local = chart_rect_local(metrics, viewport, sheet, chart)
+    let rect = @core.Rect::new(
+      x=frame.origin.x + chart_local.origin.x,
+      y=frame.origin.y + chart_local.origin.y,
+      width=chart_local.size.width,
+      height=chart_local.size.height,
+    )
+    let selected = match selected_chart {
+      Some(value) => value == index
+      None => false
+    }
+    // A chart anchored in the scrollable area must never paint over the
+    // frozen rows/columns. Charts anchored inside a frozen band keep the
+    // content clip so they are still visible.
+    let chart_clip = if chart.frame.anchor.row <= frozen_rows ||
+      chart.frame.anchor.col <= frozen_cols {
+      content
+    } else {
+      scroll_area
+    }
+    @views.push_clip(ctx, chart_clip)
+    draw_chart_dto(ctx, chart, rect, viewport.zoom, selected)
+    @views.pop_clip(ctx)
   }
   let (range_first_row, range_first_col, range_last_row, range_last_col) = range_bounds(
     anchor_row, anchor_col, active_row, active_col,
   )
   if range_first_row != range_last_row || range_first_col != range_last_col {
+    let first_local = cell_rect_frozen(
+      metrics, viewport, sheet, range_first_row, range_first_col,
+    )
+    let last_local = cell_rect_frozen(
+      metrics, viewport, sheet, range_last_row, range_last_col,
+    )
+    let left = (frame.origin.x + first_local.origin.x).min(
+      frame.origin.x + last_local.origin.x,
+    )
+    let top = (frame.origin.y + first_local.origin.y).min(
+      frame.origin.y + last_local.origin.y,
+    )
+    let right = (frame.origin.x + first_local.origin.x + first_local.size.width).max(
+      frame.origin.x + last_local.origin.x + last_local.size.width,
+    )
+    let bottom = (frame.origin.y +
+    first_local.origin.y +
+    first_local.size.height).max(
+      frame.origin.y + last_local.origin.y + last_local.size.height,
+    )
     let selection = @core.Rect::new(
-      x=frame.origin.x +
-        header_width_px +
-        metrics.col_left(range_first_col) -
-        viewport.scroll_x,
-      y=frame.origin.y +
-        header_height_px +
-        metrics.row_top(range_first_row) -
-        viewport.scroll_y,
-      width=metrics.col_left(range_last_col + 1) -
-        metrics.col_left(range_first_col),
-      height=metrics.row_top(range_last_row + 1) -
-        metrics.row_top(range_first_row),
+      x=left,
+      y=top,
+      width=(right - left).max(0.0),
+      height=(bottom - top).max(0.0),
     )
     @views.fill_rect(
       ctx,
@@ -1350,7 +1475,9 @@ pub fn draw_sheet_with(
       1.5,
     )
   }
-  let active_local = cell_rect_with(metrics, viewport, active_row, active_col)
+  let active_local = cell_rect_frozen(
+    metrics, viewport, sheet, active_row, active_col,
+  )
   let active_rect = @core.Rect::new(
     x=frame.origin.x + active_local.origin.x,
     y=frame.origin.y + active_local.origin.y,
@@ -1379,6 +1506,7 @@ pub fn draw_sheet_with(
     metrics,
     viewport,
     frame,
+    sheet,
     first_row,
     last_row,
     first_col,
@@ -1389,6 +1517,30 @@ pub fn draw_sheet_with(
     range_last_col,
     resize_hover~,
   )
+  if frozen_rows > 0 {
+    @views.fill_rect(
+      ctx,
+      @core.Rect::new(
+        x=frame.origin.x + header_width_px,
+        y=frame.origin.y + header_height_px + frozen_height - 1.0,
+        width=content.size.width,
+        height=2.0,
+      ),
+      @core.Color::rgba(r=0.10, g=0.48, b=0.91, a=0.55),
+    )
+  }
+  if frozen_cols > 0 {
+    @views.fill_rect(
+      ctx,
+      @core.Rect::new(
+        x=frame.origin.x + header_width_px + frozen_width - 1.0,
+        y=frame.origin.y + header_height_px,
+        width=2.0,
+        height=content.size.height,
+      ),
+      @core.Color::rgba(r=0.10, g=0.48, b=0.91, a=0.55),
+    )
+  }
   @views.fill_rect(
     ctx,
     @core.Rect::new(

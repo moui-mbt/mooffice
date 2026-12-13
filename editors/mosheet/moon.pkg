@@ -1,6 +1,8 @@
 import {
   "wzzc-dev/moui/views",
   "wzzc-dev/moui/core",
+  "moonbitlang/core/string",
+  "moonbitlang/core/math",
 }
 
 #cfg(target="native")
