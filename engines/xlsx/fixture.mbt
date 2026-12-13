@@ -320,3 +320,248 @@ pub fn sheet_fixture_bytes() -> FixedArray[Byte] raise MoXlsxError {
   }
   bytes.to_fixedarray()
 }
+
+///|
+/// Adds a real M3 evidence sheet to the M0/M1/M2 workbook. The sheet keeps
+/// CJK labels, live numeric cells, three chart parts, four conditional-format
+/// rules and a frozen first row/column.
+fn fixture_m3_evidence_sheet(
+  workbook : @xlsx.Workbook,
+) -> Int32 raise MoXlsxError {
+  let sheet = workbook.add_sheet("M3 图表与条件格式") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  let index = workbook.sheets().length() - 1
+  let header_style = fixture_header_style(workbook)
+  let note_style = fixture_note_style(workbook)
+
+  let table_rows : Array[(String, Double, Double)] = [
+    ("华东", 120.0, 80.0),
+    ("华南", 95.0, 105.0),
+  ]
+  let headers = [("A1", "类别"), ("B1", "一月"), ("C1", "二月")]
+  for pair in headers {
+    let (reference, text) = pair
+    sheet.set_cell(reference, text) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    sheet.set_cell_style(reference, header_style) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+  }
+  let mut row = 2
+  for values in table_rows {
+    let (name, january, february) = values
+    sheet.set_cell("A\{row}", name) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    sheet.set_cell_value("B\{row}", @xlsx.Numeric(january)) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    sheet.set_cell_value("C\{row}", @xlsx.Numeric(february)) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    row = row + 1
+  }
+
+  sheet.set_cell("A5", "趋势") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_cell("B5", "销量") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  let trends : Array[(String, Double)] = [
+    ("Q1", 40.0),
+    ("Q2", 75.0),
+    ("Q3", 110.0),
+  ]
+  row = 6
+  for values in trends {
+    let (label, value) = values
+    sheet.set_cell("A\{row}", label) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    sheet.set_cell_value("B\{row}", @xlsx.Numeric(value)) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    row = row + 1
+  }
+
+  sheet.set_cell("A10", "渠道") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_cell("B10", "占比") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  let channels : Array[(String, Double)] = [
+    ("线上", 45.0),
+    ("线下", 30.0),
+    ("伙伴", 15.0),
+    ("直销", 10.0),
+  ]
+  row = 11
+  for values in channels {
+    let (label, value) = values
+    sheet.set_cell("A\{row}", label) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    sheet.set_cell_value("B\{row}", @xlsx.Numeric(value)) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    row = row + 1
+  }
+  sheet.set_cell(
+    "A16", "真实 chart part、条件格式与冻结 1 行 + 1 列；无占位图。",
+  ) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_cell_style("A16", note_style) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  let col_series_one = @xlsx.ChartSeries::new(
+    "'M3 图表与条件格式'!$A$2:$A$3",
+    "'M3 图表与条件格式'!$B$2:$B$3",
+    name="一月",
+  ) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  let col_series_two = @xlsx.ChartSeries::new(
+    "'M3 图表与条件格式'!$A$2:$A$3",
+    "'M3 图表与条件格式'!$C$2:$C$3",
+    name="二月",
+  ) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  let col_options = @xlsx.ChartOptions::new(@xlsx.Col)
+  col_options.series.push(col_series_one)
+  col_options.series.push(col_series_two)
+  col_options.title = "双系列柱状图"
+  col_options.dimension = @xlsx.ChartDimension::with_values(480, 260) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.add_chart_with_options("E2", col_options) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  let line_series = @xlsx.ChartSeries::new(
+    "'M3 图表与条件格式'!$A$6:$A$8",
+    "'M3 图表与条件格式'!$B$6:$B$8",
+    name="销量趋势",
+  ) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  let line_options = @xlsx.ChartOptions::new(@xlsx.Line)
+  line_options.series.push(line_series)
+  line_options.title = "季度趋势"
+  line_options.dimension = @xlsx.ChartDimension::with_values(480, 260) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.add_chart_with_options("E14", line_options) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  let pie_series = @xlsx.ChartSeries::new(
+    "'M3 图表与条件格式'!$A$11:$A$14",
+    "'M3 图表与条件格式'!$B$11:$B$14",
+    name="渠道占比",
+  ) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  let pie_options = @xlsx.ChartOptions::new(@xlsx.Pie)
+  pie_options.series.push(pie_series)
+  pie_options.title = "渠道占比"
+  pie_options.dimension = @xlsx.ChartDimension::with_values(480, 260) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.add_chart_with_options("E31", pie_options) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  let data_bar = @xlsx.ConditionalFormatOptions::new("data_bar")
+  data_bar.set_min_type("num")
+  data_bar.set_min_value("0")
+  data_bar.set_max_type("num")
+  data_bar.set_max_value("120")
+  data_bar.set_bar_color("638EC6")
+  sheet.set_conditional_format("B2:B3", [data_bar]) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  let color_scale = @xlsx.ConditionalFormatOptions::new("3_color_scale")
+  color_scale.set_min_type("num")
+  color_scale.set_min_value("80")
+  color_scale.set_mid_type("percentile")
+  color_scale.set_mid_value("50")
+  color_scale.set_max_type("num")
+  color_scale.set_max_value("105")
+  color_scale.set_min_color("F8696B")
+  color_scale.set_mid_color("FFEB84")
+  color_scale.set_max_color("63BE7B")
+  sheet.set_conditional_format("C2:C3", [color_scale]) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  let icon_set = @xlsx.ConditionalFormatOptions::new("icon_set")
+  icon_set.set_icon_style("3TrafficLights1")
+  icon_set.set_percent(true)
+  sheet.set_conditional_format("B6:B8", [icon_set]) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  let cell_style = workbook.new_conditional_style(
+    @xlsx.Style::with_font(
+      @xlsx.Style::with_fill(@xlsx.Style::new(), @xlsx.Fill::solid("FFC7CE")),
+      @xlsx.Font::with_values(
+        bold=true,
+        color="9C0006",
+        family="Noto Sans CJK SC",
+      ),
+    ),
+  )
+  let cell_is = @xlsx.ConditionalFormatOptions::new("cell")
+  cell_is.set_criteria("greaterThan")
+  cell_is.set_value("30")
+  cell_is.set_format(Some(cell_style))
+  sheet.set_conditional_format("B11:B14", [cell_is]) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  sheet.set_row_height(1, 28.0) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_col_width(1, 16.0) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_col_width(2, 12.0) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_col_width(3, 12.0) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  let panes = @xlsx.Panes::with_values(
+    freeze=true,
+    x_split=1,
+    y_split=1,
+    top_left_cell="B2",
+    active_pane="bottomRight",
+  )
+  sheet.set_panes(panes) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  index
+}
+
+///|
+/// Full M3 fixture: all M0/M1/M2 evidence plus a real chart/conditional-format/
+/// freeze sheet. Active sheet is the M3 sheet so screenshots open directly on
+/// the new evidence.
+pub fn sheet_m3_fixture_bytes() -> FixedArray[Byte] raise MoXlsxError {
+  let workbook = fixture_raw_workbook()
+  let index = fixture_m3_evidence_sheet(workbook)
+  workbook.set_active_sheet(index)
+  let bytes = @mbtexcel.write(workbook) catch {
+    error => raise SaveFailed(xlsx_error(error))
+  }
+  bytes.to_fixedarray()
+}

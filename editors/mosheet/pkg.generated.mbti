@@ -17,11 +17,17 @@ pub fn cell_in_range(Int32, Int32, Int32, Int32, Int32, Int32) -> Bool
 
 pub fn cell_rect(GridViewport, Int32, Int32) -> @core.Rect
 
+pub fn cell_rect_frozen(SheetMetrics, GridViewport, @mooffice_xlsx.MoSheet, Int32, Int32) -> @core.Rect
+
 pub fn cell_rect_with(SheetMetrics, GridViewport, Int32, Int32) -> @core.Rect
+
+pub fn chart_rect_local(SheetMetrics, GridViewport, @mooffice_xlsx.MoSheet, @mooffice_xlsx.MoSheetChart) -> @core.Rect
 
 pub fn clamp_i32(Int32, Int32, Int32) -> Int32
 
 pub fn clamp_scroll(GridViewport, Int32, Int32) -> (Double, Double)
+
+pub fn clamp_scroll_frozen(SheetMetrics, GridViewport, @mooffice_xlsx.MoSheet) -> (Double, Double)
 
 pub fn clamp_scroll_with(SheetMetrics, GridViewport) -> (Double, Double)
 
@@ -33,11 +39,17 @@ pub fn content_height(GridViewport) -> Double
 
 pub fn content_width(GridViewport) -> Double
 
+pub fn draw_cell_conditional(@common.PaintContext, @mooffice_xlsx.MoSheet, @mooffice_xlsx.MoCell, Int32, Int32, @core.Rect, Double) -> (@core.Color?, Bool)
+
+pub fn draw_chart_dto(@common.PaintContext, @mooffice_xlsx.MoSheetChart, @core.Rect, Double, Bool) -> Unit
+
 pub fn draw_sheet(@common.PaintContext, @mooffice_xlsx.MoWorkbook, Int32, Int32, Int32, GridViewport, @core.Rect) -> Unit
 
-pub fn draw_sheet_with(@common.PaintContext, @mooffice_xlsx.MoWorkbook, Int32, Int32, Int32, Int32, Int32, GridViewport, @core.Rect, resize_hover? : SheetResizeHit?) -> Unit
+pub fn draw_sheet_with(@common.PaintContext, @mooffice_xlsx.MoWorkbook, Int32, Int32, Int32, Int32, Int32, GridViewport, @core.Rect, resize_hover? : SheetResizeHit?, selected_chart? : Int32?) -> Unit
 
 pub fn ensure_visible(GridViewport, Int32, Int32, Int32, Int32) -> (Double, Double)
+
+pub fn ensure_visible_frozen(SheetMetrics, GridViewport, @mooffice_xlsx.MoSheet, Int32, Int32) -> (Double, Double)
 
 pub fn ensure_visible_with(SheetMetrics, GridViewport, Int32, Int32) -> (Double, Double)
 
@@ -47,7 +59,13 @@ pub let header_width_px : Double
 
 pub fn hit_test_cell(GridViewport, Int32, Int32, Double, Double) -> @mooffice_xlsx.MoCellAddress?
 
+pub fn hit_test_cell_frozen(SheetMetrics, GridViewport, @mooffice_xlsx.MoSheet, Double, Double) -> @mooffice_xlsx.MoCellAddress?
+
 pub fn hit_test_cell_with(SheetMetrics, GridViewport, Double, Double) -> @mooffice_xlsx.MoCellAddress?
+
+pub fn hit_test_chart(SheetMetrics, GridViewport, @mooffice_xlsx.MoSheet, Double, Double) -> Int32?
+
+pub let m3_chart_palette : Array[@core.Color]
 
 pub let max_col_px : Double
 
@@ -78,6 +96,8 @@ pub fn row_height(GridViewport) -> Double
 pub fn style_fill(String) -> @core.Color?
 
 pub fn visible_range(GridViewport, Int32, Int32) -> (Int32, Int32, Int32, Int32)
+
+pub fn visible_range_frozen(SheetMetrics, GridViewport, @mooffice_xlsx.MoSheet) -> (Int32, Int32, Int32, Int32)
 
 pub fn visible_range_with(SheetMetrics, GridViewport) -> (Int32, Int32, Int32, Int32)
 

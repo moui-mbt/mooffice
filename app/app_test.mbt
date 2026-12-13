@@ -3280,3 +3280,343 @@ test "MoSheet M2 renaming a referenced sheet is rejected with a readable error" 
   let cell = sheet_m2_cell(attempted, 2, 2, 2)
   inspect(cell.display, content="6")
 }
+
+///|
+#cfg(target="native")
+fn sheet_m3_fixture_model() -> @app.Model {
+  let bytes = @xlsx_engine.sheet_m3_fixture_bytes() catch {
+    error => abort("M3 fixture bytes failed: " + error.to_string())
+  }
+  @app.Model::new(
+    initial_path="fixtures/mooffice-sheet-m3.xlsx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+  )
+}
+
+///|
+#cfg(target="native")
+fn sheet_m3_reopen(bytes : FixedArray[Byte]) -> @app.Model {
+  @app.Model::new(
+    initial_path="fixtures/mooffice-sheet-m3.xlsx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+  )
+}
+
+///|
+#cfg(target="native")
+fn sheet_m3_cell(
+  model : @app.Model,
+  sheet : Int32,
+  row : Int32,
+  col : Int32,
+) -> @xlsx_engine.MoCell {
+  match model.sheet_cell(sheet, row, col) {
+    Some(cell) => cell
+    None =>
+      abort(
+        "M3 cell missing at " +
+        sheet.to_string() +
+        "," +
+        row.to_string() +
+        "," +
+        col.to_string(),
+      )
+  }
+}
+
+///|
+#cfg(target="native")
+fn sheet_m3_cf_count_for_range(model : @app.Model, range : String) -> Int32 {
+  let mut count = 0
+  for rule in model.sheet_conditional_formats() {
+    if rule.range == range {
+      count = count + 1
+    }
+  }
+  count
+}
+
+///|
+#cfg(target="native")
+test "MoSheet M3 fixture exposes charts conditional formats and freeze" {
+  let model = sheet_m3_fixture_model()
+  inspect(model.document_kind() == @app.MoSheet, content="true")
+  inspect(model.active_sheet_index(), content="3")
+  inspect(model.sheet_names()[3], content="M3 图表与条件格式")
+  inspect(model.sheet_charts().length(), content="3")
+  inspect(model.sheet_conditional_formats().length(), content="4")
+  let freeze = model.sheet_freeze_panes()
+  inspect(freeze.frozen_rows, content="1")
+  inspect(freeze.frozen_cols, content="1")
+  inspect(freeze.top_left_cell, content="B2")
+  inspect(freeze.split_mode, content="false")
+  inspect(model.sheet_chart_diagnostic_count(), content="0")
+
+  let charts = model.sheet_charts()
+  inspect(charts[0].kind == @xlsx_engine.MoSheetChartCol, content="true")
+  inspect(charts[0].title == Some("双系列柱状图"), content="true")
+  inspect(charts[0].categories == ["华东", "华南"], content="true")
+  inspect(charts[0].series.length(), content="2")
+  inspect(charts[0].series[0].values == [120.0, 95.0], content="true")
+  inspect(charts[0].frame.anchor.row, content="2")
+  inspect(charts[0].frame.anchor.col, content="5")
+  inspect(charts[1].kind == @xlsx_engine.MoSheetChartLine, content="true")
+  inspect(charts[1].series[0].values == [40.0, 75.0, 110.0], content="true")
+  inspect(charts[2].kind == @xlsx_engine.MoSheetChartPie, content="true")
+  inspect(charts[2].categories.length(), content="4")
+
+  let rules = model.sheet_conditional_formats()
+  inspect(rules[0].kind == @xlsx_engine.ConditionalDataBar, content="true")
+  inspect(rules[0].range, content="B2:B3")
+  inspect(rules[1].kind == @xlsx_engine.ConditionalColorScale, content="true")
+  inspect(rules[1].colors == ["F8696B", "FFEB84", "63BE7B"], content="true")
+  inspect(rules[2].kind == @xlsx_engine.ConditionalIconSet, content="true")
+  inspect(rules[2].icon_style == Some("3TrafficLights1"), content="true")
+  inspect(rules[3].kind == @xlsx_engine.ConditionalCellIs, content="true")
+  inspect(
+    rules[3].operator == @xlsx_engine.ConditionalGreaterThan,
+    content="true",
+  )
+  inspect(rules[3].values == ["30"], content="true")
+  inspect(rules[3].fill_hex == Some("FFC7CE"), content="true")
+  inspect(rules[3].font_color_hex == Some("9C0006"), content="true")
+  inspect(rules[3].font_bold, content="true")
+  inspect(model.sheet_state_status_contains("已打开"), content="true")
+}
+
+///|
+#cfg(target="native")
+test "MoSheet M3 inserts a real chart by selection undo redo and round-trips" {
+  let model = sheet_m3_fixture_model()
+  let mut ranged = @app.update(model, @app.SelectCell(1, 1))
+  for _ in 0..<2 {
+    ranged = @app.update(
+      ranged,
+      @app.SheetKey(sheet_test_key_full("ArrowRight", true, false, false)),
+    )
+  }
+  for _ in 0..<2 {
+    ranged = @app.update(
+      ranged,
+      @app.SheetKey(sheet_test_key_full("ArrowDown", true, false, false)),
+    )
+  }
+  inspect(ranged.sheet_selection_address(), content="A1:C3")
+  let inserted = @app.update(
+    ranged,
+    @app.SheetInsertChart(@xlsx_engine.MoSheetChartCol),
+  )
+  inspect(inserted.sheet_charts().length(), content="4")
+  inspect(inserted.sheet_selected_chart() == Some(3), content="true")
+  inspect(inserted.history_length(), content="1")
+  inspect(inserted.is_dirty(), content="true")
+  let chart = inserted.sheet_charts()[3]
+  inspect(chart.kind == @xlsx_engine.MoSheetChartCol, content="true")
+  inspect(chart.categories == ["华东", "华南"], content="true")
+  inspect(chart.series.length(), content="2")
+  inspect(chart.series[0].label, content="一月")
+  inspect(chart.series[0].values == [120.0, 95.0], content="true")
+  inspect(chart.series[1].label, content="二月")
+  inspect(chart.series[1].values == [80.0, 105.0], content="true")
+  inspect(chart.frame.anchor.row, content="1")
+  inspect(chart.frame.anchor.col, content="11")
+
+  let undone = @app.update(inserted, @app.Undo)
+  inspect(undone.sheet_charts().length(), content="3")
+  inspect(undone.history_length(), content="0")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(redone.sheet_charts().length(), content="4")
+  inspect(redone.history_length(), content="1")
+
+  let (saved, bytes) = save_model_bytes(redone)
+  let reopened = sheet_m3_reopen(bytes)
+  inspect(reopened.sheet_charts().length(), content="4")
+  let reopened_chart = reopened.sheet_charts()[3]
+  inspect(reopened_chart.categories == ["华东", "华南"], content="true")
+  inspect(reopened_chart.series[1].values == [80.0, 105.0], content="true")
+  inspect(reopened_chart.frame.anchor.row, content="1")
+  inspect(reopened_chart.frame.anchor.col, content="11")
+  inspect(saved.is_dirty(), content="false")
+
+  let selected = @app.update(reopened, @app.SheetSelectChart(3))
+  let deleted = @app.update(selected, @app.SheetDeleteChart)
+  inspect(deleted.sheet_charts().length(), content="3")
+  inspect(deleted.history_length(), content="1")
+  let b2 = sheet_m3_cell(deleted, 3, 2, 2)
+  inspect(b2.value == @xlsx_engine.MoValueNumber(120.0), content="true")
+  inspect(b2.display, content="120")
+  let delete_undone = @app.update(deleted, @app.Undo)
+  inspect(delete_undone.sheet_charts().length(), content="4")
+  let delete_redone = @app.update(delete_undone, @app.Redo)
+  inspect(delete_redone.sheet_charts().length(), content="3")
+}
+
+///|
+#cfg(target="native")
+test "MoSheet M3 chart insertion rejects selections without numeric data" {
+  let model = sheet_m3_fixture_model()
+  let selected = @app.update(model, @app.SelectCell(1, 4))
+  let error = @app.update(
+    selected,
+    @app.SheetInsertChart(@xlsx_engine.MoSheetChartPie),
+  )
+  inspect(error.sheet_charts().length(), content="3")
+  inspect(error.history_length(), content="0")
+  inspect(error.sheet_error_contains("数值"), content="true")
+}
+
+///|
+#cfg(target="native")
+test "MoSheet M3 conditional formats append clear undo redo and reopen" {
+  let model = sheet_m3_fixture_model()
+  let mut ranged = @app.update(model, @app.SelectCell(2, 2))
+  ranged = @app.update(
+    ranged,
+    @app.SheetKey(sheet_test_key_full("ArrowDown", true, false, false)),
+  )
+  inspect(ranged.sheet_selection_address(), content="B2:B3")
+  inspect(ranged.sheet_conditional_formats().length(), content="4")
+  inspect(sheet_m3_cf_count_for_range(ranged, "B2:B3"), content="1")
+
+  let scaled = @app.update(ranged, @app.SheetApplyColorScale)
+  inspect(scaled.sheet_conditional_formats().length(), content="5")
+  inspect(sheet_m3_cf_count_for_range(scaled, "B2:B3"), content="2")
+  inspect(
+    scaled.sheet_conditional_formats()[4].kind ==
+    @xlsx_engine.ConditionalColorScale,
+    content="true",
+  )
+  let iconed = @app.update(scaled, @app.SheetApplyIconSet)
+  inspect(iconed.sheet_conditional_formats().length(), content="6")
+  inspect(sheet_m3_cf_count_for_range(iconed, "B2:B3"), content="3")
+  inspect(sheet_m3_cf_count_for_range(iconed, "C2:C3"), content="1")
+  inspect(sheet_m3_cf_count_for_range(iconed, "B6:B8"), content="1")
+  inspect(sheet_m3_cf_count_for_range(iconed, "B11:B14"), content="1")
+
+  let drafted = @app.update(iconed, @app.SheetCfThresholdDraftChanged("100"))
+  let filled = @app.update(drafted, @app.SheetCfFillDraftChanged("FFF2CC"))
+  let fonted = @app.update(filled, @app.SheetCfFontDraftChanged("9C0006"))
+  let cell_is = @app.update(
+    fonted,
+    @app.SheetApplyCellIs(@xlsx_engine.ConditionalGreaterThan),
+  )
+  inspect(cell_is.sheet_conditional_formats().length(), content="7")
+  inspect(cell_is.history_length(), content="3")
+  let rule = cell_is.sheet_conditional_formats()[6]
+  inspect(rule.kind == @xlsx_engine.ConditionalCellIs, content="true")
+  inspect(rule.operator == @xlsx_engine.ConditionalGreaterThan, content="true")
+  inspect(rule.values == ["100"], content="true")
+  inspect(rule.fill_hex == Some("FFF2CC"), content="true")
+  inspect(rule.font_color_hex == Some("9C0006"), content="true")
+  inspect(rule.font_bold, content="true")
+
+  let (saved, bytes) = save_model_bytes(cell_is)
+  let reopened = sheet_m3_reopen(bytes)
+  inspect(reopened.sheet_conditional_formats().length(), content="7")
+  inspect(sheet_m3_cf_count_for_range(reopened, "B2:B3"), content="4")
+  inspect(saved.is_dirty(), content="false")
+
+  let reopened_ranged = @app.update(
+    @app.update(reopened, @app.SelectCell(2, 2)),
+    @app.SheetKey(sheet_test_key_full("ArrowDown", true, false, false)),
+  )
+  inspect(reopened_ranged.sheet_selection_address(), content="B2:B3")
+  let cleared = @app.update(reopened_ranged, @app.SheetClearConditionalFormats)
+  inspect(cleared.sheet_conditional_formats().length(), content="3")
+  inspect(sheet_m3_cf_count_for_range(cleared, "B2:B3"), content="0")
+  inspect(sheet_m3_cf_count_for_range(cleared, "C2:C3"), content="1")
+  inspect(sheet_m3_cf_count_for_range(cleared, "B6:B8"), content="1")
+  inspect(sheet_m3_cf_count_for_range(cleared, "B11:B14"), content="1")
+  let undone = @app.update(cleared, @app.Undo)
+  inspect(undone.sheet_conditional_formats().length(), content="7")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(redone.sheet_conditional_formats().length(), content="3")
+
+  let invalid = @app.update(
+    @app.update(reopened, @app.SheetCfThresholdDraftChanged("abc")),
+    @app.SheetApplyCellIs(@xlsx_engine.ConditionalGreaterThan),
+  )
+  inspect(invalid.sheet_state_status_contains("阈值"), content="true")
+}
+
+///|
+#cfg(target="native")
+test "MoSheet M3 freeze set scroll edit clear and reopen keep coordinates" {
+  let model = sheet_m3_fixture_model()
+  inspect(model.sheet_freeze_panes().label(), content="冻结 1 行 / 1 列")
+
+  let at_c5 = @app.update(
+    @app.update(model, @app.SelectCell(5, 3)),
+    @app.SheetFreezeAtCell,
+  )
+  inspect(at_c5.sheet_freeze_panes().frozen_rows, content="4")
+  inspect(at_c5.sheet_freeze_panes().frozen_cols, content="2")
+  inspect(at_c5.sheet_freeze_panes().top_left_cell, content="C5")
+  inspect(at_c5.history_length(), content="1")
+
+  let undone = @app.update(at_c5, @app.Undo)
+  inspect(undone.sheet_freeze_panes().frozen_rows, content="1")
+  inspect(undone.sheet_freeze_panes().frozen_cols, content="1")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(redone.sheet_freeze_panes().frozen_rows, content="4")
+  inspect(redone.sheet_freeze_panes().frozen_cols, content="2")
+
+  let (saved, bytes) = save_model_bytes(redone)
+  let reopened = sheet_m3_reopen(bytes)
+  inspect(reopened.sheet_freeze_panes().frozen_rows, content="4")
+  inspect(reopened.sheet_freeze_panes().frozen_cols, content="2")
+  inspect(reopened.sheet_freeze_panes().top_left_cell, content="C5")
+  inspect(reopened.sheet_freeze_panes().split_mode, content="false")
+  inspect(saved.is_dirty(), content="false")
+
+  let unfrozen = @app.update(reopened, @app.SheetUnfreezePanes)
+  inspect(unfrozen.sheet_freeze_panes().frozen_rows, content="0")
+  inspect(unfrozen.sheet_freeze_panes().frozen_cols, content="0")
+  inspect(unfrozen.sheet_freeze_panes().label(), content="未冻结")
+  let (_, clear_bytes) = save_model_bytes(unfrozen)
+  let clear_reopened = sheet_m3_reopen(clear_bytes)
+  inspect(clear_reopened.sheet_freeze_panes().frozen_rows, content="0")
+  inspect(clear_reopened.sheet_freeze_panes().frozen_cols, content="0")
+
+  let fresh = sheet_m3_fixture_model()
+  let rows = @app.update(
+    @app.update(fresh, @app.SelectCell(4, 3)),
+    @app.SheetFreezeRows,
+  )
+  inspect(rows.sheet_freeze_panes().frozen_rows, content="3")
+  inspect(rows.sheet_freeze_panes().frozen_cols, content="1")
+  let cols = @app.update(rows, @app.SheetFreezeCols)
+  inspect(cols.sheet_freeze_panes().frozen_rows, content="3")
+  inspect(cols.sheet_freeze_panes().frozen_cols, content="2")
+
+  let scroll_model = sheet_m3_fixture_model()
+  let scrolled = @app.update(scroll_model, @app.SheetScroll(0.0, 5.0))
+  let frozen_click = sheet_click_point(scrolled, 60.0, 30.0, false)
+  inspect(frozen_click.selected_cell().row, content="1")
+  inspect(frozen_click.selected_cell().col, content="1")
+  // M3 fixture: A is 16 chars (128 px) wide and row 1 is 28 pt (37.3 px)
+  // tall, so x=192/y=80 lands just outside the frozen first column/row.
+  let scroll_click = sheet_click_point(scrolled, 192.0, 80.0, false)
+  inspect(scroll_click.selected_cell().col, content="2")
+  inspect(scroll_click.selected_cell().row >= 2, content="true")
+  let edited = @app.update(frozen_click, @app.StartCellEdit)
+  let typed = @app.update(edited, @app.CellDraftChanged("冻结 A1 已编辑"))
+  let committed = @app.update(typed, @app.CommitCell)
+  inspect(
+    sheet_m3_cell(committed, 3, 1, 1).display,
+    content="冻结 A1 已编辑",
+  )
+  inspect(sheet_m3_cell(committed, 3, 1, 2).display, content="一月")
+}
+
+///|
+#cfg(target="native")
+test "MoSheet M3 conditional format history is bounded at 50 commands" {
+  let model = sheet_m3_fixture_model()
+  let mut current = @app.update(model, @app.SelectCell(2, 2))
+  for _ in 0..<55 {
+    current = @app.update(current, @app.SheetApplyDataBar)
+  }
+  inspect(current.undo_length(), content="50")
+  inspect(current.sheet_conditional_formats().length(), content="59")
+}

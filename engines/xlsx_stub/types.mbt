@@ -365,6 +365,310 @@ pub fn MoCell::has_error(self : MoCell) -> Bool {
 
 ///|
 #derive(Eq, Debug)
+pub(all) enum MoSheetChartKind {
+  MoSheetChartCol
+  MoSheetChartBar
+  MoSheetChartLine
+  MoSheetChartPie
+  MoSheetChartUnsupported(String)
+}
+
+///|
+pub fn MoSheetChartKind::label(self : MoSheetChartKind) -> String {
+  match self {
+    MoSheetChartCol => "柱状图"
+    MoSheetChartBar => "条形图"
+    MoSheetChartLine => "折线图"
+    MoSheetChartPie => "饼图"
+    MoSheetChartUnsupported(name) => "暂不支持 " + name
+  }
+}
+
+///|
+pub fn MoSheetChartKind::short_label(self : MoSheetChartKind) -> String {
+  match self {
+    MoSheetChartCol => "Col"
+    MoSheetChartBar => "Bar"
+    MoSheetChartLine => "Line"
+    MoSheetChartPie => "Pie"
+    MoSheetChartUnsupported(name) => name
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoSheetChartSeries {
+  label : String
+  values : Array[Double]
+  present : Array[Bool]
+}
+
+///|
+pub fn MoSheetChartSeries::value_at(
+  self : MoSheetChartSeries,
+  index : Int32,
+) -> Double? {
+  if index < 0 || index >= self.values.length() {
+    return None
+  }
+  if index >= self.present.length() || !self.present[index] {
+    return None
+  }
+  Some(self.values[index])
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoSheetChartFrame {
+  anchor : MoCellAddress
+  offset_x : Double
+  offset_y : Double
+  width_px : Double
+  height_px : Double
+  grid_left_px : Double
+  grid_top_px : Double
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoSheetChart {
+  kind : MoSheetChartKind
+  title : String?
+  categories : Array[String]
+  series : Array[MoSheetChartSeries]
+  frame : MoSheetChartFrame
+  source_ranges : Array[String]
+  diagnostic : String?
+}
+
+///|
+pub fn MoSheetChart::anchor_ref(self : MoSheetChart) -> String {
+  self.frame.anchor.ref_name()
+}
+
+///|
+pub fn MoSheetChart::has_diagnostic(self : MoSheetChart) -> Bool {
+  self.diagnostic is Some(_)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoCellRange {
+  first_row : Int32
+  first_col : Int32
+  last_row : Int32
+  last_col : Int32
+}
+
+///|
+pub fn MoCellRange::new(
+  first_row : Int32,
+  first_col : Int32,
+  last_row : Int32,
+  last_col : Int32,
+) -> MoCellRange {
+  {
+    first_row: first_row.min(last_row),
+    first_col: first_col.min(last_col),
+    last_row: first_row.max(last_row),
+    last_col: first_col.max(last_col),
+  }
+}
+
+///|
+pub fn MoCellRange::contains(
+  self : MoCellRange,
+  row : Int32,
+  col : Int32,
+) -> Bool {
+  row >= self.first_row &&
+  row <= self.last_row &&
+  col >= self.first_col &&
+  col <= self.last_col
+}
+
+///|
+pub fn MoCellRange::address(self : MoCellRange) -> String {
+  let first = MoCellAddress::new(self.first_row, self.first_col).ref_name()
+  let last = MoCellAddress::new(self.last_row, self.last_col).ref_name()
+  if first == last {
+    first
+  } else {
+    first + ":" + last
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoConditionalThresholdKind {
+  ConditionalThresholdNumber
+  ConditionalThresholdPercent
+  ConditionalThresholdPercentile
+  ConditionalThresholdMin
+  ConditionalThresholdMax
+  ConditionalThresholdAutoMin
+  ConditionalThresholdAutoMax
+  ConditionalThresholdUnsupported(String)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoConditionalThreshold {
+  kind : MoConditionalThresholdKind
+  value : Double?
+  text : String?
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoConditionalFormatKind {
+  ConditionalDataBar
+  ConditionalColorScale
+  ConditionalIconSet
+  ConditionalCellIs
+  ConditionalUnsupported(String)
+}
+
+///|
+pub fn MoConditionalFormatKind::label(self : MoConditionalFormatKind) -> String {
+  match self {
+    ConditionalDataBar => "数据条"
+    ConditionalColorScale => "色阶"
+    ConditionalIconSet => "图标集"
+    ConditionalCellIs => "单元格规则"
+    ConditionalUnsupported(name) => "不支持(" + name + ")"
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoConditionalOperator {
+  ConditionalGreaterThan
+  ConditionalLessThan
+  ConditionalEqual
+  ConditionalGreaterOrEqual
+  ConditionalLessOrEqual
+  ConditionalNotEqual
+  ConditionalBetween
+  ConditionalNotBetween
+  ConditionalNoOperator
+}
+
+///|
+pub fn MoConditionalOperator::label(self : MoConditionalOperator) -> String {
+  match self {
+    ConditionalGreaterThan => "大于"
+    ConditionalLessThan => "小于"
+    ConditionalEqual => "等于"
+    ConditionalGreaterOrEqual => "大于等于"
+    ConditionalLessOrEqual => "小于等于"
+    ConditionalNotEqual => "不等于"
+    ConditionalBetween => "介于"
+    ConditionalNotBetween => "不介于"
+    ConditionalNoOperator => "无"
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoConditionalFormat {
+  range : String
+  ranges : Array[MoCellRange]
+  kind : MoConditionalFormatKind
+  thresholds : Array[MoConditionalThreshold]
+  colors : Array[String]
+  icon_style : String?
+  operator : MoConditionalOperator
+  values : Array[String]
+  fill_hex : String?
+  font_color_hex : String?
+  font_bold : Bool
+  font_italic : Bool
+  font_size_pt : Double?
+  diagnostic : String?
+}
+
+///|
+pub fn MoConditionalFormat::applies_to(
+  self : MoConditionalFormat,
+  row : Int32,
+  col : Int32,
+) -> Bool {
+  for range in self.ranges {
+    if range.contains(row, col) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+pub fn MoConditionalFormat::has_diagnostic(self : MoConditionalFormat) -> Bool {
+  self.diagnostic is Some(_)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoPaneSelection {
+  sqref : String
+  active_cell : String
+  pane : String
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoFreezePanes {
+  frozen_rows : Int32
+  frozen_cols : Int32
+  top_left_cell : String
+  active_pane : String
+  selection : Array[MoPaneSelection]
+  split_mode : Bool
+  diagnostic : String?
+}
+
+///|
+pub fn MoFreezePanes::none() -> MoFreezePanes {
+  {
+    frozen_rows: 0,
+    frozen_cols: 0,
+    top_left_cell: "",
+    active_pane: "",
+    selection: [],
+    split_mode: false,
+    diagnostic: None,
+  }
+}
+
+///|
+pub fn MoFreezePanes::is_frozen(self : MoFreezePanes) -> Bool {
+  self.frozen_rows > 0 || self.frozen_cols > 0
+}
+
+///|
+pub fn MoFreezePanes::label(self : MoFreezePanes) -> String {
+  if !self.is_frozen() {
+    "未冻结"
+  } else {
+    "冻结 " +
+    self.frozen_rows.to_string() +
+    " 行 / " +
+    self.frozen_cols.to_string() +
+    " 列"
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoConditionalFormatRequest {
+  MoApplyDataBar(String)
+  MoApplyColorScale(String, String, String)
+  MoApplyIconSet(String)
+  MoApplyCellIs(MoConditionalOperator, Array[Double], String, String?)
+}
+
+///|
+#derive(Eq, Debug)
 pub(all) struct MoSheet {
   name : String
   index : Int32
@@ -378,6 +682,9 @@ pub(all) struct MoSheet {
   default_col_width_chars : Double
   merged_ranges : Array[String]
   used_range : MoUsedRange
+  charts : Array[MoSheetChart]
+  conditional_formats : Array[MoConditionalFormat]
+  freeze_panes : MoFreezePanes
 }
 
 ///|
@@ -427,6 +734,26 @@ pub fn MoSheet::last_used_col(self : MoSheet) -> Int32 {
     }
   }
   result
+}
+
+///|
+pub fn MoSheet::chart_count(self : MoSheet) -> Int32 {
+  self.charts.length()
+}
+
+///|
+pub fn MoSheet::conditional_format_count(self : MoSheet) -> Int32 {
+  self.conditional_formats.length()
+}
+
+///|
+pub fn MoSheet::freeze_rows(self : MoSheet) -> Int32 {
+  self.freeze_panes.frozen_rows
+}
+
+///|
+pub fn MoSheet::freeze_cols(self : MoSheet) -> Int32 {
+  self.freeze_panes.frozen_cols
 }
 
 ///|

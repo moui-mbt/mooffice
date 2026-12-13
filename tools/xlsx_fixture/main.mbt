@@ -26,4 +26,20 @@ fn main {
     @fs.IOError(message) => println("MoSheet fixture write failed: " + message)
   }
   println("wrote fixtures/mooffice-sheet.xlsx (\{sheet_bytes.length()} bytes)")
+  let sheet_m3_bytes = @engine.sheet_m3_fixture_bytes() catch {
+    error => {
+      println("MoSheet M3 fixture generation failed: " + error.to_string())
+      return
+    }
+  }
+  @fs.write_bytes_to_file(
+    "fixtures/mooffice-sheet-m3.xlsx",
+    Bytes::from_array(sheet_m3_bytes[:]),
+  ) catch {
+    @fs.IOError(message) =>
+      println("MoSheet M3 fixture write failed: " + message)
+  }
+  println(
+    "wrote fixtures/mooffice-sheet-m3.xlsx (\{sheet_m3_bytes.length()} bytes)",
+  )
 }

@@ -445,7 +445,7 @@ fn build_sheet(
     @xlsx.Visible => false
     _ => true
   }
-  {
+  let provisional : MoSheet = {
     name,
     index,
     row_count: excel_max_rows,
@@ -458,7 +458,14 @@ fn build_sheet(
     default_col_width_chars,
     merged_ranges,
     used_range: used_range_of(cells),
+    charts: [],
+    conditional_formats: [],
+    freeze_panes: MoFreezePanes::none(),
   }
+  let charts = m3_build_charts(workbook, worksheet, provisional)
+  let conditional_formats = m3_build_conditional_formats(workbook, worksheet)
+  let freeze_panes = m3_build_freeze_panes(worksheet)
+  { ..provisional, charts, conditional_formats, freeze_panes, }
 }
 
 ///|
