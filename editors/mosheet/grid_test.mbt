@@ -116,3 +116,118 @@ test "style fill parses six- and eight-digit hex colors" {
   inspect((argb.b * 255.0 + 0.5).to_int(), content="121")
   inspect(@mosheet.style_fill("nope") is None, content="true")
 }
+
+///|
+fn metric_test_sheet() -> @engine.MoSheet {
+  {
+    name: "metrics",
+    row_count: 100,
+    col_count: 20,
+    hidden: false,
+    cells: Map([]),
+    row_heights: Map([(1, 30.0), (2, 24.0)]),
+    col_widths: Map([(1, 18.0), (2, 11.0)]),
+    default_row_height_pt: 15.0,
+    default_col_width_chars: 8.0,
+    merged_ranges: [],
+  }
+}
+
+///|
+test "sparse metrics convert points and character widths and invert offsets" {
+  let metrics = @mosheet.SheetMetrics::new(metric_test_sheet(), 1.0)
+  inspect(metrics.row_height(1), content="40")
+  inspect(metrics.row_height(2), content="32")
+  inspect(metrics.row_height(3), content="20")
+  inspect(metrics.col_width(1), content="144")
+  inspect(metrics.col_width(2), content="88")
+  inspect(metrics.col_width(3), content="64")
+  inspect(metrics.row_top(2), content="40")
+  inspect(metrics.row_top(3), content="72")
+  inspect(metrics.col_left(2), content="144")
+  inspect(metrics.col_left(3), content="232")
+  inspect(metrics.row_at(45.0), content="2")
+  inspect(metrics.row_at(72.0), content="3")
+  inspect(metrics.col_at(150.0), content="2")
+  let rect = @mosheet.cell_rect_with(
+    metrics,
+    @mosheet.GridViewport::new(900.0, 520.0),
+    3,
+    2,
+  )
+  inspect(rect.origin.x, content="198")
+  inspect(rect.origin.y, content="98")
+  inspect(rect.size.width, content="88")
+  inspect(rect.size.height, content="20")
+  let hit = @mosheet.hit_test_cell_with(
+    metrics,
+    @mosheet.GridViewport::new(900.0, 520.0),
+    200.0,
+    100.0,
+  )
+  let hit = match hit {
+    Some(address) => address
+    None => fail("sheet-aware hit test missed")
+  }
+  inspect(hit.row, content="3")
+  inspect(hit.col, content="2")
+  let visible = @mosheet.visible_range_with(
+    metrics,
+    @mosheet.GridViewport::new(900.0, 520.0, scroll_x=144.0, scroll_y=72.0),
+  )
+  let (first_row, _, first_col, _) = visible
+  inspect(first_row, content="3")
+  inspect(first_col, content="2")
+}
+
+///|
+test "resize hit testing finds row and column header boundaries" {
+  let metrics = @mosheet.SheetMetrics::new(metric_test_sheet(), 1.0)
+  let viewport = @mosheet.GridViewport::new(900.0, 520.0)
+  let column = @mosheet.resize_hit_test(metrics, viewport, 198.0, 10.0)
+  let column = match column {
+    Some(hit) => hit
+    None => fail("column resize boundary missed")
+  }
+  inspect(column.kind == @mosheet.SheetColResize, content="true")
+  inspect(column.index, content="1")
+  let row = @mosheet.resize_hit_test(metrics, viewport, 10.0, 66.0)
+  let row = match row {
+    Some(hit) => hit
+    None => fail("row resize boundary missed")
+  }
+  inspect(row.kind == @mosheet.SheetRowResize, content="true")
+  inspect(row.index, content="1")
+  inspect(
+    @mosheet.resize_hit_test(metrics, viewport, 400.0, 300.0) is None,
+    content="true",
+  )
+}
+
+///|
+test "range bounds normalize, format addresses, and test membership" {
+  let (first_row, first_col, last_row, last_col) = @mosheet.range_bounds(
+    6, 4, 2, 2,
+  )
+  inspect(first_row, content="2")
+  inspect(first_col, content="2")
+  inspect(last_row, content="6")
+  inspect(last_col, content="4")
+  inspect(
+    @mosheet.range_address(first_row, first_col, last_row, last_col),
+    content="B2:D6",
+  )
+  inspect(
+    @mosheet.range_size_label(first_row, first_col, last_row, last_col),
+    content="5×3",
+  )
+  inspect(@mosheet.range_address(2, 2, 2, 2), content="B2")
+  inspect(
+    @mosheet.cell_in_range(3, 3, first_row, first_col, last_row, last_col),
+    content="true",
+  )
+  inspect(
+    @mosheet.cell_in_range(1, 3, first_row, first_col, last_row, last_col),
+    content="false",
+  )
+}
