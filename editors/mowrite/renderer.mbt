@@ -155,14 +155,21 @@ pub fn text_rect(
 }
 
 ///|
-/// Hit-test the laid-out line under a canvas-local point. Only text runs that
-/// mapped back to a source paragraph are selectable.
-pub fn hit_test_paragraph(
+#derive(Eq, Debug)
+pub struct WriteTextHit {
+  paragraph_index : Int32
+  run_index : Int32?
+}
+
+///|
+/// Hit-test the laid-out text run under a canvas-local point. The result keeps
+/// both the paragraph and run index so callers can open the run inspector.
+pub fn hit_test_text(
   page : @engine.MoDocPage,
   viewport : WritePageViewport,
   x : Double,
   y : Double,
-) -> Int32? {
+) -> WriteTextHit? {
   let page_rect = page_rect(page.width_pt, page.height_pt, viewport)
   if !page_rect.inflate(1.0).contains(@core.Point::new(x~, y~)) {
     return None
@@ -177,7 +184,7 @@ pub fn hit_test_paragraph(
             if text_rect(text, scale, page_rect.origin.x, page_rect.origin.y)
               .inflate(3.0)
               .contains(point) {
-              return Some(paragraph_index)
+              return Some({ paragraph_index, run_index: text.run_index, })
             }
           None => ()
         }
@@ -185,6 +192,21 @@ pub fn hit_test_paragraph(
     }
   }
   None
+}
+
+///|
+/// Hit-test the laid-out line under a canvas-local point. Only text runs that
+/// mapped back to a source paragraph are selectable.
+pub fn hit_test_paragraph(
+  page : @engine.MoDocPage,
+  viewport : WritePageViewport,
+  x : Double,
+  y : Double,
+) -> Int32? {
+  match hit_test_text(page, viewport, x, y) {
+    Some(hit) => Some(hit.paragraph_index)
+    None => None
+  }
 }
 
 ///|
@@ -293,6 +315,7 @@ pub fn draw_page(
   doc : @engine.MoDoc,
   page_index : Int32,
   selected_paragraph : Int32?,
+  selected_run : Int32?,
   viewport : WritePageViewport,
   frame : @core.Rect,
 ) -> Unit {
@@ -372,6 +395,7 @@ pub fn draw_page(
           viewport.zoom,
         )
       @engine.MoDocPageItem::Text(_) => ()
+      @engine.MoDocPageItem::LineBreak(_) => ()
     }
   }
   match selected_paragraph {
@@ -391,6 +415,19 @@ pub fn draw_page(
                 ),
                 @core.Color::rgba(r=0.98, g=0.76, b=0.24, a=0.28),
               )
+              if selected_run is Some(_) && text.run_index == selected_run {
+                @views.stroke_rect(
+                  ctx,
+                  @core.Rect::new(
+                    x=rect.origin.x - 1.0,
+                    y=rect.origin.y - 1.0,
+                    width=rect.size.width + 2.0,
+                    height=rect.size.height + 2.0,
+                  ),
+                  @core.Color::rgba(r=0.95, g=0.42, b=0.08, a=0.92),
+                  2.0,
+                )
+              }
             }
           _ => ()
         }
@@ -401,6 +438,17 @@ pub fn draw_page(
     match item {
       @engine.MoDocPageItem::Text(text) =>
         draw_text_item(ctx, text, scale, origin_x, origin_y)
+      @engine.MoDocPageItem::LineBreak(line) =>
+        @views.fill_rect(
+          ctx,
+          @core.Rect::new(
+            x=origin_x + line.x_pt * scale,
+            y=origin_y + line.baseline_pt * scale,
+            width=(line.width_pt * scale).max(2.0),
+            height=1.0,
+          ),
+          @core.Color::rgba(r=0.65, g=0.70, b=0.76, a=1.0),
+        )
       _ => ()
     }
   }
