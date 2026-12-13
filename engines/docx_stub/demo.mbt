@@ -4,11 +4,27 @@ fn preview_run(paragraph_index : Int32, paragraph_address : String) -> MoDocRun 
     index: 0,
     address: paragraph_address + "/r[1]",
     text: match paragraph_index {
-      0 => "MoOffice MoWrite M0 · Web 预览"
+      0 => "MoOffice MoWrite M1 · Web 预览"
       1 => "当前 wasm-gc 构建只提供真实 DTO 形状的分页预览。"
       2 =>
-        "DOCX 打开、段落编辑与保存需要 native 目标；预览不会假装 I/O 成功。"
+        "DOCX 打开、run 编辑与保存需要 native 目标；预览不会假装 I/O 成功。"
       _ => "第二页 CJK 预览段落。"
+    },
+    format: {
+      bold: paragraph_index == 0,
+      italic: false,
+      underline: false,
+      font_size_pt: if paragraph_index == 0 {
+        Some(22.0)
+      } else {
+        None
+      },
+      font_family: Some("Noto Sans CJK SC"),
+      color: if paragraph_index == 0 {
+        Some(MoDocColor::new(31, 78, 121))
+      } else {
+        None
+      },
     },
   }
 }
@@ -22,6 +38,11 @@ fn preview_paragraph(index : Int32) -> MoDocParagraph {
     address,
     plain_text: run.text,
     runs: [run],
+    alignment: if index == 0 {
+      MoDocAlign::Center
+    } else {
+      MoDocAlign::Left
+    },
     editable: false,
     unsupported_reason: Some("wasm-gc 预览不支持 DOCX 编辑"),
   }
@@ -36,6 +57,7 @@ fn preview_text(
 ) -> MoDocPageItem {
   Text({
     paragraph_index,
+    run_index: Some(0),
     x_pt: 72.0,
     baseline_pt,
     size_pt,
@@ -55,6 +77,7 @@ pub fn MoDoc::demo() -> MoDoc {
     paragraphs.push(preview_paragraph(index))
   }
   let first_page : MoDocPage = {
+    number: 1,
     width_pt: 612.0,
     height_pt: 792.0,
     items: [
@@ -67,7 +90,7 @@ pub fn MoDoc::demo() -> MoDoc {
         stroke: None,
         stroke_w_pt: 0.0,
       }),
-      preview_text(Some(0), "MoOffice MoWrite M0 · Web 预览", 102.0, 22.0),
+      preview_text(Some(0), "MoOffice MoWrite M1 · Web 预览", 102.0, 22.0),
       preview_text(
         Some(1),
         "当前 wasm-gc 构建只提供真实 DTO 形状的分页预览。",
@@ -83,6 +106,7 @@ pub fn MoDoc::demo() -> MoDoc {
     ],
   }
   let second_page : MoDocPage = {
+    number: 2,
     width_pt: 612.0,
     height_pt: 792.0,
     items: [

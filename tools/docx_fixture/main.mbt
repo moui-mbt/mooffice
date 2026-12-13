@@ -1,8 +1,8 @@
 ///|
 /// Generate the checked-in MoWrite fixture from the public DOCX engine demo
-/// builder. The builder uses `docx2html.write_docx` with one run per
-/// paragraph, CJK title/body text, and asserts that pagelayout produces at
-/// least two A4 pages before the bytes are written.
+/// builder. The builder uses `docx2html.write_docx`, writes real page breaks
+/// into `word/document.xml`, keeps a three-run mixed-format CJK paragraph, and
+/// asserts that pagelayout produces exactly three pages before writing bytes.
 fn main {
   let bytes = @engine.demo_bytes() catch {
     error => {
