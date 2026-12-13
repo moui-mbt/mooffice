@@ -2,6 +2,7 @@ import {
   "wzzc-dev/moui/views",
   "wzzc-dev/moui",
   "wzzc-dev/moui/core",
+  "moonbitlang/core/string",
   "moui-mbt/mooffice_pptx" @engine,
   "moui-mbt/mooffice/editors/moslide" @renderer,
   "moui-mbt/mooffice/editors/mosheet" @sheet_renderer,

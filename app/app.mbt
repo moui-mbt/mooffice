@@ -52,6 +52,8 @@ priv struct SheetState {
   active_sheet : Int32
   selected_row : Int32
   selected_col : Int32
+  anchor_row : Int32
+  anchor_col : Int32
   zoom : Double
   scroll_x : Double
   scroll_y : Double
@@ -67,6 +69,41 @@ priv struct SheetState {
   error : String?
   undo : Array[FixedArray[Byte]]
   redo : Array[FixedArray[Byte]]
+  drag_select : Bool
+  resize : SheetResizeState?
+  resize_hover : @sheet_renderer.SheetResizeHit?
+  clipboard : SheetClipboard?
+  system_clipboard : ClipboardBridge?
+}
+
+///|
+priv struct SheetResizeState {
+  hit : @sheet_renderer.SheetResizeHit
+  start_x : Double
+  start_y : Double
+  start_size : Double
+  current_size : Double
+  snapshot : FixedArray[Byte]
+  changed : Bool
+}
+
+///|
+priv struct SheetClipboard {
+  rows : Int32
+  cols : Int32
+  values : Array[Array[@xlsx_engine.MoCellValue]]
+  tsv : String
+  cut : Bool
+}
+
+///|
+/// Optional native clipboard bridge. Implementations must complete
+/// synchronously; an unfinished or failed task is reported as unavailable
+/// instead of pretending the system clipboard was written.
+pub(all) struct ClipboardBridge {
+  available : () -> Bool
+  read_text : () -> Result[String, String]
+  write_text : (String) -> Result[Unit, String]
 }
 
 ///|
@@ -171,6 +208,12 @@ pub(all) enum Msg {
   SheetKey(CanvasKeyInput)
   SheetScroll(Double, Double)
   SheetZoomBy(Double)
+  SheetCopy
+  SheetCut
+  SheetPaste
+  SheetFormat(@xlsx_engine.MoStyleEdit)
+  SheetSetRowHeight(Int32, Double)
+  SheetSetColWidth(Int32, Double)
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
   WritePointer(WritePointerInput)
@@ -251,6 +294,8 @@ fn empty_sheet_state() -> SheetState {
     active_sheet: 0,
     selected_row: 1,
     selected_col: 1,
+    anchor_row: 1,
+    anchor_col: 1,
     zoom: 1.0,
     scroll_x: 0.0,
     scroll_y: 0.0,
@@ -266,6 +311,11 @@ fn empty_sheet_state() -> SheetState {
     error: None,
     undo: [],
     redo: [],
+    drag_select: false,
+    resize: None,
+    resize_hover: None,
+    clipboard: None,
+    system_clipboard: None,
   }
 }
 
@@ -382,8 +432,12 @@ fn load_document(
 pub fn Model::new(
   initial_path~ : String = "",
   initial_bytes~ : Bytes? = None,
+  clipboard~ : ClipboardBridge? = None,
 ) -> Model {
-  let base = empty_model()
+  let base = {
+    ..empty_model(),
+    sheet_state: { ..empty_sheet_state(), system_clipboard: clipboard, },
+  }
   match initial_bytes {
     Some(bytes) =>
       if is_docx_path(initial_path) {
@@ -412,6 +466,7 @@ pub fn Model::new(
           kind: MoSheet,
           sheet_state: {
             ..empty_sheet_state(),
+            system_clipboard: clipboard,
             source_path: initial_path,
             save_path: initial_path,
             status: "打开文件失败",
@@ -523,7 +578,10 @@ fn load_sheet_document(
   let sheet_state = sheet_state_for_document(
     workbook, source_path, save_path, status,
   )
-  let sheet_state = refresh_formula_draft(sheet_state)
+  let sheet_state = refresh_formula_draft({
+    ..sheet_state,
+    system_clipboard: model.sheet_state.system_clipboard,
+  })
   { ..model, kind: MoSheet, sheet_state, }
 }
 
@@ -563,6 +621,7 @@ fn Model::load_sheet_initial_bytes(
         kind: MoSheet,
         sheet_state: {
           ..empty_sheet_state(),
+          system_clipboard: self.sheet_state.system_clipboard,
           source_path,
           save_path: if source_path == "" {
             default_sheet_save_path()
@@ -1013,6 +1072,94 @@ pub fn Model::sheet_cell(
   match self.sheet_state.workbook {
     Some(workbook) => workbook.cell_at(sheet_index, row, col)
     None => None
+  }
+}
+
+///|
+pub fn Model::sheet_cell_style(
+  self : Model,
+  row : Int32,
+  col : Int32,
+) -> @xlsx_engine.MoCellStyle? {
+  match self.sheet_state.workbook {
+    Some(workbook) =>
+      Some(workbook.cell_style_at(self.sheet_state.active_sheet, row, col))
+    None => None
+  }
+}
+
+///|
+pub fn Model::sheet_selection_address(self : Model) -> String {
+  sheet_selection_address(self.sheet_state)
+}
+
+///|
+pub fn Model::sheet_selection_size(self : Model) -> String {
+  sheet_selection_size(self.sheet_state)
+}
+
+///|
+pub fn Model::sheet_row_height(self : Model, row : Int32) -> Double {
+  match self.sheet_state.workbook {
+    Some(workbook) =>
+      workbook.row_height(self.sheet_state.active_sheet, row) catch {
+        _ => 0.0
+      }
+    None => 0.0
+  }
+}
+
+///|
+pub fn Model::sheet_col_width(self : Model, col : Int32) -> Double {
+  match self.sheet_state.workbook {
+    Some(workbook) =>
+      workbook.col_width(self.sheet_state.active_sheet, col) catch {
+        _ => 0.0
+      }
+    None => 0.0
+  }
+}
+
+///|
+pub fn Model::sheet_clipboard_text(self : Model) -> String? {
+  match self.sheet_state.clipboard {
+    Some(clipboard) => Some(clipboard.tsv)
+    None => None
+  }
+}
+
+///|
+pub fn Model::sheet_state_status_contains(self : Model, text : String) -> Bool {
+  self.sheet_state.status.contains(text)
+}
+
+///|
+pub fn Model::sheet_clipboard_cut(self : Model) -> Bool {
+  match self.sheet_state.clipboard {
+    Some(clipboard) => clipboard.cut
+    None => false
+  }
+}
+
+///|
+pub fn Model::sheet_has_system_clipboard(self : Model) -> Bool {
+  match self.sheet_state.system_clipboard {
+    Some(bridge) => (bridge.available)()
+    None => false
+  }
+}
+
+///|
+pub fn Model::sheet_style_label(self : Model) -> String {
+  let style = self.sheet_cell_style(
+    self.sheet_state.selected_row,
+    self.sheet_state.selected_col,
+  )
+  let label = sheet_style_label(style)
+  if sheet_range_style_mixed(self.sheet_state) {
+    "混合（活动单元格：" + label + "）"
+  } else {
+    label
   }
 }
 
@@ -3032,6 +3179,678 @@ fn Model::switch_document(self : Model, kind : DocKind) -> Model {
 }
 
 ///|
+fn sheet_metrics(state : SheetState) -> @sheet_renderer.SheetMetrics? {
+  let workbook = match state.workbook {
+    None => return None
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch { _ => return None }
+  Some(@sheet_renderer.SheetMetrics::new(sheet, state.zoom))
+}
+
+///|
+fn sheet_selection_bounds(state : SheetState) -> (Int32, Int32, Int32, Int32) {
+  @sheet_renderer.range_bounds(
+    state.anchor_row,
+    state.anchor_col,
+    state.selected_row,
+    state.selected_col,
+  )
+}
+
+///|
+fn sheet_selection_address(state : SheetState) -> String {
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  @sheet_renderer.range_address(first_row, first_col, last_row, last_col)
+}
+
+///|
+fn sheet_selection_size(state : SheetState) -> String {
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  @sheet_renderer.range_size_label(first_row, first_col, last_row, last_col)
+}
+
+///|
+fn sheet_value_from_text(text : String) -> @xlsx_engine.MoCellValue {
+  if text.has_prefix("=") {
+    @xlsx_engine.MoValueFormula(text)
+  } else if text == "" {
+    @xlsx_engine.MoValueEmpty
+  } else {
+    let upper = text.to_upper()
+    if upper == "TRUE" {
+      @xlsx_engine.MoValueBool(true)
+    } else if upper == "FALSE" {
+      @xlsx_engine.MoValueBool(false)
+    } else {
+      let numeric = Some(@string.parse_double(text)) catch { _ => None }
+      match numeric {
+        Some(number) => @xlsx_engine.MoValueNumber(number)
+        None => @xlsx_engine.MoValueText(text)
+      }
+    }
+  }
+}
+
+///|
+fn sheet_capture_clipboard(state : SheetState, cut : Bool) -> SheetClipboard? {
+  let workbook = match state.workbook {
+    Some(workbook) => workbook
+    None => return None
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  let rows = last_row - first_row + 1
+  let cols = last_col - first_col + 1
+  let values : Array[Array[@xlsx_engine.MoCellValue]] = []
+  let lines : Array[String] = []
+  let mut row = first_row
+  while row <= last_row {
+    let row_values : Array[@xlsx_engine.MoCellValue] = []
+    let cells : Array[String] = []
+    let mut col = first_col
+    while col <= last_col {
+      let value = workbook.cell_value_at(state.active_sheet, row, col)
+      row_values.push(value)
+      cells.push(
+        value
+        .text()
+        .replace_all(old="\t", new=" ")
+        .replace_all(old="\n", new=" "),
+      )
+      col = col + 1
+    }
+    values.push(row_values)
+    lines.push(cells.join("\t"))
+    row = row + 1
+  }
+  Some({ rows, cols, values, tsv: lines.join("\n"), cut, })
+}
+
+///|
+fn sheet_clipboard_from_tsv(text : String, cut : Bool) -> SheetClipboard? {
+  if text == "" {
+    return None
+  }
+  let values : Array[Array[@xlsx_engine.MoCellValue]] = []
+  let mut cols = 0
+  for line_view in text.split("\n") {
+    let line = match line_view.to_owned() {
+      value =>
+        if value.has_suffix("\r") {
+          value[0:value.length() - 1].to_owned()
+        } else {
+          value
+        }
+    }
+    let row_values : Array[@xlsx_engine.MoCellValue] = []
+    for cell_view in line.split("\t") {
+      row_values.push(sheet_value_from_text(cell_view.to_owned()))
+    }
+    cols = cols.max(row_values.length())
+    values.push(row_values)
+  }
+  // A trailing newline is a terminator, not an extra blank matrix row.
+  if values.length() > 1 {
+    let last = values[values.length() - 1]
+    if last.length() == 1 && last[0].is_empty() {
+      ignore(values.pop())
+    }
+  }
+  if values.length() == 0 {
+    return None
+  }
+  let rows = values.length()
+  Some({ rows, cols: cols.max(1), values, tsv: text, cut, })
+}
+
+///|
+fn sheet_status_with_clipboard(note : String, has_bridge : Bool) -> String {
+  if has_bridge {
+    note + "（系统 TSV + 应用内矩阵）"
+  } else {
+    note + "（仅应用内剪贴板）"
+  }
+}
+
+///|
+fn sheet_style_edit_label(edit : @xlsx_engine.MoStyleEdit) -> String {
+  match edit {
+    Bold(value) => if value { "粗体" } else { "取消粗体" }
+    Italic(value) => if value { "斜体" } else { "取消斜体" }
+    FontSize(size) => "字号 " + size.to_string() + "pt"
+    FontColor(hex) => "字体颜色 #" + hex
+    FillColor(hex) => "填充颜色 #" + hex
+    HorizontalAlign(value) =>
+      "对齐 " +
+      (if value == "center" {
+        "居中"
+      } else if value == "right" {
+        "右"
+      } else if value == "left" {
+        "左"
+      } else {
+        value
+      })
+  }
+}
+
+///|
+fn sheet_align_label(value : String?) -> String {
+  match value {
+    Some("center") => "居中"
+    Some("right") => "右"
+    Some("left") => "左"
+    Some(other) => other
+    None => "默认"
+  }
+}
+
+///|
+fn sheet_style_label(style : @xlsx_engine.MoCellStyle?) -> String {
+  match style {
+    None => "无样式"
+    Some(style) => {
+      let items : Array[String] = []
+      if style.bold {
+        items.push("粗体")
+      }
+      if style.italic {
+        items.push("斜体")
+      }
+      match style.font_size_pt {
+        Some(size) => items.push("字号 " + size.to_string() + "pt")
+        None => ()
+      }
+      match style.font_color_hex {
+        Some(hex) => items.push("字色 #" + hex)
+        None => ()
+      }
+      match style.fill_hex {
+        Some(hex) => items.push("填充 #" + hex)
+        None => ()
+      }
+      match style.align {
+        Some(align) => items.push("对齐 " + sheet_align_label(Some(align)))
+        None => ()
+      }
+      if items.length() == 0 {
+        "无显式样式"
+      } else {
+        items.join(" · ")
+      }
+    }
+  }
+}
+
+///|
+fn sheet_styles_equal(
+  left : @xlsx_engine.MoCellStyle,
+  right : @xlsx_engine.MoCellStyle,
+) -> Bool {
+  left.bold == right.bold &&
+  left.italic == right.italic &&
+  left.font_size_pt == right.font_size_pt &&
+  left.font_color_hex == right.font_color_hex &&
+  left.fill_hex == right.fill_hex &&
+  left.align == right.align
+}
+
+///|
+fn sheet_range_style_mixed(state : SheetState) -> Bool {
+  let workbook = match state.workbook {
+    None => return false
+    Some(workbook) => workbook
+  }
+  let _sheet = workbook.sheet_at(state.active_sheet) catch { _ => return false }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  if first_row == last_row && first_col == last_col {
+    return false
+  }
+  let reference = workbook.cell_style_at(
+    state.active_sheet,
+    first_row,
+    first_col,
+  )
+  let mut row = first_row
+  let mut inspected = 0
+  while row <= last_row && inspected < 1024 {
+    let mut col = first_col
+    while col <= last_col && inspected < 1024 {
+      let style = workbook.cell_style_at(state.active_sheet, row, col)
+      if !sheet_styles_equal(style, reference) {
+        return true
+      }
+      inspected = inspected + 1
+      col = col + 1
+    }
+    row = row + 1
+  }
+  false
+}
+
+///|
+fn Model::sheet_copy_or_cut(self : Model, cut : Bool) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let clipboard = match sheet_capture_clipboard(state, cut) {
+    Some(clipboard) => clipboard
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "没有可复制的内容",
+          error: Some("workbook is not loaded"),
+        },
+      }
+  }
+  let address = sheet_selection_address(state)
+  let mut next = { ..state, clipboard: Some(clipboard), error: None, }
+  let bridge = state.system_clipboard
+  let mut system_ok = true
+  let mut system_note = ""
+  match bridge {
+    Some(bridge) =>
+      match (bridge.write_text)(clipboard.tsv) {
+        Ok(_) => ()
+        Err(message) => {
+          system_ok = false
+          system_note = " · 系统剪贴板不可用：" + message
+        }
+      }
+    None => system_ok = false
+  }
+  if cut {
+    match next.workbook {
+      Some(workbook) => {
+        let snapshot = workbook.save() catch {
+          error =>
+            return {
+              ..self,
+              kind: MoSheet,
+              sheet_state: {
+                ..next,
+                status: "剪切失败",
+                error: Some(error.to_string()),
+              },
+            }
+        }
+        let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(
+          next,
+        )
+        workbook.clear_range(
+          next.active_sheet,
+          first_row,
+          first_col,
+          last_row,
+          last_col,
+        ) catch {
+          error =>
+            return {
+              ..self,
+              kind: MoSheet,
+              sheet_state: {
+                ..next,
+                status: "剪切失败",
+                error: Some(error.to_string()),
+              },
+            }
+        }
+        next = {
+          ..next,
+          dirty: true,
+          undo: push_bounded(next.undo, snapshot),
+          redo: [],
+          status: if system_ok {
+            "已剪切 \{address}（系统 TSV + 应用内矩阵）"
+          } else {
+            "已剪切 \{address}（仅应用内剪贴板）" + system_note
+          },
+        }
+      }
+      None => ()
+    }
+  } else {
+    next = {
+      ..next,
+      status: sheet_status_with_clipboard("已复制 " + address, system_ok) +
+      system_note,
+    }
+  }
+  { ..self, kind: MoSheet, sheet_state: next, }
+}
+
+///|
+fn sheet_paste_state(
+  state : SheetState,
+  clipboard : SheetClipboard,
+  target_row : Int32,
+  target_col : Int32,
+) -> SheetState {
+  let workbook = match state.workbook {
+    Some(workbook) => workbook
+    None =>
+      return {
+        ..state,
+        status: "没有可粘贴的 XLSX 文档",
+        error: Some("workbook is not loaded"),
+      }
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch {
+    error =>
+      return {
+        ..state,
+        status: "无法定位工作表",
+        error: Some(error.to_string()),
+      }
+  }
+  let available_rows = (sheet.row_count - target_row + 1).max(0)
+  let available_cols = (sheet.col_count - target_col + 1).max(0)
+  let paste_rows = clipboard.rows.min(available_rows)
+  let paste_cols = clipboard.cols.min(available_cols)
+  if paste_rows <= 0 || paste_cols <= 0 {
+    return {
+      ..state,
+      status: "粘贴位置超出工作表边界",
+      error: Some("paste target is outside the worksheet"),
+    }
+  }
+  let clipped = paste_rows < clipboard.rows || paste_cols < clipboard.cols
+  let clipped_values : Array[Array[@xlsx_engine.MoCellValue]] = []
+  let mut row_index = 0
+  while row_index < paste_rows {
+    let source_row = clipboard.values[row_index.to_int()]
+    let row_values : Array[@xlsx_engine.MoCellValue] = []
+    let mut col_index = 0
+    while col_index < paste_cols {
+      if col_index.to_int() < source_row.length() {
+        row_values.push(source_row[col_index.to_int()])
+      } else {
+        row_values.push(@xlsx_engine.MoValueEmpty)
+      }
+      col_index = col_index + 1
+    }
+    clipped_values.push(row_values)
+    row_index = row_index + 1
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "粘贴快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  workbook.set_range(state.active_sheet, target_row, target_col, clipped_values) catch {
+    error =>
+      return {
+        ..state,
+        status: "粘贴失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let end_row = target_row + paste_rows - 1
+  let end_col = target_col + paste_cols - 1
+  let target_address = @sheet_renderer.range_address(
+    target_row, target_col, end_row, end_col,
+  )
+  let note = if clipped {
+    "已按工作表边界裁剪并粘贴到 " + target_address
+  } else {
+    "已粘贴到 " + target_address
+  }
+  let mut has_formula = false
+  for row_values in clipboard.values {
+    for value in row_values {
+      if value.kind() == @xlsx_engine.Formula {
+        has_formula = true
+      }
+    }
+  }
+  let formula_note = if has_formula {
+    " · 公式保留原始文本（不做相对引用翻译）"
+  } else {
+    ""
+  }
+  let cut_note = if clipboard.cut { " · 剪切矩阵" } else { "" }
+  refresh_formula_draft({
+    ..state,
+    dirty: true,
+    anchor_row: target_row,
+    anchor_col: target_col,
+    selected_row: end_row,
+    selected_col: end_col,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: note + formula_note + cut_note,
+    error: None,
+  })
+}
+
+///|
+fn Model::sheet_paste(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let clipboard = match state.clipboard {
+    Some(clipboard) => clipboard
+    None =>
+      match state.system_clipboard {
+        Some(bridge) =>
+          match (bridge.read_text)() {
+            Ok(text) =>
+              match sheet_clipboard_from_tsv(text, false) {
+                Some(clipboard) => clipboard
+                None =>
+                  return {
+                    ..self,
+                    kind: MoSheet,
+                    sheet_state: {
+                      ..state,
+                      status: "系统剪贴板没有可粘贴的文本（仅应用内剪贴板）",
+                      error: None,
+                    },
+                  }
+              }
+            Err(message) =>
+              return {
+                ..self,
+                kind: MoSheet,
+                sheet_state: {
+                  ..state,
+                  status: "系统剪贴板不可用（仅应用内剪贴板）：" +
+                  message,
+                  error: None,
+                },
+              }
+          }
+        None =>
+          return {
+            ..self,
+            kind: MoSheet,
+            sheet_state: {
+              ..state,
+              status: "剪贴板为空（仅应用内剪贴板）",
+              error: None,
+            },
+          }
+      }
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  let selection_rows = last_row - first_row + 1
+  let selection_cols = last_col - first_col + 1
+  let (target_row, target_col) = if selection_rows == clipboard.rows &&
+    selection_cols == clipboard.cols {
+    (first_row, first_col)
+  } else {
+    (state.selected_row, state.selected_col)
+  }
+  let next = sheet_paste_state(state, clipboard, target_row, target_col)
+  { ..self, kind: MoSheet, sheet_state: next, }
+}
+
+///|
+fn Model::sheet_apply_style(
+  self : Model,
+  edit : @xlsx_engine.MoStyleEdit,
+  label : String,
+) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "没有可格式化的 XLSX 文档",
+          error: Some("workbook is not loaded"),
+        },
+      }
+    Some(workbook) => workbook
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "格式快照失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  workbook.set_style_range(
+    state.active_sheet,
+    first_row,
+    first_col,
+    last_row,
+    last_col,
+    edit,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "格式应用失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let address = sheet_selection_address(state)
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_formula_draft({
+      ..state,
+      dirty: true,
+      undo: push_bounded(state.undo, snapshot),
+      redo: [],
+      status: "已应用 " + label + " 到 " + address + "（未保存）",
+      error: None,
+    }),
+  }
+}
+
+///|
+fn sheet_clamp_row_pt(value : Double) -> Double {
+  value.clamp(min=12.0, max=375.0)
+}
+
+///|
+fn sheet_clamp_col_chars(value : Double) -> Double {
+  value.clamp(min=2.5, max=62.5)
+}
+
+///|
+fn Model::sheet_set_row_height(
+  self : Model,
+  row : Int32,
+  height_pt : Double,
+) -> Model {
+  let state = self.sheet_state
+  let workbook = match state.workbook {
+    None => return { ..self, kind: MoSheet, sheet_state: state, }
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch {
+    _ => return { ..self, kind: MoSheet, sheet_state: state, }
+  }
+  if row < 1 || row > sheet.row_count {
+    return { ..self, kind: MoSheet, sheet_state: state, }
+  }
+  let height_pt = sheet_clamp_row_pt(height_pt)
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(self, "行高快照失败", error.to_string())
+  }
+  workbook.set_row_height(state.active_sheet, row, height_pt) catch {
+    error =>
+      return invalid_sheet_state(self, "行高修改失败", error.to_string())
+  }
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "第 \{row.to_string()} 行行高 " +
+    height_pt.to_string() +
+    " pt（未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+  }
+}
+
+///|
+fn Model::sheet_set_col_width(
+  self : Model,
+  col : Int32,
+  width_chars : Double,
+) -> Model {
+  let state = self.sheet_state
+  let workbook = match state.workbook {
+    None => return { ..self, kind: MoSheet, sheet_state: state, }
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch {
+    _ => return { ..self, kind: MoSheet, sheet_state: state, }
+  }
+  if col < 1 || col > sheet.col_count {
+    return { ..self, kind: MoSheet, sheet_state: state, }
+  }
+  let width_chars = sheet_clamp_col_chars(width_chars)
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(self, "列宽快照失败", error.to_string())
+  }
+  workbook.set_col_width(state.active_sheet, col, width_chars) catch {
+    error =>
+      return invalid_sheet_state(self, "列宽修改失败", error.to_string())
+  }
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "第 \{col.to_string()} 列列宽 " +
+    width_chars.to_string() +
+    " 字符（未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+  }
+}
+
+///|
 fn ensure_selection_visible(state : SheetState) -> SheetState {
   match state.workbook {
     None => state
@@ -3046,16 +3865,90 @@ fn ensure_selection_visible(state : SheetState) -> SheetState {
         scroll_y=state.scroll_y,
         zoom=state.zoom,
       )
-      let (scroll_x, scroll_y) = @sheet_renderer.ensure_visible(
+      let metrics = @sheet_renderer.SheetMetrics::new(sheet, state.zoom)
+      let (scroll_x, scroll_y) = @sheet_renderer.ensure_visible_with(
+        metrics,
         viewport,
         state.selected_row,
         state.selected_col,
-        sheet.row_count,
-        sheet.col_count,
       )
       { ..state, scroll_x, scroll_y, }
     }
   }
+}
+
+///|
+fn sheet_range_status(
+  anchor_row : Int32,
+  anchor_col : Int32,
+  active_row : Int32,
+  active_col : Int32,
+) -> String {
+  let (first_row, first_col, last_row, last_col) = @sheet_renderer.range_bounds(
+    anchor_row, anchor_col, active_row, active_col,
+  )
+  let address = @sheet_renderer.range_address(
+    first_row, first_col, last_row, last_col,
+  )
+  if first_row == last_row && first_col == last_col {
+    "已选择单元格 " + address
+  } else {
+    "已选择范围 " +
+    address +
+    " · " +
+    @sheet_renderer.range_size_label(first_row, first_col, last_row, last_col)
+  }
+}
+
+///|
+fn select_sheet_state_target(
+  state : SheetState,
+  row : Int32,
+  col : Int32,
+  extend_range : Bool,
+) -> SheetState {
+  let committed = commit_formula_if_dirty(commit_cell_edit(state))
+  let workbook = match committed.workbook {
+    None =>
+      return {
+        ..committed,
+        status: "没有可选择的 XLSX 文档",
+        error: Some("workbook is not loaded"),
+      }
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(committed.active_sheet) catch {
+    error =>
+      return {
+        ..committed,
+        status: "无法定位工作表",
+        error: Some(error.to_string()),
+      }
+  }
+  let clamped_row = @sheet_renderer.clamp_i32(row, 1, sheet.row_count)
+  let clamped_col = @sheet_renderer.clamp_i32(col, 1, sheet.col_count)
+  let anchor_row = if extend_range {
+    @sheet_renderer.clamp_i32(committed.anchor_row, 1, sheet.row_count)
+  } else {
+    clamped_row
+  }
+  let anchor_col = if extend_range {
+    @sheet_renderer.clamp_i32(committed.anchor_col, 1, sheet.col_count)
+  } else {
+    clamped_col
+  }
+  let next : SheetState = {
+    ..committed,
+    anchor_row,
+    anchor_col,
+    selected_row: clamped_row,
+    selected_col: clamped_col,
+    edit_open: false,
+    edit_draft: "",
+    status: sheet_range_status(anchor_row, anchor_col, clamped_row, clamped_col),
+    error: None,
+  }
+  refresh_formula_draft(ensure_selection_visible(next))
 }
 
 ///|
@@ -3064,38 +3957,84 @@ fn select_sheet_state_cell(
   row : Int32,
   col : Int32,
 ) -> SheetState {
+  select_sheet_state_target(state, row, col, false)
+}
+
+///|
+fn move_sheet_selection(
+  state : SheetState,
+  delta_row : Int32,
+  delta_col : Int32,
+  extend_range : Bool,
+) -> SheetState {
+  let workbook = match state.workbook {
+    None => return state
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch { _ => return state }
+  let address : @xlsx_engine.MoCellAddress = {
+    row: state.selected_row,
+    col: state.selected_col,
+  }
+  let moved = @sheet_renderer.move_address(
+    address,
+    delta_row,
+    delta_col,
+    sheet.row_count,
+    sheet.col_count,
+  )
+  select_sheet_state_target(state, moved.row, moved.col, extend_range)
+}
+
+///|
+fn clear_sheet_selection(state : SheetState) -> SheetState {
   let state = commit_formula_if_dirty(commit_cell_edit(state))
-  match state.workbook {
+  let workbook = match state.workbook {
     None =>
-      {
+      return {
         ..state,
-        status: "没有可选择的 XLSX 文档",
+        status: "没有可编辑的 XLSX 文档",
         error: Some("workbook is not loaded"),
       }
-    Some(workbook) => {
-      let sheet = workbook.sheet_at(state.active_sheet) catch {
-        error =>
-          return {
-            ..state,
-            status: "无法定位工作表",
-            error: Some(error.to_string()),
-          }
-      }
-      let row = @sheet_renderer.clamp_i32(row, 1, sheet.row_count)
-      let col = @sheet_renderer.clamp_i32(col, 1, sheet.col_count)
-      let address : @xlsx_engine.MoCellAddress = { row, col, }
-      let next = {
-        ..state,
-        selected_row: row,
-        selected_col: col,
-        edit_open: false,
-        edit_draft: "",
-        status: "已选择单元格 " + address.ref_name(),
-        error: None,
-      }
-      refresh_formula_draft(ensure_selection_visible(next))
-    }
+    Some(workbook) => workbook
   }
+  let snapshot = workbook.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  workbook.clear_range(
+    state.active_sheet,
+    first_row,
+    first_col,
+    last_row,
+    last_col,
+  ) catch {
+    error =>
+      return {
+        ..state,
+        status: "清空范围失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let address = @sheet_renderer.range_address(
+    first_row, first_col, last_row, last_col,
+  )
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    edit_open: false,
+    edit_draft: "",
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已清空 " + address + "（未保存）",
+    error: None,
+  }
+  refresh_formula_draft(ensure_selection_visible(next))
 }
 
 ///|
@@ -3187,6 +4126,8 @@ fn start_cell_edit_state(state : SheetState, initial : String) -> SheetState {
       let draft = if initial == "" { cell_edit_text(state) } else { initial }
       {
         ..state,
+        anchor_row: state.selected_row,
+        anchor_col: state.selected_col,
         edit_open: true,
         edit_draft: draft,
         status: "正在编辑单元格 " +
@@ -3233,8 +4174,13 @@ fn Model::select_sheet(self : Model, index : Int32) -> Model {
     active_sheet: index,
     selected_row: row,
     selected_col: col,
+    anchor_row: row,
+    anchor_col: col,
     edit_open: false,
     edit_draft: "",
+    drag_select: false,
+    resize: None,
+    resize_hover: None,
     status: "已切换到工作表 " + sheet.name,
     error: None,
   }
@@ -3265,6 +4211,39 @@ fn invalid_sheet_state(model : Model, status : String, error : String) -> Model 
 }
 
 ///|
+fn sheet_drag_hit(
+  metrics : @sheet_renderer.SheetMetrics,
+  viewport : @sheet_renderer.GridViewport,
+  x : Double,
+  y : Double,
+) -> @xlsx_engine.MoCellAddress {
+  let offset_x = (x - @sheet_renderer.header_width_px + viewport.scroll_x).max(
+    0.0,
+  )
+  let offset_y = (y - @sheet_renderer.header_height_px + viewport.scroll_y).max(
+    0.0,
+  )
+  { row: metrics.row_at(offset_y), col: metrics.col_at(offset_x), }
+}
+
+///|
+fn sheet_resize_status(
+  hit : @sheet_renderer.SheetResizeHit,
+  size : Double,
+) -> String {
+  match hit.kind {
+    SheetRowResize =>
+      "第 " + hit.index.to_string() + " 行行高 " + size.to_string() + " pt"
+    SheetColResize =>
+      "第 " +
+      hit.index.to_string() +
+      " 列列宽 " +
+      size.to_string() +
+      " 字符"
+  }
+}
+
+///|
 fn Model::sheet_pointer(self : Model, input : SheetPointerInput) -> Model {
   let mut state = {
     ..self.sheet_state,
@@ -3278,13 +4257,28 @@ fn Model::sheet_pointer(self : Model, input : SheetPointerInput) -> Model {
   let sheet = workbook.sheet_at(state.active_sheet) catch {
     _ => return { ..self, kind: MoSheet, sheet_state: state, }
   }
+  let metrics = @sheet_renderer.SheetMetrics::new(sheet, state.zoom)
   if input.wheel_x != 0.0 || input.wheel_y != 0.0 {
     if input.control {
       let step = if input.wheel_y > 0.0 { 0.1 } else { -0.1 }
+      let zoom = @sheet_renderer.clamp_zoom(state.zoom + step)
+      let viewport = @sheet_renderer.GridViewport::new(
+        state.grid_width,
+        state.grid_height,
+        scroll_x=state.scroll_x,
+        scroll_y=state.scroll_y,
+        zoom~,
+      )
+      let next_metrics = @sheet_renderer.SheetMetrics::new(sheet, zoom)
+      let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll_with(
+        next_metrics, viewport,
+      )
       state = {
         ..state,
-        zoom: @sheet_renderer.clamp_zoom(state.zoom + step),
-        status: "缩放 " + (state.zoom * 100.0).to_int().to_string() + "%",
+        zoom,
+        scroll_x,
+        scroll_y,
+        status: "缩放 " + (zoom * 100.0).to_int().to_string() + "%",
         error: None,
       }
       return {
@@ -3302,10 +4296,8 @@ fn Model::sheet_pointer(self : Model, input : SheetPointerInput) -> Model {
       scroll_y=(state.scroll_y - delta_y * 48.0).max(0.0),
       zoom=state.zoom,
     )
-    let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll(
-      viewport,
-      sheet.row_count,
-      sheet.col_count,
+    let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll_with(
+      metrics, viewport,
     )
     state = { ..state, scroll_x, scroll_y, }
     return { ..self, kind: MoSheet, sheet_state: state, }
@@ -3319,23 +4311,216 @@ fn Model::sheet_pointer(self : Model, input : SheetPointerInput) -> Model {
         scroll_y=state.scroll_y,
         zoom=state.zoom,
       )
-      let hit = @sheet_renderer.hit_test_cell(
+      let committed = commit_formula_if_dirty(commit_cell_edit(state))
+      let resize = @sheet_renderer.resize_hit_test(
+        metrics,
         viewport,
-        sheet.row_count,
-        sheet.col_count,
         input.x,
         input.y,
       )
-      let committed = commit_formula_if_dirty(commit_cell_edit(state))
-      let next = match hit {
-        Some(address) =>
-          select_sheet_state_cell(committed, address.row, address.col)
-        None => committed
+      match resize {
+        Some(hit) => {
+          let snapshot = workbook.save() catch {
+            error =>
+              return invalid_sheet_state(
+                self,
+                "尺寸快照失败",
+                error.to_string(),
+              )
+          }
+          let start_size = match hit.kind {
+            SheetRowResize => sheet.row_height(hit.index)
+            SheetColResize => sheet.col_width(hit.index)
+          }
+          let next : SheetState = {
+            ..committed,
+            drag_select: false,
+            resize: Some({
+              hit,
+              start_x: input.x,
+              start_y: input.y,
+              start_size,
+              current_size: start_size,
+              snapshot,
+              changed: false,
+            }),
+            resize_hover: Some(hit),
+            status: sheet_resize_status(hit, start_size) + " · 拖动以调整",
+            error: None,
+          }
+          { ..self, kind: MoSheet, sheet_state: next, }
+        }
+        None => {
+          let hit = @sheet_renderer.hit_test_cell_with(
+            metrics,
+            viewport,
+            input.x,
+            input.y,
+          )
+          let next = match hit {
+            Some(address) =>
+              select_sheet_state_target(
+                committed,
+                address.row,
+                address.col,
+                input.shift,
+              )
+            None => committed
+          }
+          {
+            ..self,
+            kind: MoSheet,
+            sheet_state: {
+              ..next,
+              drag_select: hit is Some(_),
+              resize: None,
+              resize_hover: None,
+            },
+          }
+        }
       }
-      { ..self, kind: MoSheet, sheet_state: next, }
     }
-    @core.Up | @core.Move | @core.Cancel | @core.Exit =>
-      { ..self, kind: MoSheet, sheet_state: state, }
+    @core.Move => {
+      let viewport = @sheet_renderer.GridViewport::new(
+        state.grid_width,
+        state.grid_height,
+        scroll_x=state.scroll_x,
+        scroll_y=state.scroll_y,
+        zoom=state.zoom,
+      )
+      match state.resize {
+        Some(resize_state) => {
+          let delta = match resize_state.hit.kind {
+            SheetRowResize => input.y - resize_state.start_y
+            SheetColResize => input.x - resize_state.start_x
+          }
+          let raw = match resize_state.hit.kind {
+            SheetRowResize =>
+              resize_state.start_size + delta * 0.75 / state.zoom
+            SheetColResize =>
+              resize_state.start_size + delta / (8.0 * state.zoom)
+          }
+          let size = match resize_state.hit.kind {
+            SheetRowResize => sheet_clamp_row_pt(raw)
+            SheetColResize => sheet_clamp_col_chars(raw)
+          }
+          match resize_state.hit.kind {
+            SheetRowResize =>
+              workbook.set_row_height(
+                state.active_sheet,
+                resize_state.hit.index,
+                size,
+              ) catch {
+                error =>
+                  return invalid_sheet_state(
+                    self,
+                    "行高修改失败",
+                    error.to_string(),
+                  )
+              }
+            SheetColResize =>
+              workbook.set_col_width(
+                state.active_sheet,
+                resize_state.hit.index,
+                size,
+              ) catch {
+                error =>
+                  return invalid_sheet_state(
+                    self,
+                    "列宽修改失败",
+                    error.to_string(),
+                  )
+              }
+          }
+          let change = size - resize_state.start_size
+          let changed = if change < 0.0 {
+            -change > 0.01
+          } else {
+            change > 0.01
+          }
+          state = {
+            ..state,
+            resize: Some({ ..resize_state, current_size: size, changed, }),
+            resize_hover: Some(resize_state.hit),
+            dirty: state.dirty || changed,
+            status: sheet_resize_status(resize_state.hit, size) +
+            "（拖动中）",
+            error: None,
+          }
+          { ..self, kind: MoSheet, sheet_state: state, }
+        }
+        None =>
+          if state.drag_select {
+            let hit = sheet_drag_hit(metrics, viewport, input.x, input.y)
+            let next = select_sheet_state_target(state, hit.row, hit.col, true)
+            {
+              ..self,
+              kind: MoSheet,
+              sheet_state: { ..next, drag_select: true, resize_hover: None, },
+            }
+          } else {
+            let hover = @sheet_renderer.resize_hit_test(
+              metrics,
+              viewport,
+              input.x,
+              input.y,
+            )
+            {
+              ..self,
+              kind: MoSheet,
+              sheet_state: { ..state, resize_hover: hover, },
+            }
+          }
+      }
+    }
+    @core.Up | @core.Cancel | @core.Exit =>
+      match state.resize {
+        Some(resize_state) =>
+          if resize_state.changed {
+            {
+              ..self,
+              kind: MoSheet,
+              sheet_state: {
+                ..state,
+                resize: None,
+                resize_hover: Some(resize_state.hit),
+                dirty: true,
+                undo: push_bounded(state.undo, resize_state.snapshot),
+                redo: [],
+                status: sheet_resize_status(
+                  resize_state.hit,
+                  resize_state.current_size,
+                ) +
+                "（未保存）",
+                error: None,
+              },
+            }
+          } else {
+            {
+              ..self,
+              kind: MoSheet,
+              sheet_state: {
+                ..state,
+                resize: None,
+                resize_hover: Some(resize_state.hit),
+                drag_select: false,
+                status: "尺寸未改变",
+                error: None,
+              },
+            }
+          }
+        None =>
+          {
+            ..self,
+            kind: MoSheet,
+            sheet_state: {
+              ..state,
+              drag_select: false,
+              resize: None,
+              resize_hover: None,
+            },
+          }
+      }
   }
 }
 
@@ -3418,38 +4603,32 @@ fn Model::sheet_keyboard(self : Model, key : CanvasKeyInput) -> Model {
     return self
   }
   let state = commit_formula_if_dirty(state)
+  let lower_key = key.key.to_lower()
+  if command && lower_key == "c" {
+    return { ..self, kind: MoSheet, sheet_state: state, }.sheet_copy_or_cut(
+      false,
+    )
+  }
+  if command && lower_key == "x" {
+    return { ..self, kind: MoSheet, sheet_state: state, }.sheet_copy_or_cut(
+      true,
+    )
+  }
+  if command && lower_key == "v" {
+    return { ..self, kind: MoSheet, sheet_state: state, }.sheet_paste()
+  }
   match key.key {
     "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" => {
-      let step = if key.shift { 5 } else { 1 }
       let (dr, dc) = match key.key {
-        "ArrowLeft" => (0, -step)
-        "ArrowRight" => (0, step)
-        "ArrowUp" => (-step, 0)
-        _ => (step, 0)
+        "ArrowLeft" => (0, -1)
+        "ArrowRight" => (0, 1)
+        "ArrowUp" => (-1, 0)
+        _ => (1, 0)
       }
-      match state.workbook {
-        None => self
-        Some(workbook) => {
-          let sheet = workbook.sheet_at(state.active_sheet) catch {
-            _ => return self
-          }
-          let address : @xlsx_engine.MoCellAddress = {
-            row: state.selected_row,
-            col: state.selected_col,
-          }
-          let moved = @sheet_renderer.move_address(
-            address,
-            dr,
-            dc,
-            sheet.row_count,
-            sheet.col_count,
-          )
-          {
-            ..self,
-            kind: MoSheet,
-            sheet_state: select_sheet_state_cell(state, moved.row, moved.col),
-          }
-        }
+      {
+        ..self,
+        kind: MoSheet,
+        sheet_state: move_sheet_selection(state, dr, dc, key.shift),
       }
     }
     "Enter" | "F2" =>
@@ -3458,21 +4637,26 @@ fn Model::sheet_keyboard(self : Model, key : CanvasKeyInput) -> Model {
       {
         ..self,
         kind: MoSheet,
-        sheet_state: apply_cell_edit(
-          state, "", "已清空单元格（未保存）",
-        ),
+        sheet_state: {
+          let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(
+            state,
+          )
+          if first_row == last_row && first_col == last_col {
+            apply_cell_edit(state, "", "已清空单元格（未保存）")
+          } else {
+            clear_sheet_selection(state)
+          }
+        },
       }
     "Escape" =>
       {
         ..self,
         kind: MoSheet,
-        sheet_state: {
-          ..state,
-          edit_open: false,
-          edit_draft: "",
-          status: "已取消单元格编辑",
-          error: None,
-        },
+        sheet_state: select_sheet_state_cell(
+          state,
+          state.selected_row,
+          state.selected_col,
+        ),
       }
     _ =>
       if !command && !key.alt && key.key.length() == 1 && key.key != " " {
@@ -3551,6 +4735,8 @@ fn Model::undo_sheet(self : Model) -> Model {
         active_sheet: active,
         selected_row: row,
         selected_col: col,
+        anchor_row: row,
+        anchor_col: col,
         dirty: true,
         edit_open: false,
         edit_draft: "",
@@ -3632,6 +4818,8 @@ fn Model::redo_sheet(self : Model) -> Model {
         active_sheet: active,
         selected_row: row,
         selected_col: col,
+        anchor_row: row,
+        anchor_col: col,
         dirty: true,
         edit_open: false,
         edit_draft: "",
@@ -4624,6 +5812,13 @@ pub fn update_with_save(
     SheetKey(input) => model.sheet_keyboard(input)
     SheetScroll(dx, dy) => model.sheet_scroll(dx, dy)
     SheetZoomBy(delta) => model.sheet_zoom_by(delta)
+    SheetCopy => model.sheet_copy_or_cut(false)
+    SheetCut => model.sheet_copy_or_cut(true)
+    SheetPaste => model.sheet_paste()
+    SheetFormat(edit) =>
+      model.sheet_apply_style(edit, sheet_style_edit_label(edit))
+    SheetSetRowHeight(row, height) => model.sheet_set_row_height(row, height)
+    SheetSetColWidth(col, width) => model.sheet_set_col_width(col, width)
     SelectWritePage(index) => model.select_write_page(index)
     SelectWriteParagraph(index) => model.select_write_paragraph(index)
     WritePointer(input) => model.write_pointer(input)
@@ -4774,6 +5969,25 @@ fn action_button(
 ) -> @moui.View[Msg] {
   @views.button(label, on_click=message, variant~, width~, height=32.0).disabled(
     disabled=!enabled,
+  )
+}
+
+///|
+fn format_button(
+  label : String,
+  message : Msg,
+  width : Double,
+  active : Bool,
+) -> @moui.View[Msg] {
+  action_button(
+    label,
+    message,
+    width,
+    variant=if active {
+      @views.ButtonVariant::Primary
+    } else {
+      @views.ButtonVariant::Outline
+    },
   )
 }
 
@@ -5578,6 +6792,7 @@ fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
 ///|
 fn sheet_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
   let zoom = model.sheet_zoom()
+  let has_sheet = model.sheet_state.workbook is Some(_)
   @views.container(
     @views.toolbar(
       [
@@ -5589,6 +6804,9 @@ fn sheet_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
           54.0,
           variant=@views.ButtonVariant::Primary,
         ),
+        action_button("复制", SheetCopy, 50.0, enabled=has_sheet),
+        action_button("剪切", SheetCut, 50.0, enabled=has_sheet),
+        action_button("粘贴", SheetPaste, 50.0, enabled=has_sheet),
         action_button("撤销", Undo, 50.0),
         action_button("重做", Redo, 50.0),
         action_button("缩小", SheetZoomBy(-0.1), 54.0),
@@ -5607,12 +6825,12 @@ fn sheet_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
 
 ///|
 fn formula_bar(model : Model, width : Double) -> @moui.View[Msg] {
-  let address = model.selected_cell().ref_name()
+  let address = model.sheet_selection_address()
   let value = match model.selected_cell_value() {
     Some(cell) => cell.display
     None => ""
   }
-  let field_width = (width - 252.0).max(280.0)
+  let field_width = (width - 272.0).max(280.0)
   @views.container(
     @views.row(
       [
@@ -5626,7 +6844,7 @@ fn formula_bar(model : Model, width : Double) -> @moui.View[Msg] {
         @views.text(
           address,
           role=@views.TextRole::Caption,
-          width=58.0,
+          width=78.0,
           height=28.0,
           align=@core.TextAlign::TextStart,
         ).foreground(@core.Color::rgba(r=0.12, g=0.15, b=0.20)),
@@ -5655,6 +6873,153 @@ fn formula_bar(model : Model, width : Double) -> @moui.View[Msg] {
     width~,
     height=44.0,
     background=@core.Color::rgba(r=0.94, g=0.97, b=1.0),
+    padding=6.0,
+  )
+}
+
+///|
+fn sheet_format_bar(model : Model, width : Double) -> @moui.View[Msg] {
+  let has_sheet = model.sheet_state.workbook is Some(_)
+  let style = model.sheet_cell_style(
+    model.sheet_state.selected_row,
+    model.sheet_state.selected_col,
+  )
+  let bold = match style {
+    Some(style) => style.bold
+    None => false
+  }
+  let italic = match style {
+    Some(style) => style.italic
+    None => false
+  }
+  let font_size = match style {
+    Some(style) => style.font_size_pt
+    None => None
+  }
+  let font_color = match style {
+    Some(style) => style.font_color_hex
+    None => None
+  }
+  let fill_color = match style {
+    Some(style) => style.fill_hex
+    None => None
+  }
+  let align = match style {
+    Some(style) => style.align
+    None => None
+  }
+  let mixed = sheet_range_style_mixed(model.sheet_state)
+  let active_label = sheet_style_label(style)
+  let label = if mixed {
+    "样式 混合（活动单元格：" + active_label + "）"
+  } else {
+    "样式 " + active_label
+  }
+  @views.container(
+    @views.row(
+      [
+        @views.text(
+          "格式",
+          role=@views.TextRole::Overline,
+          width=34.0,
+          height=28.0,
+          align=@core.TextAlign::TextStart,
+        ),
+        format_button("B", SheetFormat(Bold(!bold)), 32.0, bold),
+        format_button("I", SheetFormat(Italic(!italic)), 32.0, italic),
+        format_button(
+          "10",
+          SheetFormat(FontSize(10.0)),
+          36.0,
+          font_size == Some(10.0),
+        ),
+        format_button(
+          "12",
+          SheetFormat(FontSize(12.0)),
+          36.0,
+          font_size == Some(12.0),
+        ),
+        format_button(
+          "14",
+          SheetFormat(FontSize(14.0)),
+          36.0,
+          font_size == Some(14.0),
+        ),
+        format_button(
+          "16",
+          SheetFormat(FontSize(16.0)),
+          36.0,
+          font_size == Some(16.0),
+        ),
+        format_button(
+          "字黑",
+          SheetFormat(FontColor("1F1F1F")),
+          42.0,
+          font_color == Some("1F1F1F"),
+        ),
+        format_button(
+          "字红",
+          SheetFormat(FontColor("C00000")),
+          42.0,
+          font_color == Some("C00000"),
+        ),
+        format_button(
+          "字蓝",
+          SheetFormat(FontColor("1F4E79")),
+          42.0,
+          font_color == Some("1F4E79"),
+        ),
+        format_button(
+          "填白",
+          SheetFormat(FillColor("FFFFFF")),
+          42.0,
+          fill_color == Some("FFFFFF"),
+        ),
+        format_button(
+          "填黄",
+          SheetFormat(FillColor("FFF2CC")),
+          42.0,
+          fill_color == Some("FFF2CC"),
+        ),
+        format_button(
+          "填蓝",
+          SheetFormat(FillColor("DDEBF7")),
+          42.0,
+          fill_color == Some("DDEBF7"),
+        ),
+        format_button(
+          "左",
+          SheetFormat(HorizontalAlign("left")),
+          34.0,
+          align == Some("left"),
+        ),
+        format_button(
+          "中",
+          SheetFormat(HorizontalAlign("center")),
+          34.0,
+          align == Some("center"),
+        ),
+        format_button(
+          "右",
+          SheetFormat(HorizontalAlign("right")),
+          34.0,
+          align == Some("right"),
+        ),
+        @views.text(
+          label,
+          role=@views.TextRole::Caption,
+          width=if width > 1180.0 { width - 1010.0 } else { 160.0 },
+          height=26.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ).disabled(disabled=!has_sheet),
+    width~,
+    height=44.0,
+    background=@core.Color::rgba(r=1.0, g=0.98, b=0.92),
     padding=6.0,
   )
 }
@@ -5735,14 +7100,17 @@ fn draw_sheet_canvas(
         scroll_y=model.sheet_state.scroll_y,
         zoom=model.sheet_state.zoom,
       )
-      @sheet_renderer.draw_sheet(
+      @sheet_renderer.draw_sheet_with(
         ctx,
         workbook,
         model.sheet_state.active_sheet,
+        model.sheet_state.anchor_row,
+        model.sheet_state.anchor_col,
         model.sheet_state.selected_row,
         model.sheet_state.selected_col,
         viewport,
         frame,
+        resize_hover=model.sheet_state.resize_hover,
       )
     }
     None => ()
@@ -5780,6 +7148,14 @@ fn sheet_key_message(event : @core.KeyboardEvent) -> Msg {
 
 ///|
 fn sheet_canvas_surface(model : Model) -> @moui.View[Msg] {
+  let cursor_icon = match model.sheet_state.resize_hover {
+    Some(hit) =>
+      match hit.kind {
+        SheetColResize => @core.CursorIcon::CursorColResize
+        SheetRowResize => @core.CursorIcon::CursorRowResize
+      }
+    None => @core.CursorIcon::CursorCell
+  }
   @views.measured_canvas(
     measure=(constraints, _text_system) => {
       constraints.constrain(
@@ -5792,6 +7168,7 @@ fn sheet_canvas_surface(model : Model) -> @moui.View[Msg] {
     draw=(ctx, frame) => draw_sheet_canvas(ctx, model, frame),
     semantics_label="MoSheet 虚拟表格画布",
   )
+  .cursor(@core.CursorStyle::Icon(cursor_icon))
   .on_pointer(sheet_pointer_message)
   .on_key(sheet_key_message)
   .on_double_tap(StartCellEdit)
@@ -5809,6 +7186,10 @@ fn sheet_in_place_editor(
   if model.sheet_state.workbook is None {
     return None
   }
+  let metrics = match sheet_metrics(model.sheet_state) {
+    Some(metrics) => metrics
+    None => return None
+  }
   let viewport = @sheet_renderer.GridViewport::new(
     width.max(1.0),
     height.max(1.0),
@@ -5816,7 +7197,8 @@ fn sheet_in_place_editor(
     scroll_y=model.sheet_state.scroll_y,
     zoom=model.sheet_state.zoom,
   )
-  let rect = @sheet_renderer.cell_rect(
+  let rect = @sheet_renderer.cell_rect_with(
+    metrics,
     viewport,
     model.sheet_state.selected_row,
     model.sheet_state.selected_col,
@@ -5872,9 +7254,16 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
   } else {
     "无工作表"
   }
+  let address = model.sheet_selection_address()
+  let size = model.sheet_selection_size()
+  let selection_label = if address == model.selected_cell().ref_name() {
+    "单元格 " + address
+  } else {
+    "范围 " + address + " · " + size
+  }
   let items : Array[String] = [
     "MoSheet · \{sheet_name} (\{(active + 1).to_string()}/\{names.length().to_string()})",
-    "单元格 " + model.selected_cell().ref_name(),
+    selection_label,
     if model.is_dirty() {
       "未保存"
     } else {
@@ -5882,6 +7271,11 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     },
     "撤销 \{model.undo_length().to_string()} / 重做 \{model.redo_length().to_string()}",
     "缩放 \{(model.sheet_zoom() * 100.0).to_int().to_string()}%",
+    if model.sheet_has_system_clipboard() {
+      "剪贴板 系统 TSV + 应用内矩阵"
+    } else {
+      "剪贴板 仅应用内"
+    },
   ]
   match model.sheet_state.error {
     Some(message) => items.push("错误：" + message)
@@ -5895,13 +7289,14 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
   let canvas_width = (width - 180.0).max(480.0)
-  let canvas_height = (height - 46.0 - 50.0 - 44.0 - 32.0).max(300.0)
+  let canvas_height = (height - 46.0 - 50.0 - 44.0 - 44.0 - 32.0).max(300.0)
   @views.container(
     @views.column(
       [
         title_bar(model, width),
         sheet_toolbar(model, width),
         formula_bar(model, width),
+        sheet_format_bar(model, width),
         @views.expanded(
           sheet_workspace(model, canvas_width, canvas_height),
           weight=1.0,
@@ -6359,8 +7754,9 @@ pub fn program_with_file(
   initial_path~ : String = "",
   initial_bytes~ : Bytes? = None,
   save~ : (String, FixedArray[Byte]) -> Result[Unit, String],
+  clipboard~ : ClipboardBridge? = None,
 ) -> @moui.Program[Model, Msg] {
-  let initial = Model::new(initial_path~, initial_bytes~)
+  let initial = Model::new(initial_path~, initial_bytes~, clipboard~)
   @moui.Program::new_with_environment(
     init=() => (initial, @moui.Effect::none()),
     update=(model, message) => {
