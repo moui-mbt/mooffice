@@ -1,0 +1,82 @@
+MoSheet M3 screenshot checks
+
+Artifact: docs/images/mosheet-m3.png
+Geometry: 2160x1440 RGBA PNG, 8-bit sRGB, non-interlaced
+SHA-256: 5f6cee1217b9f20a2a62c5e2127f9e5206b088fae1f39ef7103be19ab777ffef
+Renderer (from raw JSON): skia
+Diagnostics (from raw JSON): []
+
+Seeded only through public Msg/update: load fixtures/mooffice-sheet-m3.xlsx,
+select the M3 sheet (index 3), anchor B2, extend to C3 with Shift+ArrowRight
+and Shift+ArrowDown, open the conditional-format panel, and zoom to 90%.
+The fixture supplies three real chart parts, four conditional-format rules and
+frozen 1 row + 1 column; no placeholder image or screenshot-only data is used.
+
+The capture shows:
+  - the real Col chart anchored at E2, title 双系列柱状图, categories 华东/华南,
+    series 一月 [120, 95] and 二月 [80, 105], drawn from MoSheetChart DTOs;
+  - the conditional-format panel and the selected B2:C3 range over the
+    dataBar (B2:B3) and 3-color-scale (C2:C3) rules; the iconSet dots
+    (B6:B8) and the cellIs fill/font (B11:B14) are also visible;
+  - the frozen first row/column lines at B2/C2 and frozen grid headers;
+  - the M3 bar 图表 3 条件格式 4 冻结 1 行 / 1 列 and the status line
+    范围 B2:C3 · 2x2, 已保存, 重算 16/16 个公式 · 循环 1, 撤销 0/重做 0,
+    缩放 90%, 图表 3 · 条件格式 4 · 冻结 1 行 / 1 列.
+
+Pixel checks on the exact PNG (ImageMagick RGB histogram and PIL row/column
+runs):
+  #2978D6 real Col series 1 blue: 72761 exact pixels,
+    bbox x=1255..1874, y=803..1375
+  #ED6E2E real Col series 2 orange: 61768 exact pixels,
+    bbox x=1362..1849, y=841..1179
+  #CCE6FF selection-range fill: 24259 exact pixels
+  #DFECFC selection-range overlay: 3637 exact pixels
+  #FFC7CE cellIs fill: 5608 exact pixels, bbox x=701..870, y=1084..1118
+  #9C0006 cellIs font: 199 exact pixels, bbox x=833..862, y=1101..1116
+  iconSet levels: #D63B3D 89 px, #EDB321 96 px, #299E4D 89 px,
+    each 12x11 px at x=852, y=916/952/988
+  dataBar and colorScale inside the selected B2:C3 range are composited
+    with the selection overlay: #598BCB 4667 px, #D96B7D 4848 px and
+    #59B48B 4635 px; the underlying DTO colors are 638EC6, F8696B and
+    63BE7B as asserted by the editor/app tests.
+  #81B6F2 freeze lines: 1587 exact pixels; the horizontal run has 1088 px
+    at y=758 and the vertical run has 497 px at x=697 (B2/C2 boundary).
+
+Tesseract OCR (chi_sim+eng, psm 6) excerpt:
+  MoOffice    MoSheet    fixtures/mooffice-sheet-m3.xlsx    ... 已保存
+  fx B2:C3    105    显示 105
+  M3 插入柱状 条形 折线 饼图 ... 收起条件格式 冻结窗格 清除条件格式
+     图表 3 条件格式 4 冻结 1 行 / 1 列
+  条件格式 阈值 30 上限 80 填充 FFC7CE 字体 9C0006
+  数据条 红-黄-绿 三级图标 大于 小于 等于 介于 清除
+  1 类别 一月 二月
+  2 华东 ... 双系列柱状图 ... 一月
+  4 ... 二月
+  5 ... 销量
+  11 ... 线上 45
+  12 ... 线下 30
+  16 真实 chart part、
+  MoSheet - M3 图表与条件格式 (4/4) 范围 B2:C3 · 2x2
+     图表 3 · 条件格式 4 · 冻结 1 行 / 1 列 已保存
+     重算 16/16 个公式 · 循环 1 撤销 0/重做 0 缩放 90%
+
+OCR variants such as 化东/化南 and 1924.50 are expected for mixed CJK/latin UI
+text; the categories, series values, anchors and CF colors are also pinned by
+the native engine/editor/app tests. Re-running the exact capture produced the
+same SHA-256. The raw MoUI response is in
+mosheet-m3-screenshot-skia.json. This is a real offscreen Skia render, not a
+mocked or copied image.
+
+Capture command:
+  ROOT="$PWD"
+  CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+  export MOUI_SKIA_SKIA_INCLUDE="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package"
+  export MOUI_SKIA_SKIA_LIB_DIR="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64"
+  export MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0
+  export MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm'
+  mkdir -p /tmp/mooffice-vulkan-dev
+  ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+  export LIBRARY_PATH=/tmp/mooffice-vulkan-dev
+  moui agent screenshot --project "$ROOT" --app tools/screenshot_sheet_m3 \
+    --out "$ROOT/docs/images/mosheet-m3.png" \
+    --width 1080 --height 720 --scale 2.0 --json

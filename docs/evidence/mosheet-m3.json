@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "artifact": "docs/images/mosheet-m3.png",
+  "fixture": "fixtures/mooffice-sheet-m3.xlsx",
+  "branch": "wzzc-dev/mooffice-sheet-m3",
+  "baseline": "main@1d9842f2126de8ee20461a6f54f887f6d65a5b10",
+  "renderer": "skia",
+  "diagnostics": [],
+  "width": 2160,
+  "height": 1440,
+  "sha256": "5f6cee1217b9f20a2a62c5e2127f9e5206b088fae1f39ef7103be19ab777ffef",
+  "test_count": 179,
+  "tests_passed": 179,
+  "tests_failed": 0,
+  "test_command": "MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export -p moui-mbt/mooffice_xlsx -p moui-mbt/mooffice_docx -p moui-mbt/mooffice/editors/moslide -p moui-mbt/mooffice/editors/mosheet -p moui-mbt/mooffice/editors/mowrite -p moui-mbt/mooffice/app --target native",
+  "check_native": "moon check --deny-warn: passed",
+  "check_wasm_gc": "moon check --target wasm-gc --deny-warn: passed",
+  "format_check": "moon fmt --check: passed",
+  "api_spike": {
+    "status": "passed on mbtexcel 0.4.1",
+    "charts": [
+      "Worksheet::charts() -> ArrayView[Chart]",
+      "Chart.reference / xml / offset_x / offset_y / width_emu / height_emu",
+      "Chart::drawing_frame_is_canonical()"
+    ],
+    "inspect": [
+      "@mbtexcel/inspect::chart_kinds(xml)",
+      "@mbtexcel/inspect::chart_series(xml) including c:f ranges",
+      "@mbtexcel/inspect::chart_title(xml)"
+    ],
+    "chart_write": [
+      "Worksheet::add_chart_with_options(reference, ChartOptions)",
+      "Worksheet::delete_chart(cell)",
+      "ChartOptions::new(Col|Bar|Line|Pie), ChartSeries::new(categories, values, name~)"
+    ],
+    "conditional_format": [
+      "Worksheet::get_conditional_formats()",
+      "Worksheet::set_conditional_format(range, options) append-only for the same range",
+      "Worksheet::unset_conditional_format(range)",
+      "ConditionalFormatOptions::new + criteria/value/min/mid/max/color/icon/format setters",
+      "Workbook::new_conditional_style + get_style resolves cellIs fill/font"
+    ],
+    "freeze": [
+      "Panes::new()",
+      "Panes::with_values(freeze=true, x_split, y_split, top_left_cell, active_pane)",
+      "Worksheet::set_panes / get_panes"
+    ]
+  },
+  "round_trip_assertions": [
+    "The M3 fixture has four sheets; page 4 (zero-based index 3) is M3 图表与条件格式 with CJK cells, formulas and M0/M1/M2 format evidence preserved.",
+    "Three real charts are present: Col E2 双系列柱状图 (categories 华东/华南 from A2:A3, series 一月 B2:B3 [120,95] and 二月 C2:C3 [80,105]), Line E14 季度趋势 (Q1-Q3 from A6:A8, B6:B8 [40,75,110]) and Pie E31 渠道占比 (A11:A14, B11:B14 [45,30,15,10]); all are 480x260 with zero offset.",
+    "chart_kinds/chart_series/chart_title and the c:f to cell-range mapping are tested for same-sheet and quoted cross-sheet ranges; missing sheets, bad ranges, corrupt XML and unsupported chart types retain anchors/frames with readable diagnostics.",
+    "Col/Bar/Line/Pie DTO-only rendering emits non-empty paint commands with the fixed palette, negative/multi-series handling, clipping, title/axes/legend and category/value text; Bar category labels and Pie category legend are covered.",
+    "Selecting A1:C3 and inserting a Col chart anchors K1, selects the new chart, adds one history step, and round-trips categories/series/values/anchor after save/reopen; undo removes it, redo restores it, and selection without numeric data is rejected without inserting or adding history.",
+    "Deleting the selected chart removes only that chart part/anchor; B2 remains 120 and neighboring cell displays are unchanged; delete undo/redo restores exactly the previous chart list.",
+    "The fixture reads dataBar B2:B3 (638EC6, min 0 / max 120), 3-colorScale C2:C3 (F8696B/FFEB84/63BE7B), iconSet B6:B8 (3TrafficLights1) and cellIs B11:B14 (>30, fill FFC7CE, font 9C0006 bold). The renderer paints bars/scales/three icon levels and cellIs fill/font; unsupported/malformed rules keep diagnostics.",
+    "Applying colorScale, iconSet and cellIs on B2:B3 appends in upstream order (B2:B3 ends with four rules), preserves the other ranges, and save/reopen restores all seven rules; clearing B2:B3 removes only its four rules, keeps C2:C3/B6:B8/B11:B14, and undo/redo restores them. Invalid thresholds are rejected readably.",
+    "The fixture reads frozen 1 row / 1 column at B2 with activePane bottomRight; freezing at C5 gives 4 rows / 2 columns and top-left C5, undo/redo and save/reopen preserve it. Rows-only and cols-only freeze commands keep the other split, and unfreeze round-trips to zero.",
+    "Frozen scroll/click/edit coordinates are tested: frozen A1 is hit at x=60/y=30 after scroll; a click at x=192/y=80 leaves the frozen band; editing frozen A1 keeps B1 unchanged. Chart frame projection reuses cell_rect_frozen and clips charts away from frozen headers.",
+    "CF history is bounded at 50 commands: 55 dataBar applies leave undo_length=50 and 59 cumulative rules, so M3 does not grow an unbounded history.",
+    "The app remains one MoUI shell: MoSlide is the default startup page, MoSlide/MoSheet/MoWrite switching preserves per-editor DTO state, and MoSlide M0-M3, MoSheet M0-M2 and MoWrite M0-M2 regression tests remain green."
+  ],
+  "wasm_gc": {
+    "check": "moon check --target wasm-gc --deny-warn",
+    "status": "passed",
+    "note": "engines/xlsx_stub mirrors the M3 DTO/API shape for preview; real XLSX chart/CF/freeze I/O remains native-only and reports this explicitly."
+  },
+  "screenshot_command": "moui agent screenshot --project . --app tools/screenshot_sheet_m3 --out docs/images/mosheet-m3.png --width 1080 --height 720 --scale 2.0 --json",
+  "screenshot_checks": "docs/evidence/mosheet-m3-screenshot-checks.txt",
+  "screenshot_raw_json": "docs/evidence/mosheet-m3-screenshot-skia.json"
+}
