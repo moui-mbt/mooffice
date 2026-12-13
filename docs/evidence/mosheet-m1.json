@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "artifact": "docs/images/mosheet-m1.png",
+  "renderer": "skia",
+  "diagnostics": [],
+  "width": 2160,
+  "height": 1440,
+  "sha256": "38d7d56041d1907915f2f697d0147165a804c557044df69633e3e516e55dbcfb",
+  "test_count": 99,
+  "tests_passed": 99,
+  "tests_failed": 0,
+  "test_command": "MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export -p moui-mbt/mooffice_xlsx -p moui-mbt/mooffice_docx -p moui-mbt/mooffice/editors/moslide -p moui-mbt/mooffice/editors/mosheet -p moui-mbt/mooffice/editors/mowrite -p moui-mbt/mooffice/app --target native",
+  "round_trip_assertions": [
+    "2x3 typed range writes preserve text, number, boolean, formula and blank positions, while an untouched CJK note cell and merged A10:C10 remain present after save/reopen.",
+    "Style edits rebuild the original upstream style id, so bold header fill/alignment and the total row's border and builtin:2 number format survive save/reopen.",
+    "Row height 36.5 pt and column width 24.5 character units round-trip exactly; unset rows retain the 15 pt default.",
+    "App paste + bold/fill/center + row height 44 pt + column width 22 chars save and reopen with B13:D14 values, formulas, styles and dimensions intact.",
+    "A styled blank cell cleared by cut remains present as a blank styled cell, preserving the target format for paste."
+  ]
+}
