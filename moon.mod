@@ -9,6 +9,8 @@ import {
   "wzzc-dev/moui_web_renderer@0.10.7",
   "wzzc-dev/moui_skia_renderer@0.10.7",
   "moui-mbt/mooffice_pptx@0.1.0",
+  "moui-mbt/mooffice_pdf_export@0.1.0",
+  "moui-mbt/mooffice_pdf_export_stub@0.1.0",
   "moui-mbt/mooffice_xlsx@0.1.0",
   "moui-mbt/mooffice_xlsx_stub@0.1.0",
   "moui-mbt/mooffice_docx@0.1.0",

@@ -1,0 +1,1 @@
+pdftoppm -f 1 -l 1 -png -r 120 docs/evidence/moslide-m2.pdf docs/evidence/moslide-m2-page -> docs/evidence/moslide-m2-page-1.png (1200x900, RGB, 37799 bytes)

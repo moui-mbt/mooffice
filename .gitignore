@@ -16,6 +16,10 @@ moui-screenshot-*/
 **/.moui/devtools.port
 artifacts/
 output/
+moslide-demo.pdf
+moslide-demo-edited.pptx
+mosheet-demo-edited.xlsx
+mowrite-demo-edited.docx
 *.log
 *.tmp
 *.asan

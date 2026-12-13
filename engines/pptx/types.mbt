@@ -83,6 +83,7 @@ pub(all) struct MoRun {
   color : MoColor?
   bold : Bool
   italic : Bool
+  underline : Bool
   font_family : String?
 }
 
@@ -92,6 +93,7 @@ pub(all) struct MoRun {
 pub(all) struct MoRunFormat {
   bold : Bool?
   italic : Bool?
+  underline : Bool?
   font_size_pt : Double?
   color : MoColor?
   align : MoAlign?
@@ -99,7 +101,14 @@ pub(all) struct MoRunFormat {
 
 ///|
 pub fn MoRunFormat::empty() -> MoRunFormat {
-  { bold: None, italic: None, font_size_pt: None, color: None, align: None, }
+  {
+    bold: None,
+    italic: None,
+    underline: None,
+    font_size_pt: None,
+    color: None,
+    align: None,
+  }
 }
 
 ///|
@@ -165,6 +174,46 @@ pub(all) enum MoInsertKind {
 }
 
 ///|
+/// MoOffice-owned raster image payload. `bytes` is copied out of the PPTX
+/// media part while loading, so viewers never re-parse the presentation to
+/// draw a picture. Crop values are percentages of the source image, matching
+/// OOXML `a:srcRect`.
+#derive(Eq, Debug)
+pub(all) struct MoImage {
+  bytes : Bytes
+  mime : String
+  part_name : String
+  width_px : Int32
+  height_px : Int32
+  crop_left : Double
+  crop_top : Double
+  crop_right : Double
+  crop_bottom : Double
+  diagnostic : String?
+}
+
+///|
+pub fn MoImage::unsupported(
+  bytes : Bytes,
+  mime : String,
+  part_name : String,
+  diagnostic : String,
+) -> MoImage {
+  {
+    bytes,
+    mime,
+    part_name,
+    width_px: 0,
+    height_px: 0,
+    crop_left: 0.0,
+    crop_top: 0.0,
+    crop_right: 0.0,
+    crop_bottom: 0.0,
+    diagnostic: Some(diagnostic),
+  }
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct MoShape {
   id : Int32
@@ -174,6 +223,7 @@ pub(all) struct MoShape {
   fill : MoFill
   line : MoLine?
   paragraphs : Array[MoParagraph]
+  image : MoImage?
   z : Int32
 }
 

@@ -62,17 +62,28 @@ pub fn Model::current_slide(Self) -> @mooffice_pptx.MoSlide?
 pub fn Model::current_slide_title(Self) -> String
 pub fn Model::document_kind(Self) -> DocKind
 pub fn Model::document_opt(Self) -> @mooffice_pptx.PptxDocument?
+pub fn Model::editing_run_address(Self) -> (Int32, Int32)
+pub fn Model::editing_run_mode(Self) -> Bool
 pub fn Model::editing_shape(Self) -> Int32
 pub fn Model::history_length(Self) -> Int32
 pub fn Model::is_dirty(Self) -> Bool
 pub fn Model::is_editing(Self) -> Bool
 pub fn Model::new(initial_path? : String, initial_bytes? : Bytes?) -> Self
+pub fn Model::pdf_available_value(Self) -> Bool
+pub fn Model::pdf_bytes_value(Self) -> Int32
+pub fn Model::pdf_error_value(Self) -> String?
+pub fn Model::pdf_pages_value(Self) -> Int32
+pub fn Model::pdf_path_value(Self) -> String
+pub fn Model::pdf_unavailable_value(Self) -> String?
 pub fn Model::redo_length(Self) -> Int32
 pub fn Model::revision_value(Self) -> Int32
+pub fn Model::run_draft_value(Self) -> String
 pub fn Model::save_path_value(Self) -> String
 pub fn Model::selected_cell(Self) -> @mooffice_xlsx.MoCellAddress
 pub fn Model::selected_cell_edit_text(Self) -> String
 pub fn Model::selected_cell_value(Self) -> @mooffice_xlsx.MoCell?
+pub fn Model::selected_run_address(Self) -> (Int32, Int32)?
+pub fn Model::selected_run_value(Self) -> @mooffice_pptx.MoRun?
 pub fn Model::selected_shape(Self) -> @mooffice_pptx.MoShape?
 pub fn Model::selected_shape_id(Self) -> Int32?
 pub fn Model::sheet_cell(Self, Int32, Int32, Int32) -> @mooffice_xlsx.MoCell?
@@ -82,6 +93,7 @@ pub fn Model::sheet_is_editing(Self) -> Bool
 pub fn Model::sheet_names(Self) -> Array[String]
 pub fn Model::sheet_zoom(Self) -> Double
 pub fn Model::slide_count(Self) -> Int32
+pub fn Model::text_inspector_open(Self) -> Bool
 pub fn Model::thumbnail_cache_revision(Self) -> Int32
 pub fn Model::thumbnail_slide(Self, Int32) -> @mooffice_pptx.MoSlide?
 pub fn Model::undo_length(Self) -> Int32
@@ -142,18 +154,28 @@ pub(all) enum Msg {
   SendBackward
   StartTitleEdit
   StartTextEditSelected
+  StartRunEditSelected
   TextDraftChanged(String)
   TitleDraftChanged(String)
   CommitTitle
   CommitText
+  CommitTextAndNewParagraph
   CancelTitleEdit
   CancelTextEdit
+  SelectRun(Int32, Int32)
+  RunDraftChanged(String)
+  CommitRunDraft
+  CancelRunDraft
+  ToggleTextInspector
   ToggleBold
   ToggleItalic
+  ToggleUnderline
   ChangeFontSize(Double)
   SetTextColor(Int32)
   SetAlignment(@mooffice_pptx.MoAlign)
   InsertShape(@mooffice_pptx.MoInsertKind)
+  InsertPicture
+  ExportPdf
   AddSlide
   DuplicateSlide
   DeleteSlide

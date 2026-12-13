@@ -1,0 +1,13 @@
+import {
+  "moui-mbt/mooffice_pptx" @engine,
+  "moui-mbt/mooffice_pdf_export" @pdf_export,
+  "moonbitlang/x/fs",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")
+
+options(
+  targets: { "main.mbt": [ "native" ] },
+)

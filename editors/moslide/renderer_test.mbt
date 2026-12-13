@@ -27,6 +27,7 @@ test "shape_px_rect maps EMU through the slide origin" {
     fill: @engine.NoFill,
     line: None,
     paragraphs: [],
+    image: None,
     z: 0,
   }
   let rect = @moslide.shape_px_rect(shape, 0.5, 10.0, 20.0)
@@ -44,6 +45,7 @@ test "text font honors run-level bold, italic, and size" {
     color: None,
     bold: true,
     italic: true,
+    underline: false,
     font_family: Some("Noto Sans CJK SC"),
   }
   let font = @moslide.text_font(Some(run), 24.0)
@@ -77,6 +79,7 @@ fn test_shape(
     fill: @engine.NoFill,
     line: None,
     paragraphs: [],
+    image: None,
     z: 0,
   }
 }
