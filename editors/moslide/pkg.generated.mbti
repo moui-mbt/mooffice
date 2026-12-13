@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub fn draw_chart(@common.PaintContext, @mooffice_pptx.MoChart, @core.Rect) -> Unit
+
 pub fn draw_selection(@common.PaintContext, @mooffice_pptx.MoShape, Double, Double, Double) -> Unit
 
 pub fn draw_slide(@common.PaintContext, @mooffice_pptx.MoSlide, Int64, Int64, @core.Rect) -> Unit
