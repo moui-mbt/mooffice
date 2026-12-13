@@ -11,5 +11,7 @@ import {
   "moui-mbt/mooffice_pptx@0.1.0",
   "moui-mbt/mooffice_xlsx@0.1.0",
   "moui-mbt/mooffice_xlsx_stub@0.1.0",
+  "moui-mbt/mooffice_docx@0.1.0",
+  "moui-mbt/mooffice_docx_stub@0.1.0",
   "moonbitlang/x@0.5.6",
 }

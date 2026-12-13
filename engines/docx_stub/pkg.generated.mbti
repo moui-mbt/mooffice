@@ -1,0 +1,128 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moui-mbt/mooffice_docx_stub"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError
+
+// Errors
+pub(all) suberror MoDocxError {
+  LoadFailed(String)
+  RenderFailed(String)
+  SaveFailed(String)
+  EditFailed(String)
+  BuildFailed(String)
+  Unsupported(String)
+}
+pub fn MoDocxError::to_string(Self) -> String
+pub impl Show for MoDocxError
+
+// Types and methods
+pub struct MoDoc {
+  // private fields
+}
+pub fn MoDoc::demo() -> Self
+pub fn MoDoc::first_editable_paragraph(Self) -> Int32?
+pub fn MoDoc::has_unsupported_editing(Self) -> Bool
+pub fn MoDoc::load(FixedArray[Byte]) -> Self raise MoDocxError
+pub fn MoDoc::page_at(Self, Int32) -> MoDocPage?
+pub fn MoDoc::page_count(Self) -> Int32
+pub fn MoDoc::page_for_paragraph(Self, Int32) -> Int32?
+pub fn MoDoc::pages(Self) -> Array[MoDocPage]
+pub fn MoDoc::paragraph_at(Self, Int32) -> MoDocParagraph?
+pub fn MoDoc::paragraph_count(Self) -> Int32
+pub fn MoDoc::paragraphs(Self) -> Array[MoDocParagraph]
+pub fn MoDoc::replace_paragraph_text(Self, Int32, String) -> Self raise MoDocxError
+pub fn MoDoc::save(Self) -> FixedArray[Byte] raise MoDocxError
+pub fn MoDoc::unsupported(Self) -> Array[String]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocColor {
+  r : Int32
+  g : Int32
+  b : Int32
+}
+pub fn MoDocColor::new(Int32, Int32, Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocImageItem {
+  x_pt : Double
+  y_pt : Double
+  w_pt : Double
+  h_pt : Double
+  mime : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocPage {
+  width_pt : Double
+  height_pt : Double
+  items : Array[MoDocPageItem]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoDocPageItem {
+  Text(MoDocTextItem)
+  Rect(MoDocRectItem)
+  Image(MoDocImageItem)
+  Unsupported(MoDocUnsupportedItem)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocParagraph {
+  index : Int32
+  address : String
+  plain_text : String
+  runs : Array[MoDocRun]
+  editable : Bool
+  unsupported_reason : String?
+}
+pub fn MoDocParagraph::run_address(Self) -> String?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocRectItem {
+  x_pt : Double
+  y_pt : Double
+  w_pt : Double
+  h_pt : Double
+  fill : MoDocColor?
+  stroke : MoDocColor?
+  stroke_w_pt : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocRun {
+  index : Int32
+  address : String
+  text : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocTextItem {
+  paragraph_index : Int32?
+  x_pt : Double
+  baseline_pt : Double
+  size_pt : Double
+  width_pt : Double
+  text : String
+  font_family : String
+  bold : Bool
+  italic : Bool
+  color : MoDocColor
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocUnsupportedItem {
+  x_pt : Double
+  y_pt : Double
+  w_pt : Double
+  h_pt : Double
+  label : String
+}
+
+// Type aliases
+
+// Traits

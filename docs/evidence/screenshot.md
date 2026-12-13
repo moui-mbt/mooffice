@@ -1,5 +1,55 @@
 # MoOffice screenshot evidence
 
+## MoWrite M0 result
+
+- Artifact: `docs/images/mowrite-m0.png`
+- Format: PNG, 2160×1440, 8-bit RGBA
+- Renderer reported by MoUI: `skia`
+- MoUI diagnostics: `[]`
+- SHA-256: `26419f0b486a024c805fdf48f909a055530b7ac02fd4eb52b463fee20afeacaa`
+- The screenshot app is `tools/screenshot_mowrite_m0`. It switches to MoWrite
+  through public `Msg`/`update`, replaces body paragraph `p[2]` with
+  `华南办公室季度纪要：CJK 段落已编辑 · MoWrite M0`, commits it, then selects
+  `p[3]`, starts its editor, and leaves
+  `第二段 CJK 编辑中 · 真实 pagelayout 首页` as a pending draft. The capture
+  therefore shows the real `pagelayout` first page, page rail with three pages,
+  edited CJK text, paragraph highlighter, bottom editor, dirty status, paragraph
+  address, zoom, and undo/redo state.
+- OCR with `chi_sim+eng` sees `MoWrite`, `MoOffice MoWrite M0 · DOCX 文档`,
+  `华南办公室季度纪要: CJK 段落已编辑 · MoWrite M0`,
+  `段落编辑 p[3] run p[3]/r[1]`,
+  `第二段 CJK 编辑中 · 真实 pagelayout 首页`,
+  `第 1/3 页`, `未保存`, `撤销1/重做0`, `缩放100%`, and the status text
+  `正在编辑段落 p[3]`.
+
+The exact successful offscreen command was:
+
+```sh
+ROOT="$PWD"
+SKIA_CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+
+MOUI_SKIA_SKIA_INCLUDE="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package" \
+MOUI_SKIA_SKIA_LIB_DIR="$SKIA_CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64" \
+MOUI_SKIA_STUB_LIB="$SKIA_CACHE/stub-build/linux-skia-392403-10-291/libmoui_skia_stub.a" \
+MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0 \
+MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm' \
+LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+moui agent screenshot --project "$ROOT" --app tools/screenshot_mowrite_m0 \
+  --out "$ROOT/docs/images/mowrite-m0.png" --json
+```
+
+The command returned `ok: true`, `renderer: skia`, `width: 2160`,
+`height: 1440`, and `diagnostics: []`. The raw JSON is in
+`docs/evidence/mowrite-m0-screenshot-skia.txt`; the size, hash, seeded state,
+and OCR output are recorded in
+`docs/evidence/mowrite-m0-screenshot-checks.txt`. The cached Skia release asset
+was verified against the locked SHA-256 before this capture. The local Skia
+stub archive is a build cache and is not checked in. This is a real offscreen
+Skia render, not a mocked image; CI does not run it because the GitHub runner
+does not install the full Skia/Vulkan link toolchain.
+
 ## MoSheet M0 result
 
 - Artifact: `docs/images/mosheet-m0.png`

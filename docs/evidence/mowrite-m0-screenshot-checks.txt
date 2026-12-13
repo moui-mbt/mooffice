@@ -1,0 +1,34 @@
+MoWrite M0 screenshot checks
+============================
+
+Artifact: docs/images/mowrite-m0.png
+Format: PNG, 2160 x 1440, 8-bit RGBA, non-interlaced
+Renderer (from raw JSON): skia
+Diagnostics (from raw JSON): []
+SHA-256: 26419f0b486a024c805fdf48f909a055530b7ac02fd4eb52b463fee20afeacaa
+File size: 296074 bytes
+
+Seeded state:
+- Switched to MoWrite through Msg/update.
+- Replaced body paragraph p[2] with
+  "华南办公室季度纪要：CJK 段落已编辑 · MoWrite M0" and committed it.
+- Selected paragraph p[3], opened its editor, and left the draft
+  "第二段 CJK 编辑中 · 真实 pagelayout 首页" uncommitted so the dirty state,
+  pending edit, undo count, and paragraph address are visible.
+
+OCR sanity check:
+Command: TESSDATA_PREFIX=/tmp/tessdata-chi tesseract \
+  docs/images/mowrite-m0.png stdout -l chi_sim+eng --psm 6
+Observed text includes:
+- "MoOffice     MoSlide      MoSheet      MoWrite"
+- "MoOffice MoWrite M0 · DOCX 文档"
+- "华南办公室季度纪要: CJK 段落已编辑 · MoWrite M0"
+- "第二页内容: 翻页后仍可点击段落并编辑，页码与段落地址保持可见。"
+- "段落编辑     p[3]     run p[3]/r[1]     仅正文单 run 纯文本段落可编辑"
+- "第二段 CJK 编辑中 · 真实 pagelayout 首页"
+- "MoWrite · 第 1/3 页     未保存     段落 p[3] · run p[3]/r[1]"
+- "撤销1/重做0     缩放100%     正在编辑段落 p[3]"
+
+The raw screenshot JSON is in mowrite-m0-screenshot-skia.txt. The artifact is a
+real offscreen Skia render produced through the public Msg/update path; it is
+not a mocked or placeholder image.

@@ -5,16 +5,19 @@ import {
   "moui-mbt/mooffice_pptx" @engine,
   "moui-mbt/mooffice/editors/moslide" @renderer,
   "moui-mbt/mooffice/editors/mosheet" @sheet_renderer,
+  "moui-mbt/mooffice/editors/mowrite" @write_renderer,
 }
 
 #cfg(target="native")
 import {
   "moui-mbt/mooffice_xlsx" @xlsx_engine,
+  "moui-mbt/mooffice_docx" @docx_engine,
 }
 
 #cfg(target="wasm-gc")
 import {
   "moui-mbt/mooffice_xlsx_stub" @xlsx_engine,
+  "moui-mbt/mooffice_docx_stub" @docx_engine,
 }
 
 supported_targets = "+native+wasm-gc"

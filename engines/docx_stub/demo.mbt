@@ -1,0 +1,114 @@
+///|
+fn preview_run(paragraph_index : Int32, paragraph_address : String) -> MoDocRun {
+  {
+    index: 0,
+    address: paragraph_address + "/r[1]",
+    text: match paragraph_index {
+      0 => "MoOffice MoWrite M0 · Web 预览"
+      1 => "当前 wasm-gc 构建只提供真实 DTO 形状的分页预览。"
+      2 =>
+        "DOCX 打开、段落编辑与保存需要 native 目标；预览不会假装 I/O 成功。"
+      _ => "第二页 CJK 预览段落。"
+    },
+  }
+}
+
+///|
+fn preview_paragraph(index : Int32) -> MoDocParagraph {
+  let address = "p[\{(index + 1)}]"
+  let run = preview_run(index, address)
+  {
+    index,
+    address,
+    plain_text: run.text,
+    runs: [run],
+    editable: false,
+    unsupported_reason: Some("wasm-gc 预览不支持 DOCX 编辑"),
+  }
+}
+
+///|
+fn preview_text(
+  paragraph_index : Int32?,
+  text : String,
+  baseline_pt : Double,
+  size_pt : Double,
+) -> MoDocPageItem {
+  Text({
+    paragraph_index,
+    x_pt: 72.0,
+    baseline_pt,
+    size_pt,
+    width_pt: text.length().to_double() * size_pt * 0.55,
+    text,
+    font_family: "Noto Sans CJK SC",
+    bold: false,
+    italic: false,
+    color: MoDocColor::new(20, 28, 38),
+  })
+}
+
+///|
+pub fn MoDoc::demo() -> MoDoc {
+  let paragraphs : Array[MoDocParagraph] = []
+  for index in 0..<6 {
+    paragraphs.push(preview_paragraph(index))
+  }
+  let first_page : MoDocPage = {
+    width_pt: 612.0,
+    height_pt: 792.0,
+    items: [
+      Rect({
+        x_pt: 0.0,
+        y_pt: 0.0,
+        w_pt: 612.0,
+        h_pt: 792.0,
+        fill: Some(MoDocColor::new(255, 255, 255)),
+        stroke: None,
+        stroke_w_pt: 0.0,
+      }),
+      preview_text(Some(0), "MoOffice MoWrite M0 · Web 预览", 102.0, 22.0),
+      preview_text(
+        Some(1),
+        "当前 wasm-gc 构建只提供真实 DTO 形状的分页预览。",
+        146.0,
+        12.0,
+      ),
+      preview_text(
+        Some(2),
+        "DOCX 打开、段落编辑与保存需要 native 目标；预览不会假装 I/O 成功。",
+        170.0,
+        12.0,
+      ),
+    ],
+  }
+  let second_page : MoDocPage = {
+    width_pt: 612.0,
+    height_pt: 792.0,
+    items: [
+      Rect({
+        x_pt: 0.0,
+        y_pt: 0.0,
+        w_pt: 612.0,
+        h_pt: 792.0,
+        fill: Some(MoDocColor::new(255, 255, 255)),
+        stroke: None,
+        stroke_w_pt: 0.0,
+      }),
+      preview_text(Some(5), "第二页 CJK 预览段落。", 104.0, 12.0),
+    ],
+  }
+  {
+    paragraphs_data: paragraphs,
+    pages_data: [first_page, second_page],
+    unsupported_data: [
+      "wasm-gc 预览：DOCX I/O、段落编辑与实际 pagelayout 分页均需要 native 构建。",
+    ],
+  }
+}
+
+///|
+pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError {
+  let doc = MoDoc::demo()
+  doc.save()
+}
