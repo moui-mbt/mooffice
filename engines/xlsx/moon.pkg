@@ -1,5 +1,6 @@
 import {
   "moonbitlang/mbtexcel",
+  "moonbitlang/mbtexcel/inspect",
   "moonbitlang/mbtexcel/xlsx",
   "moonbitlang/x/fs",
   "moonbitlang/core/string",

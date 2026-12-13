@@ -67,6 +67,17 @@ pub(all) enum MoCellKind {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct MoCellRange {
+  first_row : Int32
+  first_col : Int32
+  last_row : Int32
+  last_col : Int32
+}
+pub fn MoCellRange::address(Self) -> String
+pub fn MoCellRange::contains(Self, Int32, Int32) -> Bool
+pub fn MoCellRange::new(Int32, Int32, Int32, Int32) -> Self
+
+#derive(Eq, @debug.Debug)
 pub(all) struct MoCellStyle {
   bold : Bool
   italic : Bool
@@ -95,6 +106,91 @@ pub fn MoCellValue::kind(Self) -> MoCellKind
 pub fn MoCellValue::text(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct MoConditionalFormat {
+  range : String
+  ranges : Array[MoCellRange]
+  kind : MoConditionalFormatKind
+  thresholds : Array[MoConditionalThreshold]
+  colors : Array[String]
+  icon_style : String?
+  operator : MoConditionalOperator
+  values : Array[String]
+  fill_hex : String?
+  font_color_hex : String?
+  font_bold : Bool
+  font_italic : Bool
+  font_size_pt : Double?
+  diagnostic : String?
+}
+pub fn MoConditionalFormat::applies_to(Self, Int32, Int32) -> Bool
+pub fn MoConditionalFormat::has_diagnostic(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoConditionalFormatKind {
+  ConditionalDataBar
+  ConditionalColorScale
+  ConditionalIconSet
+  ConditionalCellIs
+  ConditionalUnsupported(String)
+}
+pub fn MoConditionalFormatKind::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoConditionalFormatRequest {
+  MoApplyDataBar(String)
+  MoApplyColorScale(String, String, String)
+  MoApplyIconSet(String)
+  MoApplyCellIs(MoConditionalOperator, Array[Double], String, String?)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoConditionalOperator {
+  ConditionalGreaterThan
+  ConditionalLessThan
+  ConditionalEqual
+  ConditionalGreaterOrEqual
+  ConditionalLessOrEqual
+  ConditionalNotEqual
+  ConditionalBetween
+  ConditionalNotBetween
+  ConditionalNoOperator
+}
+pub fn MoConditionalOperator::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoConditionalThreshold {
+  kind : MoConditionalThresholdKind
+  value : Double?
+  text : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoConditionalThresholdKind {
+  ConditionalThresholdNumber
+  ConditionalThresholdPercent
+  ConditionalThresholdPercentile
+  ConditionalThresholdMin
+  ConditionalThresholdMax
+  ConditionalThresholdAutoMin
+  ConditionalThresholdAutoMax
+  ConditionalThresholdUnsupported(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoFreezePanes {
+  frozen_rows : Int32
+  frozen_cols : Int32
+  top_left_cell : String
+  active_pane : String
+  selection : Array[MoPaneSelection]
+  split_mode : Bool
+  diagnostic : String?
+}
+pub fn MoFreezePanes::is_frozen(Self) -> Bool
+pub fn MoFreezePanes::label(Self) -> String
+pub fn MoFreezePanes::none() -> Self
+
+#derive(Eq, @debug.Debug)
 pub(all) enum MoNumberFormat {
   General
   Fixed2
@@ -107,6 +203,13 @@ pub(all) enum MoNumberFormat {
 pub fn MoNumberFormat::from_picker_id(String) -> Self?
 pub fn MoNumberFormat::label(Self) -> String
 pub fn MoNumberFormat::picker_id(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoPaneSelection {
+  sqref : String
+  active_cell : String
+  pane : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoRecalcInfo {
@@ -133,13 +236,63 @@ pub(all) struct MoSheet {
   default_col_width_chars : Double
   merged_ranges : Array[String]
   used_range : MoUsedRange
+  charts : Array[MoSheetChart]
+  conditional_formats : Array[MoConditionalFormat]
+  freeze_panes : MoFreezePanes
 }
 pub fn MoSheet::cell(Self, Int32, Int32) -> MoCell?
 pub fn MoSheet::cell_count(Self) -> Int32
+pub fn MoSheet::chart_count(Self) -> Int32
 pub fn MoSheet::col_width(Self, Int32) -> Double
+pub fn MoSheet::conditional_format_count(Self) -> Int32
+pub fn MoSheet::freeze_cols(Self) -> Int32
+pub fn MoSheet::freeze_rows(Self) -> Int32
 pub fn MoSheet::last_used_col(Self) -> Int32
 pub fn MoSheet::last_used_row(Self) -> Int32
 pub fn MoSheet::row_height(Self, Int32) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoSheetChart {
+  kind : MoSheetChartKind
+  title : String?
+  categories : Array[String]
+  series : Array[MoSheetChartSeries]
+  frame : MoSheetChartFrame
+  source_ranges : Array[String]
+  diagnostic : String?
+}
+pub fn MoSheetChart::anchor_ref(Self) -> String
+pub fn MoSheetChart::has_diagnostic(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoSheetChartFrame {
+  anchor : MoCellAddress
+  offset_x : Double
+  offset_y : Double
+  width_px : Double
+  height_px : Double
+  grid_left_px : Double
+  grid_top_px : Double
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoSheetChartKind {
+  MoSheetChartCol
+  MoSheetChartBar
+  MoSheetChartLine
+  MoSheetChartPie
+  MoSheetChartUnsupported(String)
+}
+pub fn MoSheetChartKind::label(Self) -> String
+pub fn MoSheetChartKind::short_label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoSheetChartSeries {
+  label : String
+  values : Array[Double]
+  present : Array[Bool]
+}
+pub fn MoSheetChartSeries::value_at(Self, Int32) -> Double?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MoStyleEdit {
@@ -172,10 +325,14 @@ pub fn MoWorkbook::add_sheet_default(Self) -> Int32 raise MoXlsxError
 pub fn MoWorkbook::cell_at(Self, Int32, Int32, Int32) -> MoCell?
 pub fn MoWorkbook::cell_style_at(Self, Int32, Int32, Int32) -> MoCellStyle
 pub fn MoWorkbook::cell_value_at(Self, Int32, Int32, Int32) -> MoCellValue
+pub fn MoWorkbook::clear_conditional_formats_range(Self, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
+pub fn MoWorkbook::clear_freeze_panes(Self, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::clear_range(Self, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::col_width(Self, Int32, Int32) -> Double raise MoXlsxError
+pub fn MoWorkbook::delete_chart_at(Self, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::delete_sheet(Self, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::demo() -> Self raise MoXlsxError
+pub fn MoWorkbook::insert_chart_from_selection(Self, Int32, MoSheetChartKind, Int32, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::load(FixedArray[Byte]) -> Self raise MoXlsxError
 pub fn MoWorkbook::load_path(String) -> Self raise MoXlsxError
 pub fn MoWorkbook::recalc_info(Self) -> MoRecalcInfo
@@ -190,6 +347,8 @@ pub fn MoWorkbook::set_cell(Self, Int32, Int32, Int32, String) -> Unit raise MoX
 pub fn MoWorkbook::set_cell_rc(Self, Int32, Int32, Int32, String) -> Unit raise MoXlsxError
 pub fn MoWorkbook::set_cell_value(Self, Int32, Int32, Int32, MoCellValue) -> Unit raise MoXlsxError
 pub fn MoWorkbook::set_col_width(Self, Int32, Int32, Double) -> Unit raise MoXlsxError
+pub fn MoWorkbook::set_conditional_format_range(Self, Int32, Int32, Int32, Int32, Int32, MoConditionalFormatRequest) -> Unit raise MoXlsxError
+pub fn MoWorkbook::set_freeze_panes(Self, Int32, Int32, Int32, String, String) -> Unit raise MoXlsxError
 pub fn MoWorkbook::set_number_format_range(Self, Int32, Int32, Int32, Int32, Int32, MoNumberFormat) -> Unit raise MoXlsxError
 pub fn MoWorkbook::set_range(Self, Int32, Int32, Int32, Array[Array[MoCellValue]]) -> Unit raise MoXlsxError
 pub fn MoWorkbook::set_row_height(Self, Int32, Int32, Double) -> Unit raise MoXlsxError

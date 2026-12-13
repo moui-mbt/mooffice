@@ -20,6 +20,110 @@ pub fn MoWorkbook::load_path(path : String) -> MoWorkbook raise MoXlsxError {
 }
 
 ///|
+pub fn MoWorkbook::insert_chart_from_selection(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  kind : MoSheetChartKind,
+  first_row : Int32,
+  first_col : Int32,
+  last_row : Int32,
+  last_col : Int32,
+  anchor_row : Int32,
+  anchor_col : Int32,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = kind
+  let _ = first_row
+  let _ = first_col
+  let _ = last_row
+  let _ = last_col
+  let _ = anchor_row
+  let _ = anchor_col
+  raise EditFailed(wasm_gc_native_only("图表插入"))
+}
+
+///|
+pub fn MoWorkbook::delete_chart_at(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  anchor_row : Int32,
+  anchor_col : Int32,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = anchor_row
+  let _ = anchor_col
+  raise EditFailed(wasm_gc_native_only("图表删除"))
+}
+
+///|
+pub fn MoWorkbook::set_conditional_format_range(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  first_row : Int32,
+  first_col : Int32,
+  last_row : Int32,
+  last_col : Int32,
+  request : MoConditionalFormatRequest,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = first_row
+  let _ = first_col
+  let _ = last_row
+  let _ = last_col
+  let _ = request
+  raise EditFailed(wasm_gc_native_only("条件格式"))
+}
+
+///|
+pub fn MoWorkbook::clear_conditional_formats_range(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  first_row : Int32,
+  first_col : Int32,
+  last_row : Int32,
+  last_col : Int32,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = first_row
+  let _ = first_col
+  let _ = last_row
+  let _ = last_col
+  raise EditFailed(wasm_gc_native_only("条件格式清除"))
+}
+
+///|
+pub fn MoWorkbook::set_freeze_panes(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  frozen_rows : Int32,
+  frozen_cols : Int32,
+  top_left_cell : String,
+  active_pane : String,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = frozen_rows
+  let _ = frozen_cols
+  let _ = top_left_cell
+  let _ = active_pane
+  raise EditFailed(wasm_gc_native_only("冻结窗格"))
+}
+
+///|
+pub fn MoWorkbook::clear_freeze_panes(
+  self : MoWorkbook,
+  sheet_index : Int32,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  raise EditFailed(wasm_gc_native_only("取消冻结窗格"))
+}
+
+///|
 pub fn MoWorkbook::save(
   self : MoWorkbook,
 ) -> FixedArray[Byte] raise MoXlsxError {
@@ -548,6 +652,17 @@ fn stub_empty_sheet(name : String, index : Int32) -> MoSheet {
     default_row_height_pt: 15.0,
     default_col_width_chars: 8.0,
     merged_ranges: [],
+    charts: [],
+    conditional_formats: [],
+    freeze_panes: {
+      frozen_rows: 0,
+      frozen_cols: 0,
+      top_left_cell: "",
+      active_pane: "",
+      selection: [],
+      split_mode: false,
+      diagnostic: None,
+    },
     used_range: {
       first_row: 0,
       first_col: 0,

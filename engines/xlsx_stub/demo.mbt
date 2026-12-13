@@ -57,6 +57,9 @@ fn stub_sheet(name : String, index : Int32, cells : Array[MoCell]) -> MoSheet {
     default_col_width_chars: 8.0,
     merged_ranges: [],
     used_range: stub_used_range_of(sparse),
+    charts: [],
+    conditional_formats: [],
+    freeze_panes: MoFreezePanes::none(),
   }
 }
 
