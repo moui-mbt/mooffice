@@ -45,6 +45,105 @@ pub fn MoDocColor::new(r : Int32, g : Int32, b : Int32) -> MoDocColor {
 }
 
 ///|
+pub fn MoDocColor::to_hex(self : MoDocColor) -> String {
+  let digits = "0123456789ABCDEF"
+  let units = digits.code_units()
+  let builder = StringBuilder(capacity=6)
+  for channel in [self.r, self.g, self.b] {
+    let value = channel.clamp(min=0, max=255)
+    builder.write_char(units[value >> 4].to_int().unsafe_to_char())
+    builder.write_char(units[value & 0xF].to_int().unsafe_to_char())
+  }
+  builder.to_string()
+}
+
+///|
+pub fn MoDocColor::from_hex(value : String) -> MoDocColor? {
+  let raw = if value.has_prefix("#") { value[1:].to_owned() } else { value }
+  if raw.length() != 6 {
+    return None
+  }
+  let mut result = 0
+  for ch in raw {
+    let digit = if ch is ('0'..<='9') {
+      ch.to_int() - '0'.to_int()
+    } else if ch is ('a'..<='f') {
+      ch.to_int() - 'a'.to_int() + 10
+    } else if ch is ('A'..<='F') {
+      ch.to_int() - 'A'.to_int() + 10
+    } else {
+      return None
+    }
+    result = result * 16 + digit
+  }
+  Some(
+    MoDocColor::new((result >> 16) & 0xFF, (result >> 8) & 0xFF, result & 0xFF),
+  )
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoDocAlign {
+  Left
+  Center
+  Right
+  Unknown
+}
+
+///|
+pub fn MoDocAlign::label(self : MoDocAlign) -> String {
+  match self {
+    Left => "左对齐"
+    Center => "居中"
+    Right => "右对齐"
+    Unknown => "未知对齐"
+  }
+}
+
+///|
+pub fn MoDocAlign::from_ooxml(value : String?) -> MoDocAlign {
+  match value {
+    Some("center") => Center
+    Some("right") | Some("end") => Right
+    Some("left") | Some("start") | Some("both") | Some("justify") => Left
+    _ => Unknown
+  }
+}
+
+///|
+pub fn MoDocAlign::to_ooxml(self : MoDocAlign) -> String? {
+  match self {
+    Left => Some("left")
+    Center => Some("center")
+    Right => Some("right")
+    Unknown => None
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoDocRunFormat {
+  bold : Bool
+  italic : Bool
+  underline : Bool
+  font_size_pt : Double?
+  font_family : String?
+  color : MoDocColor?
+}
+
+///|
+pub fn MoDocRunFormat::empty() -> MoDocRunFormat {
+  {
+    bold: false,
+    italic: false,
+    underline: false,
+    font_size_pt: None,
+    font_family: None,
+    color: None,
+  }
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct MoDocRun {
   /// Zero-based run index within the paragraph.
@@ -52,6 +151,7 @@ pub(all) struct MoDocRun {
   /// Mutation-safe source address, for example `p[3]/r[1]`.
   address : String
   text : String
+  format : MoDocRunFormat
 }
 
 ///|
@@ -63,8 +163,9 @@ pub(all) struct MoDocParagraph {
   address : String
   plain_text : String
   runs : Array[MoDocRun]
+  alignment : MoDocAlign
   editable : Bool
-  /// Why this paragraph is not editable in M0, when applicable.
+  /// Why this paragraph is not editable in M1, when applicable.
   unsupported_reason : String?
 }
 
@@ -77,9 +178,22 @@ pub fn MoDocParagraph::run_address(self : MoDocParagraph) -> String? {
 }
 
 ///|
+pub fn MoDocParagraph::run_at(
+  self : MoDocParagraph,
+  index : Int32,
+) -> MoDocRun? {
+  if index < 0 || index >= self.runs.length() {
+    None
+  } else {
+    Some(self.runs[index])
+  }
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct MoDocTextItem {
   paragraph_index : Int32?
+  run_index : Int32?
   x_pt : Double
   baseline_pt : Double
   size_pt : Double
@@ -89,6 +203,14 @@ pub(all) struct MoDocTextItem {
   bold : Bool
   italic : Bool
   color : MoDocColor
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoDocLineBreakItem {
+  x_pt : Double
+  baseline_pt : Double
+  width_pt : Double
 }
 
 ///|
@@ -129,12 +251,15 @@ pub(all) enum MoDocPageItem {
   Text(MoDocTextItem)
   Rect(MoDocRectItem)
   Image(MoDocImageItem)
+  LineBreak(MoDocLineBreakItem)
   Unsupported(MoDocUnsupportedItem)
 }
 
 ///|
 #derive(Eq, Debug)
 pub(all) struct MoDocPage {
+  /// One-based page number in the paginated document.
+  number : Int32
   width_pt : Double
   height_pt : Double
   items : Array[MoDocPageItem]
@@ -196,6 +321,18 @@ pub fn MoDoc::unsupported(self : MoDoc) -> Array[String] {
 ///|
 pub fn MoDoc::has_unsupported_editing(self : MoDoc) -> Bool {
   self.unsupported_data.length() > 0
+}
+
+///|
+pub fn MoDoc::editable(self : MoDoc) -> Bool {
+  let mut index = 0
+  while index < self.paragraphs_data.length() {
+    if self.paragraphs_data[index].editable {
+      return true
+    }
+    index = index + 1
+  }
+  false
 }
 
 ///|

@@ -3,9 +3,16 @@ import {
   "moonbitlang/docx2html/docx",
   "moonbitlang/docx2html/document",
   "moonbitlang/docx2html/splice",
+  "moonbitlang/docx2html/xml",
   "moonbitlang/pagelayout",
   "moonbitlang/pagelayout/docx" @pagelayout_docx,
+  "moonbitlang/core/archive/zip",
   "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
 }
 
 supported_targets = "native"
+
+options(
+  "allow-experimental-packages": true,
+)

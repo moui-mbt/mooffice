@@ -23,3 +23,73 @@ pub fn MoDoc::replace_paragraph_text(
   let _ = text
   raise EditFailed(wasm_gc_native_only("DOCX paragraph editing"))
 }
+
+///|
+pub fn MoDoc::replace_run_text(
+  self : MoDoc,
+  paragraph_index : Int32,
+  run_index : Int32,
+  text : String,
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = paragraph_index
+  let _ = run_index
+  let _ = text
+  raise EditFailed(wasm_gc_native_only("DOCX run editing"))
+}
+
+///|
+pub fn MoDoc::format_run(
+  self : MoDoc,
+  paragraph_index : Int32,
+  run_index : Int32,
+  bold? : Bool,
+  italic? : Bool,
+  underline? : Bool,
+  font_size_pt? : Double,
+  color? : MoDocColor,
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = paragraph_index
+  let _ = run_index
+  let _ = bold
+  let _ = italic
+  let _ = underline
+  let _ = font_size_pt
+  let _ = color
+  raise EditFailed(wasm_gc_native_only("DOCX run formatting"))
+}
+
+///|
+pub fn MoDoc::set_paragraph_alignment(
+  self : MoDoc,
+  paragraph_index : Int32,
+  align : MoDocAlign,
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = paragraph_index
+  let _ = align
+  raise EditFailed(wasm_gc_native_only("DOCX paragraph alignment"))
+}
+
+///|
+pub fn MoDoc::insert_paragraph_after(
+  self : MoDoc,
+  paragraph_index : Int32,
+  text : String,
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = paragraph_index
+  let _ = text
+  raise EditFailed(wasm_gc_native_only("DOCX paragraph insertion"))
+}
+
+///|
+pub fn MoDoc::delete_paragraph(
+  self : MoDoc,
+  paragraph_index : Int32,
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = paragraph_index
+  raise EditFailed(wasm_gc_native_only("DOCX paragraph deletion"))
+}

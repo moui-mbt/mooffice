@@ -111,6 +111,7 @@ priv struct WriteState {
   doc : @docx_engine.MoDoc?
   page_index : Int32
   selected_paragraph : Int32?
+  selected_run : Int32?
   zoom : Double
   scroll_x : Double
   scroll_y : Double
@@ -119,6 +120,7 @@ priv struct WriteState {
   dirty : Bool
   edit_open : Bool
   edit_draft : String
+  inspector_open : Bool
   source_path : String
   save_path : String
   status : String
@@ -216,6 +218,7 @@ pub(all) enum Msg {
   SheetSetColWidth(Int32, Double)
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
+  SelectWriteRun(Int32, Int32)
   WritePointer(WritePointerInput)
   WriteKey(CanvasKeyInput)
   WriteZoomBy(Double)
@@ -223,6 +226,15 @@ pub(all) enum Msg {
   WriteDraftChanged(String)
   CommitWriteParagraph
   CancelWriteParagraphEdit
+  WriteToggleBold
+  WriteToggleItalic
+  WriteToggleUnderline
+  WriteSetFontSize(Double)
+  WriteSetColor(@docx_engine.MoDocColor)
+  WriteSetAlignment(@docx_engine.MoDocAlign)
+  InsertWriteParagraph
+  DeleteWriteParagraph
+  ToggleWriteTextInspector
   StartCellEdit
   CellDraftChanged(String)
   CommitCell
@@ -325,6 +337,7 @@ fn empty_write_state() -> WriteState {
     doc: None,
     page_index: 0,
     selected_paragraph: None,
+    selected_run: None,
     zoom: 1.0,
     scroll_x: 0.0,
     scroll_y: 0.0,
@@ -333,6 +346,7 @@ fn empty_write_state() -> WriteState {
     dirty: false,
     edit_open: false,
     edit_draft: "",
+    inspector_open: true,
     source_path: "",
     save_path: default_write_save_path(),
     status: "正在加载 MoWrite 演示",
@@ -667,10 +681,31 @@ fn write_state_for_document(
     }
     None => (None, 0)
   }
+  let selected_run = match selected_paragraph {
+    Some(index) =>
+      match doc.paragraph_at(index) {
+        Some(paragraph) =>
+          if paragraph.runs.length() > 0 {
+            Some(0)
+          } else {
+            None
+          }
+        None => None
+      }
+    None => None
+  }
   let edit_draft = match selected_paragraph {
     Some(index) =>
       match doc.paragraph_at(index) {
-        Some(paragraph) => paragraph.plain_text
+        Some(paragraph) =>
+          match selected_run {
+            Some(run_index) =>
+              match paragraph.run_at(run_index) {
+                Some(run) => run.text
+                None => ""
+              }
+            None => paragraph.plain_text
+          }
         None => ""
       }
     None => ""
@@ -680,6 +715,7 @@ fn write_state_for_document(
     doc: Some(doc),
     page_index,
     selected_paragraph,
+    selected_run,
     edit_draft,
     source_path,
     save_path,
@@ -1216,10 +1252,107 @@ pub fn Model::write_selected_run_address(self : Model) -> String? {
     Some(index) => index
     None => return None
   }
+  let run_index = match self.write_state.selected_run {
+    Some(index) => index
+    None => return None
+  }
   match self.write_state.doc {
     Some(doc) =>
       match doc.paragraph_at(index) {
-        Some(paragraph) => paragraph.run_address()
+        Some(paragraph) =>
+          match paragraph.run_at(run_index) {
+            Some(run) => Some(run.address)
+            None => None
+          }
+        None => None
+      }
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_selected_run_index(self : Model) -> Int32? {
+  self.write_state.selected_run
+}
+
+///|
+pub fn Model::write_selected_run(self : Model) -> @docx_engine.MoDocRun? {
+  let paragraph_index = match self.write_state.selected_paragraph {
+    Some(index) => index
+    None => return None
+  }
+  let run_index = match self.write_state.selected_run {
+    Some(index) => index
+    None => return None
+  }
+  match self.write_state.doc {
+    Some(doc) =>
+      match doc.paragraph_at(paragraph_index) {
+        Some(paragraph) => paragraph.run_at(run_index)
+        None => None
+      }
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_selected_run_text(self : Model) -> String {
+  match self.write_selected_run() {
+    Some(run) => run.text
+    None => ""
+  }
+}
+
+///|
+pub fn Model::write_selected_run_format(
+  self : Model,
+) -> @docx_engine.MoDocRunFormat? {
+  match self.write_selected_run() {
+    Some(run) => Some(run.format)
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_selected_paragraph_runs(
+  self : Model,
+) -> Array[@docx_engine.MoDocRun] {
+  let index = match self.write_state.selected_paragraph {
+    Some(index) => index
+    None => return []
+  }
+  match self.write_state.doc {
+    Some(doc) =>
+      match doc.paragraph_at(index) {
+        Some(paragraph) => paragraph.runs.copy()
+        None => []
+      }
+    None => []
+  }
+}
+
+///|
+pub fn Model::write_paragraphs(
+  self : Model,
+) -> Array[@docx_engine.MoDocParagraph] {
+  match self.write_state.doc {
+    Some(doc) => doc.paragraphs()
+    None => []
+  }
+}
+
+///|
+pub fn Model::write_selected_alignment(
+  self : Model,
+) -> @docx_engine.MoDocAlign? {
+  let index = match self.write_state.selected_paragraph {
+    Some(index) => index
+    None => return None
+  }
+  match self.write_state.doc {
+    Some(doc) =>
+      match doc.paragraph_at(index) {
+        Some(paragraph) => Some(paragraph.alignment)
         None => None
       }
     None => None
@@ -1297,6 +1430,19 @@ pub fn Model::write_edit_draft(self : Model) -> String {
 ///|
 pub fn Model::write_is_editing(self : Model) -> Bool {
   self.write_state.edit_open
+}
+
+///|
+pub fn Model::write_text_inspector_open(self : Model) -> Bool {
+  self.write_state.inspector_open
+}
+
+///|
+pub fn Model::write_editable(self : Model) -> Bool {
+  match self.write_state.doc {
+    Some(doc) => doc.editable()
+    None => false
+  }
 }
 
 ///|
@@ -3148,6 +3294,9 @@ fn Model::switch_document(self : Model, kind : DocKind) -> Model {
   if self.kind == MoSlide && self.has_pending_edit() {
     return self
   }
+  if self.kind == MoWrite && self.write_state.edit_open {
+    return self
+  }
   match kind {
     MoSlide =>
       if self.document is None {
@@ -4863,14 +5012,47 @@ fn write_clamp_page(doc : @docx_engine.MoDoc, page_index : Int32) -> Int32 {
 fn write_selected_text(
   doc : @docx_engine.MoDoc,
   selected_paragraph : Int32?,
+  selected_run : Int32?,
 ) -> String {
-  match selected_paragraph {
-    Some(index) =>
-      match doc.paragraph_at(index) {
-        Some(paragraph) => paragraph.plain_text
+  let paragraph_index = match selected_paragraph {
+    Some(index) => index
+    None => return ""
+  }
+  let run_index = match selected_run {
+    Some(index) => index
+    None => return ""
+  }
+  match doc.paragraph_at(paragraph_index) {
+    Some(paragraph) =>
+      match paragraph.run_at(run_index) {
+        Some(run) => run.text
         None => ""
       }
     None => ""
+  }
+}
+
+///|
+fn write_selected_run_index(
+  doc : @docx_engine.MoDoc,
+  paragraph_index : Int32,
+  preferred : Int32?,
+) -> Int32? {
+  match doc.paragraph_at(paragraph_index) {
+    Some(paragraph) => {
+      let candidate = match preferred {
+        Some(index) => index
+        None => 0
+      }
+      if candidate >= 0 && candidate < paragraph.runs.length() {
+        Some(candidate)
+      } else if paragraph.runs.length() > 0 {
+        Some(0)
+      } else {
+        None
+      }
+    }
+    None => None
   }
 }
 
@@ -4883,7 +5065,6 @@ fn commit_write_edit_state(state : WriteState) -> WriteState {
     None =>
       return {
         ..state,
-        edit_open: false,
         status: "没有可编辑的 DOCX 文档",
         error: Some("document is not loaded"),
       }
@@ -4893,7 +5074,6 @@ fn commit_write_edit_state(state : WriteState) -> WriteState {
     None =>
       return {
         ..state,
-        edit_open: false,
         status: "没有可编辑的段落",
         error: Some("select a paragraph before editing"),
       }
@@ -4904,7 +5084,6 @@ fn commit_write_edit_state(state : WriteState) -> WriteState {
     None =>
       return {
         ..state,
-        edit_open: false,
         status: "段落索引超出范围",
         error: Some("paragraph index \{selected} is out of range"),
       }
@@ -4916,17 +5095,36 @@ fn commit_write_edit_state(state : WriteState) -> WriteState {
     }
     return {
       ..state,
-      edit_open: false,
       status: "该段落暂不支持编辑",
       error: Some(paragraph.address + "： " + reason),
     }
   }
-  if state.edit_draft == paragraph.plain_text {
+  let run_index = match state.selected_run {
+    Some(index) => index
+    None =>
+      return {
+        ..state,
+        status: "请先选择一个 run",
+        error: Some("select a run before editing its text"),
+      }
+  }
+  let run = match paragraph.run_at(run_index) {
+    Some(run) => run
+    None =>
+      return {
+        ..state,
+        status: "run 索引超出范围",
+        error: Some(
+          paragraph.address + " run index \{run_index} is out of range",
+        ),
+      }
+  }
+  if state.edit_draft == run.text {
     return {
       ..state,
       edit_open: false,
-      edit_draft: paragraph.plain_text,
-      status: "段落未改变",
+      edit_draft: run.text,
+      status: "run 文本未改变",
       error: None,
     }
   }
@@ -4938,11 +5136,11 @@ fn commit_write_edit_state(state : WriteState) -> WriteState {
         error: Some(error.to_string()),
       }
   }
-  let edited = doc.replace_paragraph_text(selected, state.edit_draft) catch {
+  let edited = doc.replace_run_text(selected, run_index, state.edit_draft) catch {
     error =>
       return {
         ..state,
-        status: "段落修改失败",
+        status: "run 文本修改失败",
         error: Some(error.to_string()),
       }
   }
@@ -4950,6 +5148,10 @@ fn commit_write_edit_state(state : WriteState) -> WriteState {
     Some(selected)
   } else {
     None
+  }
+  let selected_run = match selected_paragraph {
+    Some(index) => write_selected_run_index(edited, index, Some(run_index))
+    None => None
   }
   let page_index = match selected_paragraph {
     Some(index) =>
@@ -4964,12 +5166,13 @@ fn commit_write_edit_state(state : WriteState) -> WriteState {
     doc: Some(edited),
     page_index,
     selected_paragraph,
+    selected_run,
     dirty: true,
     edit_open: false,
-    edit_draft: write_selected_text(edited, selected_paragraph),
+    edit_draft: write_selected_text(edited, selected_paragraph, selected_run),
     undo: push_bounded(state.undo, snapshot),
     redo: [],
-    status: "段落 " + paragraph.address + " 已修改（未保存）",
+    status: "run " + run.address + " 已修改（未保存）",
     error: None,
   }
 }
@@ -5014,6 +5217,26 @@ fn start_write_edit_state(state : WriteState) -> WriteState {
       error: Some(paragraph.address + "： " + reason),
     }
   }
+  let run_index = match state.selected_run {
+    Some(index) => index
+    None =>
+      return {
+        ..state,
+        status: "请先选择一个 run",
+        error: Some("select a run before editing its text"),
+      }
+  }
+  let run = match paragraph.run_at(run_index) {
+    Some(run) => run
+    None =>
+      return {
+        ..state,
+        status: "run 索引超出范围",
+        error: Some(
+          paragraph.address + " run index \{run_index} is out of range",
+        ),
+      }
+  }
   let page_index = match doc.page_for_paragraph(index) {
     Some(page) => page
     None => state.page_index
@@ -5022,8 +5245,8 @@ fn start_write_edit_state(state : WriteState) -> WriteState {
     ..state,
     page_index,
     edit_open: true,
-    edit_draft: paragraph.plain_text,
-    status: "正在编辑段落 " + paragraph.address,
+    edit_draft: run.text,
+    status: "正在编辑 run " + run.address,
     error: None,
   }
 }
@@ -5031,22 +5254,25 @@ fn start_write_edit_state(state : WriteState) -> WriteState {
 ///|
 fn cancel_write_edit_state(state : WriteState) -> WriteState {
   let draft = match state.doc {
-    Some(doc) => write_selected_text(doc, state.selected_paragraph)
+    Some(doc) =>
+      write_selected_text(doc, state.selected_paragraph, state.selected_run)
     None => ""
   }
   {
     ..state,
     edit_open: false,
     edit_draft: draft,
-    status: "已取消段落编辑",
+    status: "已取消 run 文本编辑",
     error: None,
   }
 }
 
 ///|
-fn select_write_paragraph_state(
+fn select_write_text_state(
   state : WriteState,
-  index : Int32,
+  paragraph_index : Int32,
+  run_index : Int32?,
+  status_prefix : String,
 ) -> WriteState {
   let state = commit_write_edit_state(state)
   if state.edit_open {
@@ -5061,40 +5287,493 @@ fn select_write_paragraph_state(
       }
     Some(doc) => doc
   }
-  let paragraph = match doc.paragraph_at(index) {
+  let paragraph = match doc.paragraph_at(paragraph_index) {
     None =>
       return {
         ..state,
         status: "段落索引超出范围",
-        error: Some("paragraph index \{index} is out of range"),
+        error: Some("paragraph index \{paragraph_index} is out of range"),
       }
     Some(paragraph) => paragraph
   }
-  let page_index = match doc.page_for_paragraph(index) {
+  let selected_run = write_selected_run_index(doc, paragraph_index, run_index)
+  let page_index = match doc.page_for_paragraph(paragraph_index) {
     Some(page) => page
     None => state.page_index
   }
+  let run_label = match selected_run {
+    Some(index) =>
+      match paragraph.run_at(index) {
+        Some(run) => " · " + run.address
+        None => ""
+      }
+    None => ""
+  }
   let status = if paragraph.editable {
-    "已选择段落 " + paragraph.address
+    status_prefix + paragraph.address + run_label
   } else {
     let reason = match paragraph.unsupported_reason {
       Some(message) => message
       None => "paragraph is not editable"
     }
-    "已选择段落 " +
-    paragraph.address +
-    "（不可编辑：" +
-    reason +
-    "）"
+    status_prefix + paragraph.address + "（不可编辑：" + reason + "）"
   }
   {
     ..state,
     page_index,
-    selected_paragraph: Some(index),
+    selected_paragraph: Some(paragraph_index),
+    selected_run,
     edit_open: false,
-    edit_draft: paragraph.plain_text,
+    edit_draft: write_selected_text(doc, Some(paragraph_index), selected_run),
     status,
     error: None,
+  }
+}
+
+///|
+fn select_write_paragraph_state(
+  state : WriteState,
+  index : Int32,
+) -> WriteState {
+  select_write_text_state(state, index, None, "已选择段落 ")
+}
+
+///|
+fn select_write_run_state(
+  state : WriteState,
+  paragraph_index : Int32,
+  run_index : Int32,
+) -> WriteState {
+  select_write_text_state(
+    state,
+    paragraph_index,
+    Some(run_index),
+    "已选择 run ",
+  )
+}
+
+///|
+priv enum WriteRunFormatChange {
+  Bold(Bool)
+  Italic(Bool)
+  Underline(Bool)
+  FontSize(Double)
+  Color(@docx_engine.MoDocColor)
+}
+
+///|
+fn write_apply_run_format_state(
+  state : WriteState,
+  change : WriteRunFormatChange,
+) -> WriteState {
+  let state = commit_write_edit_state(state)
+  if state.edit_open {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let paragraph_index = match state.selected_paragraph {
+    None =>
+      return {
+        ..state,
+        status: "请先选择一个段落",
+        error: Some("select a paragraph before formatting"),
+      }
+    Some(index) => index
+  }
+  let run_index = match state.selected_run {
+    None =>
+      return {
+        ..state,
+        status: "请先选择一个 run",
+        error: Some("select a run before formatting"),
+      }
+    Some(index) => index
+  }
+  let paragraph = match doc.paragraph_at(paragraph_index) {
+    None =>
+      return {
+        ..state,
+        status: "段落索引超出范围",
+        error: Some("paragraph index \{paragraph_index} is out of range"),
+      }
+    Some(paragraph) => paragraph
+  }
+  let run = match paragraph.run_at(run_index) {
+    None =>
+      return {
+        ..state,
+        status: "run 索引超出范围",
+        error: Some(
+          paragraph.address + " run index \{run_index} is out of range",
+        ),
+      }
+    Some(run) => run
+  }
+  let snapshot = doc.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let updated = match change {
+    Bold(value) =>
+      doc.format_run(paragraph_index, run_index, bold=value) catch {
+        error =>
+          return {
+            ..state,
+            status: "run 粗体修改失败",
+            error: Some(error.to_string()),
+          }
+      }
+    Italic(value) =>
+      doc.format_run(paragraph_index, run_index, italic=value) catch {
+        error =>
+          return {
+            ..state,
+            status: "run 斜体修改失败",
+            error: Some(error.to_string()),
+          }
+      }
+    Underline(value) =>
+      doc.format_run(paragraph_index, run_index, underline=value) catch {
+        error =>
+          return {
+            ..state,
+            status: "run 下划线修改失败",
+            error: Some(error.to_string()),
+          }
+      }
+    FontSize(value) =>
+      doc.format_run(
+        paragraph_index,
+        run_index,
+        font_size_pt=value.clamp(min=6.0, max=96.0),
+      ) catch {
+        error =>
+          return {
+            ..state,
+            status: "run 字号修改失败",
+            error: Some(error.to_string()),
+          }
+      }
+    Color(value) =>
+      doc.format_run(paragraph_index, run_index, color=value) catch {
+        error =>
+          return {
+            ..state,
+            status: "run 颜色修改失败",
+            error: Some(error.to_string()),
+          }
+      }
+  }
+  let selected_paragraph = if paragraph_index < updated.paragraph_count() {
+    Some(paragraph_index)
+  } else {
+    None
+  }
+  let selected_run = match selected_paragraph {
+    Some(index) => write_selected_run_index(updated, index, Some(run_index))
+    None => None
+  }
+  let page_index = match selected_paragraph {
+    Some(index) =>
+      match updated.page_for_paragraph(index) {
+        Some(page) => page
+        None => write_clamp_page(updated, state.page_index)
+      }
+    None => write_clamp_page(updated, state.page_index)
+  }
+  let label = match change {
+    Bold(_) => "粗体"
+    Italic(_) => "斜体"
+    Underline(_) => "下划线"
+    FontSize(_) => "字号"
+    Color(_) => "颜色"
+  }
+  {
+    ..state,
+    doc: Some(updated),
+    page_index,
+    selected_paragraph,
+    selected_run,
+    dirty: true,
+    edit_open: false,
+    edit_draft: write_selected_text(updated, selected_paragraph, selected_run),
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "run " + run.address + " " + label + "已修改（未保存）",
+    error: None,
+  }
+}
+
+///|
+fn set_write_alignment_state(
+  state : WriteState,
+  align : @docx_engine.MoDocAlign,
+) -> WriteState {
+  let state = commit_write_edit_state(state)
+  if state.edit_open {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let paragraph_index = match state.selected_paragraph {
+    None =>
+      return {
+        ..state,
+        status: "请先选择一个段落",
+        error: Some("select a paragraph before aligning"),
+      }
+    Some(index) => index
+  }
+  let paragraph = match doc.paragraph_at(paragraph_index) {
+    None =>
+      return {
+        ..state,
+        status: "段落索引超出范围",
+        error: Some("paragraph index \{paragraph_index} is out of range"),
+      }
+    Some(paragraph) => paragraph
+  }
+  if !paragraph.editable {
+    let reason = match paragraph.unsupported_reason {
+      Some(message) => message
+      None => "paragraph is not editable"
+    }
+    return {
+      ..state,
+      status: "该段落暂不支持对齐写回",
+      error: Some(paragraph.address + "： " + reason),
+    }
+  }
+  if paragraph.alignment == align {
+    return { ..state, status: "段落已是 " + align.label(), error: None, }
+  }
+  let snapshot = doc.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let updated = doc.set_paragraph_alignment(paragraph_index, align) catch {
+    error =>
+      return {
+        ..state,
+        status: "段落对齐修改失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let page_index = match updated.page_for_paragraph(paragraph_index) {
+    Some(page) => page
+    None => write_clamp_page(updated, state.page_index)
+  }
+  {
+    ..state,
+    doc: Some(updated),
+    page_index,
+    dirty: true,
+    edit_open: false,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "段落 " +
+    paragraph.address +
+    " 已设为 " +
+    align.label() +
+    "（未保存）",
+    error: None,
+  }
+}
+
+///|
+fn insert_write_paragraph_state(state : WriteState) -> WriteState {
+  let state = commit_write_edit_state(state)
+  if state.edit_open {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let paragraph_index = match state.selected_paragraph {
+    None =>
+      return {
+        ..state,
+        status: "请先选择一个段落",
+        error: Some("select a paragraph before inserting"),
+      }
+    Some(index) => index
+  }
+  let snapshot = doc.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let updated = doc.insert_paragraph_after(
+    paragraph_index, "新段落（CJK 可编辑）",
+  ) catch {
+    error =>
+      return {
+        ..state,
+        status: "插入段落失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let inserted = paragraph_index + 1
+  let selected_paragraph = if inserted < updated.paragraph_count() {
+    Some(inserted)
+  } else {
+    updated.first_editable_paragraph()
+  }
+  let selected_run = match selected_paragraph {
+    Some(index) => write_selected_run_index(updated, index, Some(0))
+    None => None
+  }
+  let page_index = match selected_paragraph {
+    Some(index) =>
+      match updated.page_for_paragraph(index) {
+        Some(page) => page
+        None => write_clamp_page(updated, state.page_index)
+      }
+    None => write_clamp_page(updated, state.page_index)
+  }
+  {
+    ..state,
+    doc: Some(updated),
+    page_index,
+    selected_paragraph,
+    selected_run,
+    dirty: true,
+    edit_open: false,
+    edit_draft: write_selected_text(updated, selected_paragraph, selected_run),
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已在段落后插入新段落（未保存）",
+    error: None,
+  }
+}
+
+///|
+fn delete_write_paragraph_state(state : WriteState) -> WriteState {
+  let state = commit_write_edit_state(state)
+  if state.edit_open {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let paragraph_index = match state.selected_paragraph {
+    None =>
+      return {
+        ..state,
+        status: "请先选择一个段落",
+        error: Some("select a paragraph before deleting"),
+      }
+    Some(index) => index
+  }
+  if doc.paragraph_count() <= 1 {
+    return {
+      ..state,
+      status: "不能删除最后一个段落",
+      error: Some("a DOCX document needs at least one paragraph"),
+    }
+  }
+  let snapshot = doc.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let updated = doc.delete_paragraph(paragraph_index) catch {
+    error =>
+      return {
+        ..state,
+        status: "删除段落失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let next = if paragraph_index < updated.paragraph_count() {
+    paragraph_index
+  } else {
+    (updated.paragraph_count() - 1).max(0)
+  }
+  let selected_paragraph = if next < updated.paragraph_count() {
+    Some(next)
+  } else {
+    updated.first_editable_paragraph()
+  }
+  let selected_run = match selected_paragraph {
+    Some(index) => write_selected_run_index(updated, index, Some(0))
+    None => None
+  }
+  let page_index = match selected_paragraph {
+    Some(index) =>
+      match updated.page_for_paragraph(index) {
+        Some(page) => page
+        None => write_clamp_page(updated, state.page_index)
+      }
+    None => write_clamp_page(updated, state.page_index)
+  }
+  {
+    ..state,
+    doc: Some(updated),
+    page_index,
+    selected_paragraph,
+    selected_run,
+    dirty: true,
+    edit_open: false,
+    edit_draft: write_selected_text(updated, selected_paragraph, selected_run),
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已删除段落并选择下一段（未保存）",
+    error: None,
+  }
+}
+
+///|
+fn toggle_write_inspector_state(state : WriteState) -> WriteState {
+  {
+    ..state,
+    inspector_open: !state.inspector_open,
+    status: if state.inspector_open {
+      "已折叠文本检查器"
+    } else {
+      "已展开文本检查器"
+    },
   }
 }
 
@@ -5230,9 +5909,14 @@ fn write_pointer_state(
         Some(page) => page
       }
       let viewport = write_page_viewport(state, width, height)
-      match
-        @write_renderer.hit_test_paragraph(page, viewport, input.x, input.y) {
-        Some(index) => select_write_paragraph_state(state, index)
+      match @write_renderer.hit_test_text(page, viewport, input.x, input.y) {
+        Some(hit) =>
+          select_write_text_state(
+            state,
+            hit.paragraph_index,
+            hit.run_index,
+            "已选择 ",
+          )
         None =>
           { ..state, status: "未命中可映射的正文段落", error: None, }
       }
@@ -5289,6 +5973,11 @@ fn Model::undo_write(self : Model) -> Model {
         Some(index) if index < restored.paragraph_count() => Some(index)
         _ => restored.first_editable_paragraph()
       }
+      let selected_run = match selected_paragraph {
+        Some(index) =>
+          write_selected_run_index(restored, index, state.selected_run)
+        None => None
+      }
       let page_index = match selected_paragraph {
         Some(index) =>
           match restored.page_for_paragraph(index) {
@@ -5302,9 +5991,12 @@ fn Model::undo_write(self : Model) -> Model {
         doc: Some(restored),
         page_index,
         selected_paragraph,
+        selected_run,
         dirty: true,
         edit_open: false,
-        edit_draft: write_selected_text(restored, selected_paragraph),
+        edit_draft: write_selected_text(
+          restored, selected_paragraph, selected_run,
+        ),
         undo: stack,
         redo: push_bounded(state.redo, current),
         status: "已撤销（未保存）",
@@ -5363,6 +6055,11 @@ fn Model::redo_write(self : Model) -> Model {
         Some(index) if index < restored.paragraph_count() => Some(index)
         _ => restored.first_editable_paragraph()
       }
+      let selected_run = match selected_paragraph {
+        Some(index) =>
+          write_selected_run_index(restored, index, state.selected_run)
+        None => None
+      }
       let page_index = match selected_paragraph {
         Some(index) =>
           match restored.page_for_paragraph(index) {
@@ -5376,9 +6073,12 @@ fn Model::redo_write(self : Model) -> Model {
         doc: Some(restored),
         page_index,
         selected_paragraph,
+        selected_run,
         dirty: true,
         edit_open: false,
-        edit_draft: write_selected_text(restored, selected_paragraph),
+        edit_draft: write_selected_text(
+          restored, selected_paragraph, selected_run,
+        ),
         undo: push_bounded(state.undo, current),
         redo: stack,
         status: "已重做（未保存）",
@@ -5445,9 +6145,10 @@ fn Model::write_keyboard(self : Model, key : CanvasKeyInput) -> Model {
         write_state: {
           ..state,
           selected_paragraph: None,
+          selected_run: None,
           edit_open: false,
           edit_draft: "",
-          status: "已清除段落选择",
+          status: "已清除段落与 run 选择",
           error: None,
         },
       }
@@ -5470,6 +6171,128 @@ fn Model::select_write_paragraph(self : Model, index : Int32) -> Model {
     ..self,
     kind: MoWrite,
     write_state: select_write_paragraph_state(self.write_state, index),
+  }
+}
+
+///|
+fn Model::select_write_run(
+  self : Model,
+  paragraph_index : Int32,
+  run_index : Int32,
+) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: select_write_run_state(
+      self.write_state,
+      paragraph_index,
+      run_index,
+    ),
+  }
+}
+
+///|
+fn Model::write_toggle_bold(self : Model) -> Model {
+  let value = match self.write_selected_run_format() {
+    Some(format) => !format.bold
+    None => false
+  }
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: write_apply_run_format_state(self.write_state, Bold(value)),
+  }
+}
+
+///|
+fn Model::write_toggle_italic(self : Model) -> Model {
+  let value = match self.write_selected_run_format() {
+    Some(format) => !format.italic
+    None => false
+  }
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: write_apply_run_format_state(self.write_state, Italic(value)),
+  }
+}
+
+///|
+fn Model::write_toggle_underline(self : Model) -> Model {
+  let value = match self.write_selected_run_format() {
+    Some(format) => !format.underline
+    None => false
+  }
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: write_apply_run_format_state(
+      self.write_state,
+      Underline(value),
+    ),
+  }
+}
+
+///|
+fn Model::write_set_font_size(self : Model, size_pt : Double) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: write_apply_run_format_state(
+      self.write_state,
+      FontSize(size_pt),
+    ),
+  }
+}
+
+///|
+fn Model::write_set_color(
+  self : Model,
+  color : @docx_engine.MoDocColor,
+) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: write_apply_run_format_state(self.write_state, Color(color)),
+  }
+}
+
+///|
+fn Model::write_set_alignment(
+  self : Model,
+  align : @docx_engine.MoDocAlign,
+) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: set_write_alignment_state(self.write_state, align),
+  }
+}
+
+///|
+fn Model::insert_write_paragraph(self : Model) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: insert_write_paragraph_state(self.write_state),
+  }
+}
+
+///|
+fn Model::delete_write_paragraph(self : Model) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: delete_write_paragraph_state(self.write_state),
+  }
+}
+
+///|
+fn Model::toggle_write_text_inspector(self : Model) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: toggle_write_inspector_state(self.write_state),
   }
 }
 
@@ -5821,6 +6644,8 @@ pub fn update_with_save(
     SheetSetColWidth(col, width) => model.sheet_set_col_width(col, width)
     SelectWritePage(index) => model.select_write_page(index)
     SelectWriteParagraph(index) => model.select_write_paragraph(index)
+    SelectWriteRun(paragraph_index, run_index) =>
+      model.select_write_run(paragraph_index, run_index)
     WritePointer(input) => model.write_pointer(input)
     WriteKey(input) => model.write_keyboard(input)
     WriteZoomBy(delta) => model.write_zoom_by(delta)
@@ -5848,6 +6673,15 @@ pub fn update_with_save(
         kind: MoWrite,
         write_state: cancel_write_edit_state(model.write_state),
       }
+    WriteToggleBold => model.write_toggle_bold()
+    WriteToggleItalic => model.write_toggle_italic()
+    WriteToggleUnderline => model.write_toggle_underline()
+    WriteSetFontSize(size_pt) => model.write_set_font_size(size_pt)
+    WriteSetColor(color) => model.write_set_color(color)
+    WriteSetAlignment(align) => model.write_set_alignment(align)
+    InsertWriteParagraph => model.insert_write_paragraph()
+    DeleteWriteParagraph => model.delete_write_paragraph()
+    ToggleWriteTextInspector => model.toggle_write_text_inspector()
     StartCellEdit =>
       {
         ..model,
@@ -7332,6 +8166,15 @@ fn write_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
         ),
         action_button("撤销", Undo, 50.0),
         action_button("重做", Redo, 50.0),
+        action_button(
+          if model.write_text_inspector_open() {
+            "收起文本"
+          } else {
+            "展开文本"
+          },
+          ToggleWriteTextInspector,
+          76.0,
+        ),
         action_button("缩小", WriteZoomBy(-0.1), 54.0),
         action_button("100%", WriteZoomBy(1.0 - model.write_zoom()), 58.0),
         action_button("放大", WriteZoomBy(0.1), 54.0),
@@ -7355,6 +8198,156 @@ fn write_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
     height=50.0,
     background=@core.Color::rgba(r=0.97, g=0.98, b=0.99),
     padding=8.0,
+  )
+}
+
+///|
+fn write_run_format_label(format : @docx_engine.MoDocRunFormat) -> String {
+  let parts : Array[String] = []
+  if format.bold {
+    parts.push("粗体")
+  }
+  if format.italic {
+    parts.push("斜体")
+  }
+  if format.underline {
+    parts.push("下划线")
+  }
+  match format.font_size_pt {
+    Some(size_pt) => parts.push("\{size_pt.to_int()}pt")
+    None => ()
+  }
+  match format.color {
+    Some(color) => parts.push("#" + color.to_hex())
+    None => ()
+  }
+  if parts.length() == 0 {
+    "默认格式"
+  } else {
+    let builder = StringBuilder()
+    let mut first = true
+    for part in parts {
+      if !first {
+        builder.write_string(" · ")
+      }
+      builder.write_string(part)
+      first = false
+    }
+    builder.to_string()
+  }
+}
+
+///|
+fn write_color_swatch(
+  label : String,
+  color : @docx_engine.MoDocColor,
+) -> @moui.View[Msg] {
+  @views.container(
+    @views.text(
+      label,
+      role=@views.TextRole::Body,
+      width=28.0,
+      height=24.0,
+      align=@core.TextAlign::TextCenter,
+    ).foreground(
+      @core.Color::rgba(
+        r=color.r.to_double() / 255.0,
+        g=color.g.to_double() / 255.0,
+        b=color.b.to_double() / 255.0,
+        a=1.0,
+      ),
+    ),
+    width=34.0,
+    height=30.0,
+    background=@core.Color::white(),
+    padding=2.0,
+  ).on_tap(WriteSetColor(color))
+}
+
+///|
+fn write_format_bar(model : Model, width : Double) -> @moui.View[Msg] {
+  let format = match model.write_selected_run_format() {
+    Some(format) => format
+    None => @docx_engine.MoDocRunFormat::empty()
+  }
+  let editable = model.write_selected_paragraph_editable() &&
+    model.write_selected_run_index() is Some(_)
+  let align = match model.write_selected_alignment() {
+    Some(value) => value
+    None => @docx_engine.MoDocAlign::Unknown
+  }
+  let size_label = match format.font_size_pt {
+    Some(size_pt) => "\{size_pt.to_int()} pt"
+    None => "默认字号"
+  }
+  @views.container(
+    @views.row(
+      [
+        @views.text(
+          "run 格式",
+          role=@views.TextRole::Overline,
+          width=62.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+        ),
+        format_button("B", WriteToggleBold, 34.0, format.bold),
+        format_button("I", WriteToggleItalic, 34.0, format.italic),
+        format_button("U", WriteToggleUnderline, 34.0, format.underline),
+        @views.text(
+          size_label,
+          role=@views.TextRole::Caption,
+          width=72.0,
+          height=24.0,
+          align=@core.TextAlign::TextCenter,
+        ),
+        action_button("12", WriteSetFontSize(12.0), 38.0, enabled=editable),
+        action_button("14", WriteSetFontSize(14.0), 38.0, enabled=editable),
+        action_button("16", WriteSetFontSize(16.0), 38.0, enabled=editable),
+        @views.text(
+          "颜色",
+          role=@views.TextRole::Caption,
+          width=34.0,
+          height=24.0,
+          align=@core.TextAlign::TextCenter,
+        ),
+        write_color_swatch("■", @docx_engine.MoDocColor::new(31, 78, 121)),
+        write_color_swatch("■", @docx_engine.MoDocColor::new(0, 128, 128)),
+        write_color_swatch("■", @docx_engine.MoDocColor::new(197, 90, 17)),
+        @views.text(
+          "段落",
+          role=@views.TextRole::Overline,
+          width=48.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+        ),
+        format_button(
+          "左",
+          WriteSetAlignment(@docx_engine.MoDocAlign::Left),
+          38.0,
+          align == @docx_engine.MoDocAlign::Left,
+        ),
+        format_button(
+          "中",
+          WriteSetAlignment(@docx_engine.MoDocAlign::Center),
+          38.0,
+          align == @docx_engine.MoDocAlign::Center,
+        ),
+        format_button(
+          "右",
+          WriteSetAlignment(@docx_engine.MoDocAlign::Right),
+          38.0,
+          align == @docx_engine.MoDocAlign::Right,
+        ),
+        action_button("插入段落", InsertWriteParagraph, 82.0),
+        action_button("删除段落", DeleteWriteParagraph, 82.0),
+      ],
+      spacing=6.0,
+      align=@views.CrossAlign::Center,
+    ),
+    width~,
+    height=44.0,
+    background=@core.Color::rgba(r=0.93, g=0.96, b=0.99),
+    padding=6.0,
   )
 }
 
@@ -7413,7 +8406,7 @@ fn write_rail(model : Model) -> @moui.View[Msg] {
   if unsupported.length() > 0 {
     children.push(
       @views.text(
-        "M0 限制 \{unsupported.length()} 项",
+        "M1 限制 \{unsupported.length()} 项",
         role=@views.TextRole::Overline,
         width=156.0,
         height=24.0,
@@ -7469,6 +8462,7 @@ fn draw_write_canvas(
     doc,
     model.write_state.page_index,
     model.write_state.selected_paragraph,
+    model.write_state.selected_run,
     viewport,
     frame,
   )
@@ -7515,7 +8509,7 @@ fn write_canvas_surface(model : Model) -> @moui.View[Msg] {
       )
     },
     draw=(ctx, frame) => draw_write_canvas(ctx, model, frame),
-    semantics_label="MoWrite DOCX 首页画布",
+    semantics_label="MoWrite DOCX 页面画布",
   )
   .on_pointer(write_pointer_message)
   .on_key(write_key_message)
@@ -7523,139 +8517,263 @@ fn write_canvas_surface(model : Model) -> @moui.View[Msg] {
 }
 
 ///|
-fn write_editor_panel(model : Model, width : Double) -> @moui.View[Msg] {
-  let address = match model.write_selected_paragraph_address() {
-    Some(address) => address
-    None => "未选择段落"
-  }
-  let run_address = match model.write_selected_run_address() {
-    Some(address) => address
-    None => "—"
-  }
-  let editable = model.write_selected_paragraph_editable()
-  let has_selection = model.write_selected_paragraph() is Some(_)
-  let reason = match model.write_selected_unsupported_reason() {
-    Some(reason) => "不可编辑：" + reason
-    None =>
-      if has_selection {
-        "仅正文单 run 纯文本段落可编辑"
-      } else {
-        "点击画布中的段落以选择"
+fn write_inspector(model : Model) -> @moui.View[Msg] {
+  let width = 304.0
+  let field_width = width - 28.0
+  let paragraph = match model.write_selected_paragraph() {
+    Some(index) =>
+      match model.write_paragraphs().get(index) {
+        Some(paragraph) => Some(paragraph)
+        None => None
       }
+    None => None
   }
-  let field_width = (width - 360.0).max(280.0)
+  let selected_run = model.write_selected_run_index()
+  let editable = model.write_selected_paragraph_editable() &&
+    selected_run is Some(_)
   let header = @views.row(
     [
       @views.text(
-        "段落编辑",
+        "文本",
         role=@views.TextRole::Overline,
-        width=64.0,
+        width=44.0,
         height=24.0,
         align=@core.TextAlign::TextStart,
       ),
       @views.text(
-        address,
+        match model.write_selected_paragraph_address() {
+          Some(address) => address
+          None => "未选择"
+        },
         role=@views.TextRole::Body,
-        width=110.0,
+        width=92.0,
         height=24.0,
         align=@core.TextAlign::TextStart,
       ).foreground(@core.Color::rgba(r=0.10, g=0.30, b=0.56)),
       @views.text(
-        "run " + run_address,
+        match model.write_selected_alignment() {
+          Some(align) => align.label()
+          None => "—"
+        },
         role=@views.TextRole::Caption,
-        width=150.0,
+        width=78.0,
         height=24.0,
-        align=@core.TextAlign::TextStart,
-      ).foreground(@core.Color::rgba(r=0.34, g=0.40, b=0.48)),
-      @views.text(
-        reason,
-        role=@views.TextRole::Caption,
-        width=(width - 380.0).max(220.0),
-        height=24.0,
-        align=@core.TextAlign::TextStart,
-        ellipsis=true,
-      ).foreground(@core.Color::rgba(r=0.48, g=0.38, b=0.24)),
+        align=@core.TextAlign::TextEnd,
+      ),
+      action_button("收起", ToggleWriteTextInspector, 50.0),
     ],
-    spacing=8.0,
+    spacing=4.0,
     align=@views.CrossAlign::Center,
   )
-  let body = if !has_selection {
-    @views.row(
-      [
+  let children : Array[@moui.View[Msg]] = [header]
+  let paragraphs = model.write_paragraphs()
+  children.push(
+    @views.text(
+      "段落 \{(paragraphs.length()).to_string()}",
+      role=@views.TextRole::Overline,
+      width=width - 20.0,
+      height=20.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  )
+  for source in paragraphs {
+    let selected = model.write_selected_paragraph() == Some(source.index)
+    let label = if source.editable {
+      source.address + "  " + source.plain_text
+    } else {
+      source.address + "  [不可编辑] " + source.plain_text
+    }
+    children.push(
+      @views.container(
         @views.text(
-          "选择首页中的正文段落后可在此编辑纯文本",
+          label,
           role=@views.TextRole::Caption,
-          width=field_width,
-          height=32.0,
+          width=width - 30.0,
+          height=24.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.42, g=0.48, b=0.56)),
-      ],
-      spacing=8.0,
-      align=@views.CrossAlign::Center,
-    )
-  } else if model.write_is_editing() {
-    @views.row(
-      [
-        @views.text_field(
-          model.write_edit_draft(),
-          on_input=text => WriteDraftChanged(text),
-          on_submit=Some(CommitWriteParagraph),
-          on_cancel=CancelWriteParagraphEdit,
-          key="mooffice-write-paragraph-edit",
-          placeholder="输入段落纯文本",
-          variant=@views.TextFieldVariant::Outline,
-          width=field_width,
-          height=34.0,
+        ).foreground(
+          if selected {
+            @core.Color::white()
+          } else {
+            @core.Color::rgba(r=0.18, g=0.23, b=0.31)
+          },
         ),
-        action_button(
-          "提交",
-          CommitWriteParagraph,
-          58.0,
-          variant=@views.ButtonVariant::Primary,
-          enabled=editable,
-        ),
-        action_button("取消", CancelWriteParagraphEdit, 58.0),
-      ],
-      spacing=8.0,
-      align=@views.CrossAlign::Center,
-    )
-  } else {
-    @views.row(
-      [
-        @views.text(
-          model.write_selected_paragraph_text(),
-          role=@views.TextRole::Body,
-          width=field_width,
-          height=32.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.16, g=0.20, b=0.27)),
-        action_button("编辑", StartWriteParagraphEdit, 58.0, enabled=editable),
-      ],
-      spacing=8.0,
-      align=@views.CrossAlign::Center,
+        width=width - 20.0,
+        height=28.0,
+        background=if selected {
+          @core.Color::rgba(r=0.10, g=0.48, b=0.91)
+        } else {
+          @core.Color::rgba(r=0.95, g=0.97, b=1.0)
+        },
+        padding=3.0,
+      ).on_tap(SelectWriteParagraph(source.index)),
     )
   }
+  match paragraph {
+    None =>
+      children.push(
+        @views.text(
+          "点击画布中的正文选择段落与 run",
+          role=@views.TextRole::Caption,
+          width=width - 20.0,
+          height=32.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ),
+      )
+    Some(paragraph) => {
+      children.push(
+        @views.text(
+          "run \{(paragraph.runs.length()).to_string()}",
+          role=@views.TextRole::Overline,
+          width=width - 20.0,
+          height=20.0,
+          align=@core.TextAlign::TextStart,
+        ),
+      )
+      for run in paragraph.runs {
+        let selected = selected_run == Some(run.index)
+        children.push(
+          @views.container(
+            @views.column(
+              [
+                @views.text(
+                  run.address + "  " + write_run_format_label(run.format),
+                  role=@views.TextRole::Caption,
+                  width=width - 30.0,
+                  height=16.0,
+                  align=@core.TextAlign::TextStart,
+                  ellipsis=true,
+                ).foreground(
+                  if selected {
+                    @core.Color::white()
+                  } else {
+                    @core.Color::rgba(r=0.38, g=0.30, b=0.18)
+                  },
+                ),
+                @views.text(
+                  run.text,
+                  role=@views.TextRole::Body,
+                  width=width - 30.0,
+                  height=22.0,
+                  align=@core.TextAlign::TextStart,
+                  ellipsis=true,
+                ).foreground(
+                  if selected {
+                    @core.Color::white()
+                  } else {
+                    @core.Color::rgba(r=0.12, g=0.16, b=0.22)
+                  },
+                ),
+              ],
+              spacing=1.0,
+              align=@views.CrossAlign::Stretch,
+            ),
+            width=width - 20.0,
+            height=46.0,
+            background=if selected {
+              @core.Color::rgba(r=0.86, g=0.42, b=0.10)
+            } else {
+              @core.Color::rgba(r=0.97, g=0.98, b=1.0)
+            },
+            padding=3.0,
+          ).on_tap(SelectWriteRun(paragraph.index, run.index)),
+        )
+      }
+      let reason = match paragraph.unsupported_reason {
+        Some(message) => "不可编辑：" + message
+        None =>
+          if model.write_is_editing() {
+            "编辑当前 run，提交后才写回 DOCX"
+          } else {
+            "点击 run 后可编辑文本"
+          }
+      }
+      children.push(
+        @views.text(
+          reason,
+          role=@views.TextRole::Caption,
+          width=width - 20.0,
+          height=28.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.44, g=0.36, b=0.24)),
+      )
+      if model.write_is_editing() {
+        children.push(
+          @views.text_field(
+            model.write_edit_draft(),
+            on_input=text => WriteDraftChanged(text),
+            on_submit=Some(CommitWriteParagraph),
+            on_cancel=CancelWriteParagraphEdit,
+            key="mooffice-write-run-edit",
+            placeholder="输入 run 文本",
+            variant=@views.TextFieldVariant::Outline,
+            width=field_width,
+            height=34.0,
+          ),
+        )
+        children.push(
+          @views.row(
+            [
+              action_button(
+                "提交",
+                CommitWriteParagraph,
+                58.0,
+                variant=@views.ButtonVariant::Primary,
+                enabled=editable,
+              ),
+              action_button("取消", CancelWriteParagraphEdit, 58.0),
+            ],
+            spacing=6.0,
+            align=@views.CrossAlign::Center,
+          ),
+        )
+      } else {
+        children.push(
+          @views.row(
+            [
+              @views.text(
+                model.write_selected_run_text(),
+                role=@views.TextRole::Body,
+                width=field_width - 66.0,
+                height=30.0,
+                align=@core.TextAlign::TextStart,
+                ellipsis=true,
+              ),
+              action_button(
+                "编辑 run",
+                StartWriteParagraphEdit,
+                64.0,
+                enabled=editable,
+              ),
+            ],
+            spacing=4.0,
+            align=@views.CrossAlign::Center,
+          ),
+        )
+      }
+    }
+  }
   @views.container(
-    @views.column([header, body], spacing=6.0, align=@views.CrossAlign::Stretch),
+    @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
     width~,
-    height=88.0,
-    background=@core.Color::rgba(r=0.95, g=0.97, b=1.0),
+    background=@core.Color::rgba(r=0.94, g=0.97, b=1.0),
     padding=8.0,
   )
 }
 
 ///|
 fn write_workspace(model : Model) -> @moui.View[Msg] {
-  @views.row(
-    [
-      write_rail(model),
-      @views.expanded(write_canvas_surface(model), weight=1.0),
-    ],
-    spacing=0.0,
-    align=@views.CrossAlign::Stretch,
-  )
+  let children : Array[@moui.View[Msg]] = [
+    write_rail(model),
+    @views.expanded(write_canvas_surface(model), weight=1.0),
+  ]
+  if model.write_text_inspector_open() {
+    children.push(write_inspector(model))
+  }
+  @views.row(children, spacing=0.0, align=@views.CrossAlign::Stretch)
 }
 
 ///|
@@ -7697,8 +8815,8 @@ fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
       [
         title_bar(model, width),
         write_toolbar(model, width),
+        write_format_bar(model, width),
         @views.expanded(write_workspace(model), weight=1.0),
-        write_editor_panel(model, width),
         write_status_line(model, width),
       ],
       spacing=0.0,

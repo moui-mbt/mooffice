@@ -4,6 +4,7 @@ package "moui-mbt/mooffice/app"
 import {
   "moonbitlang/core/debug",
   "moui-mbt/mooffice/editors/moslide",
+  "moui-mbt/mooffice_docx",
   "moui-mbt/mooffice_pptx",
   "moui-mbt/mooffice_xlsx",
   "wzzc-dev/moui/core",
@@ -114,19 +115,28 @@ pub fn Model::thumbnail_cache_revision(Self) -> Int32
 pub fn Model::thumbnail_slide(Self, Int32) -> @mooffice_pptx.MoSlide?
 pub fn Model::undo_length(Self) -> Int32
 pub fn Model::write_edit_draft(Self) -> String
+pub fn Model::write_editable(Self) -> Bool
 pub fn Model::write_error(Self) -> String?
 pub fn Model::write_is_editing(Self) -> Bool
 pub fn Model::write_page_count(Self) -> Int32
 pub fn Model::write_page_index(Self) -> Int32
 pub fn Model::write_paragraph_count(Self) -> Int32
 pub fn Model::write_paragraph_text(Self, Int32) -> String?
+pub fn Model::write_paragraphs(Self) -> Array[@mooffice_docx.MoDocParagraph]
+pub fn Model::write_selected_alignment(Self) -> @mooffice_docx.MoDocAlign?
 pub fn Model::write_selected_page(Self) -> Int32?
 pub fn Model::write_selected_paragraph(Self) -> Int32?
 pub fn Model::write_selected_paragraph_address(Self) -> String?
 pub fn Model::write_selected_paragraph_editable(Self) -> Bool
+pub fn Model::write_selected_paragraph_runs(Self) -> Array[@mooffice_docx.MoDocRun]
 pub fn Model::write_selected_paragraph_text(Self) -> String
+pub fn Model::write_selected_run(Self) -> @mooffice_docx.MoDocRun?
 pub fn Model::write_selected_run_address(Self) -> String?
+pub fn Model::write_selected_run_format(Self) -> @mooffice_docx.MoDocRunFormat?
+pub fn Model::write_selected_run_index(Self) -> Int32?
+pub fn Model::write_selected_run_text(Self) -> String
 pub fn Model::write_selected_unsupported_reason(Self) -> String?
+pub fn Model::write_text_inspector_open(Self) -> Bool
 pub fn Model::write_unsupported(Self) -> Array[String]
 pub fn Model::write_zoom(Self) -> Double
 
@@ -152,6 +162,7 @@ pub(all) enum Msg {
   SheetSetColWidth(Int32, Double)
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
+  SelectWriteRun(Int32, Int32)
   WritePointer(WritePointerInput)
   WriteKey(CanvasKeyInput)
   WriteZoomBy(Double)
@@ -159,6 +170,15 @@ pub(all) enum Msg {
   WriteDraftChanged(String)
   CommitWriteParagraph
   CancelWriteParagraphEdit
+  WriteToggleBold
+  WriteToggleItalic
+  WriteToggleUnderline
+  WriteSetFontSize(Double)
+  WriteSetColor(@mooffice_docx.MoDocColor)
+  WriteSetAlignment(@mooffice_docx.MoDocAlign)
+  InsertWriteParagraph
+  DeleteWriteParagraph
+  ToggleWriteTextInspector
   StartCellEdit
   CellDraftChanged(String)
   CommitCell
