@@ -59,6 +59,7 @@ jobs:
         run: >-
           moon test
           -p moui-mbt/mooffice_pptx
+          -p moui-mbt/mooffice_pdf_export
           -p moui-mbt/mooffice_xlsx
           -p moui-mbt/mooffice_docx
           -p moui-mbt/mooffice/editors/moslide

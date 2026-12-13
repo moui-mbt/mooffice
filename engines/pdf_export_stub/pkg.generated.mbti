@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moui-mbt/mooffice_pdf_export_stub"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn export_pdf(Bytes) -> MoPdfResult raise MoPdfError
+
+pub fn pdf_available() -> Bool
+
+pub fn unavailable_reason() -> String?
+
+// Errors
+pub(all) suberror MoPdfError {
+  PdfFailed(String)
+  NativeOnly(String)
+}
+pub fn MoPdfError::to_string(Self) -> String
+pub impl Show for MoPdfError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct MoPdfResult {
+  bytes : Bytes
+  pages : Int32
+  font_substitutions : Array[String]
+}
+
+// Type aliases
+
+// Traits

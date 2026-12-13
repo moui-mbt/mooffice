@@ -1,0 +1,10 @@
+import {
+  "moonbitlang/pagelayout/pptx" @pagelayout_pptx,
+  "moonbitlang/pagelayout/pdf" @pagelayout_pdf,
+}
+
+import {
+  "moui-mbt/mooffice_pptx",
+} for "test"
+
+supported_targets = "native"
