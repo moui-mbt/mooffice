@@ -5,7 +5,7 @@ test "demo DOCX loads real pages and direct body paragraphs" {
   }
   inspect(doc.page_count() >= 2, content="true")
   inspect(doc.page_count(), content="3")
-  inspect(doc.paragraph_count(), content="14")
+  inspect(doc.paragraph_count(), content="23")
   let title = match doc.paragraph_at(0) {
     Some(paragraph) => paragraph
     None => fail("title paragraph missing")
@@ -379,4 +379,359 @@ test "paragraph insertion, deletion, and alignment survive save/reopen" {
   }
   inspect(second.plain_text, content="第二段")
   inspect(second.alignment == @mooffice_docx.MoDocAlign::Right, content="true")
+}
+
+///|
+test "table DTO exposes 3x3 pagelayout geometry and editable cell addresses" {
+  let doc = @mooffice_docx.MoDoc::demo() catch {
+    error => fail("demo load failed: " + error.to_string())
+  }
+  inspect(doc.table_count(), content="1")
+  let table = match doc.table_at(0) {
+    Some(table) => table
+    None => fail("table missing")
+  }
+  inspect(table.address, content="tbl[1]")
+  inspect(table.rows, content="3")
+  inspect(table.columns, content="3")
+  inspect(table.cells.length(), content="9")
+  let header = match doc.cell_at(0, 0, 0) {
+    Some(cell) => cell
+    None => fail("header cell missing")
+  }
+  inspect(header.address, content="tbl[1]/tr[1]/tc[1]")
+  inspect(header.editable, content="true")
+  inspect(header.paragraph_indexes.length(), content="1")
+  inspect(header.page_index == Some(3), content="true")
+  inspect(header.rect.w_pt > 0.0, content="true")
+  inspect(header.rect.h_pt > 0.0, content="true")
+  inspect(header.rect.x_pt >= 0.0, content="true")
+  inspect(header.rect.y_pt > 0.0, content="true")
+  inspect(header.borders.top is Some(_), content="true")
+  inspect(header.borders.bottom is Some(_), content="true")
+  inspect(header.borders.left is Some(_), content="true")
+  inspect(header.borders.right is Some(_), content="true")
+  let data_cell = match doc.cell_at(0, 1, 1) {
+    Some(cell) => cell
+    None => fail("data cell missing")
+  }
+  inspect(data_cell.address, content="tbl[1]/tr[2]/tc[2]")
+  inspect(data_cell.row, content="1")
+  inspect(data_cell.column, content="1")
+  inspect(data_cell.editable, content="true")
+  inspect(data_cell.merged, content="false")
+  let paragraph_index = match data_cell.paragraph_indexes.get(0) {
+    Some(index) => index
+    None => fail("cell paragraph missing")
+  }
+  let paragraph = match doc.paragraph_at(paragraph_index) {
+    Some(paragraph) => paragraph
+    None => fail("cell paragraph DTO missing")
+  }
+  inspect(paragraph.address, content="tbl[1]/tr[2]/tc[2]/p[1]")
+  inspect(paragraph.runs.length(), content="1")
+  inspect(paragraph.runs[0].address, content="tbl[1]/tr[2]/tc[2]/p[1]/r[1]")
+  inspect(paragraph.plain_text, content="单元格2-2")
+  let mut table_items = 0
+  let page_three = match doc.page_at(2) {
+    Some(page) => page
+    None => fail("page 3 missing")
+  }
+  for item in page_three.items {
+    match item {
+      @mooffice_docx.MoDocPageItem::Table(table) => {
+        table_items = table_items + 1
+        inspect(table.cells.length() > 0, content="true")
+        inspect(table.table_index, content="0")
+      }
+      _ => ()
+    }
+  }
+  inspect(table_items, content="1")
+}
+
+///|
+test "table cell text edit and run format survive save/reopen" {
+  let doc = @mooffice_docx.MoDoc::demo() catch {
+    error => fail("demo load failed: " + error.to_string())
+  }
+  let edited = doc.replace_cell_run_text(
+    0, 1, 1, 0, "单元格2-2 已编辑 · CJK",
+  ) catch {
+    error => fail("cell text edit failed: " + error.to_string())
+  }
+  let formatted = edited.format_cell_run(
+    0,
+    1,
+    1,
+    0,
+    bold=true,
+    underline=true,
+    color=@mooffice_docx.MoDocColor::new(31, 78, 121),
+  ) catch {
+    error => fail("cell format failed: " + error.to_string())
+  }
+  let bytes = formatted.save() catch {
+    error => fail("save failed: " + error.to_string())
+  }
+  let reopened = @mooffice_docx.MoDoc::load(bytes) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  inspect(reopened.page_count(), content="3")
+  inspect(reopened.table_count(), content="1")
+  let table = match reopened.table_at(0) {
+    Some(table) => table
+    None => fail("reopened table missing")
+  }
+  inspect(table.rows, content="3")
+  inspect(table.columns, content="3")
+  inspect(table.cells.length(), content="9")
+  let cell = match reopened.cell_at(0, 1, 1) {
+    Some(cell) => cell
+    None => fail("reopened cell missing")
+  }
+  inspect(cell.address, content="tbl[1]/tr[2]/tc[2]")
+  inspect(cell.editable, content="true")
+  let paragraph_index = match cell.paragraph_indexes.get(0) {
+    Some(index) => index
+    None => fail("reopened cell paragraph missing")
+  }
+  let paragraph = match reopened.paragraph_at(paragraph_index) {
+    Some(paragraph) => paragraph
+    None => fail("reopened cell paragraph DTO missing")
+  }
+  inspect(paragraph.plain_text, content="单元格2-2 已编辑 · CJK")
+  inspect(paragraph.runs.length(), content="1")
+  inspect(paragraph.runs[0].format.bold, content="true")
+  inspect(paragraph.runs[0].format.underline, content="true")
+  inspect(
+    paragraph.runs[0].format.color ==
+    Some(@mooffice_docx.MoDocColor::new(31, 78, 121)),
+    content="true",
+  )
+  let neighbor = match reopened.cell_at(0, 2, 2) {
+    Some(cell) => cell
+    None => fail("neighbor cell missing")
+  }
+  let neighbor_paragraph = match neighbor.paragraph_indexes.get(0) {
+    Some(index) => reopened.paragraph_at(index)
+    None => None
+  }
+  inspect(
+    match neighbor_paragraph {
+      Some(paragraph) => paragraph.plain_text
+      None => "<missing>"
+    },
+    content="单元格3-3",
+  )
+}
+
+///|
+test "table cell paragraphs reject structural insertion and deletion" {
+  let doc = @mooffice_docx.MoDoc::demo() catch {
+    error => fail("demo load failed: " + error.to_string())
+  }
+  let cell = match doc.cell_at(0, 1, 1) {
+    Some(cell) => cell
+    None => fail("cell missing")
+  }
+  let paragraph_index = match cell.paragraph_indexes.get(0) {
+    Some(index) => index
+    None => fail("cell paragraph missing")
+  }
+  let insert_rejected = try {
+    let _ = doc.insert_paragraph_after(paragraph_index, "不应插入")
+    false
+  } catch {
+    @mooffice_docx.Unsupported(_) => true
+    _ => false
+  }
+  inspect(insert_rejected, content="true")
+  let delete_rejected = try {
+    let _ = doc.delete_paragraph(paragraph_index)
+    false
+  } catch {
+    @mooffice_docx.Unsupported(_) => true
+    _ => false
+  }
+  inspect(delete_rejected, content="true")
+  inspect(doc.table_count(), content="1")
+}
+
+///|
+test "demo page model exposes real PNG and JPEG media with frames" {
+  let doc = @mooffice_docx.MoDoc::demo() catch {
+    error => fail("demo load failed: " + error.to_string())
+  }
+  let mut png : @mooffice_docx.MoDocImageItem? = None
+  let mut jpeg : @mooffice_docx.MoDocImageItem? = None
+  let mut images = 0
+  for page in doc.pages() {
+    for item in page.items {
+      match item {
+        @mooffice_docx.MoDocPageItem::Image(image) => {
+          images = images + 1
+          if image.mime == "image/png" {
+            png = Some(image)
+          } else if image.mime == "image/jpeg" {
+            jpeg = Some(image)
+          }
+        }
+        _ => ()
+      }
+    }
+  }
+  inspect(images, content="2")
+  let png_image = match png {
+    Some(image) => image
+    None => fail("PNG image missing")
+  }
+  inspect(png_image.data.length() > 1000, content="true")
+  inspect(png_image.pixel_width, content="240")
+  inspect(png_image.pixel_height, content="135")
+  inspect(png_image.w_pt > 0.0, content="true")
+  inspect(png_image.h_pt > 0.0, content="true")
+  inspect(png_image.relationship_id.has_prefix("rId"), content="true")
+  inspect(png_image.part_name.has_prefix("word/media/"), content="true")
+  inspect(png_image.renderable, content="true")
+  let jpeg_image = match jpeg {
+    Some(image) => image
+    None => fail("JPEG image missing")
+  }
+  inspect(jpeg_image.data.length() > 1000, content="true")
+  inspect(jpeg_image.pixel_width, content="240")
+  inspect(jpeg_image.pixel_height, content="135")
+  inspect(jpeg_image.w_pt > 0.0, content="true")
+  inspect(jpeg_image.h_pt > 0.0, content="true")
+  inspect(jpeg_image.relationship_id.has_prefix("rId"), content="true")
+  inspect(jpeg_image.part_name.has_prefix("word/media/"), content="true")
+  inspect(jpeg_image.renderable, content="true")
+  inspect(png_image.part_name != jpeg_image.part_name, content="true")
+}
+
+///|
+test "cell edit preserves image media parts byte-for-byte" {
+  let doc = @mooffice_docx.MoDoc::demo() catch {
+    error => fail("demo load failed: " + error.to_string())
+  }
+  let before_bytes = doc.save() catch {
+    error => fail("save failed: " + error.to_string())
+  }
+  let before = @zip.read_all(Bytes::from_array(before_bytes[:]).exact_view()) catch {
+    error => fail("zip read failed: " + error.to_string())
+  }
+  let media_names : Array[String] = []
+  for entry in before.entries() {
+    let name = entry.name()
+    if name.has_prefix("word/media/") {
+      media_names.push(name)
+    }
+  }
+  inspect(media_names.length(), content="2")
+  let edited = doc.replace_cell_run_text(0, 2, 0, 0, "单元格3-1 已编辑") catch {
+    error => fail("cell edit failed: " + error.to_string())
+  }
+  let after_bytes = edited.save() catch {
+    error => fail("save failed: " + error.to_string())
+  }
+  let after = @zip.read_all(Bytes::from_array(after_bytes[:]).exact_view()) catch {
+    error => fail("reopened zip read failed: " + error.to_string())
+  }
+  for name in media_names {
+    let before_data = match before.get(name) {
+      Some(data) => data.to_owned()
+      None => fail("media part missing before edit: " + name)
+    }
+    let after_data = match after.get(name) {
+      Some(data) => data.to_owned()
+      None => fail("media part missing after edit: " + name)
+    }
+    inspect(before_data == after_data, content="true")
+  }
+  let rels_before = match before.get("word/_rels/document.xml.rels") {
+    Some(data) => data.to_owned()
+    None => fail("document relationships missing before edit")
+  }
+  let rels_after = match after.get("word/_rels/document.xml.rels") {
+    Some(data) => data.to_owned()
+    None => fail("document relationships missing after edit")
+  }
+  inspect(rels_before == rels_after, content="true")
+  let reopened = @mooffice_docx.MoDoc::load(after_bytes) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let mut image_count = 0
+  for page in reopened.pages() {
+    for item in page.items {
+      match item {
+        @mooffice_docx.MoDocPageItem::Image(image) if image.renderable =>
+          image_count = image_count + 1
+        _ => ()
+      }
+    }
+  }
+  inspect(image_count, content="2")
+  inspect(reopened.page_count(), content="3")
+}
+
+///|
+test "cell edit preserves an unknown archive part byte-for-byte" {
+  let demo = @mooffice_docx.MoDoc::demo() catch {
+    error => fail("demo load failed: " + error.to_string())
+  }
+  let demo_bytes = demo.save() catch {
+    error => fail("demo save failed: " + error.to_string())
+  }
+  let archive = @zip.read_all(Bytes::from_array(demo_bytes[:]).exact_view()) catch {
+    error => fail("zip read failed: " + error.to_string())
+  }
+  let unknown_part = "customXml/mowrite-m2-unknown.bin"
+  let unknown_payload = "unknown MoOffice M2 part · must survive cell splice"
+  archive.insert(unknown_part, @utf8.encode(unknown_payload).exact_view())
+  let with_unknown = @zip.write(archive, preserve=true) catch {
+    error => fail("zip write failed: " + error.to_string())
+  }
+  let doc = @mooffice_docx.MoDoc::load(with_unknown.to_fixedarray()) catch {
+    error => fail("load with unknown part failed: " + error.to_string())
+  }
+  let edited = doc.replace_cell_run_text(
+    0, 2, 0, 0, "保留未知 part 的表格 cell",
+  ) catch {
+    error => fail("cell edit failed: " + error.to_string())
+  }
+  let saved = edited.save() catch {
+    error => fail("saved splice failed: " + error.to_string())
+  }
+  let reopened = @zip.read_all(Bytes::from_array(saved[:]).exact_view()) catch {
+    error => fail("reopened zip read failed: " + error.to_string())
+  }
+  let preserved = match reopened.get(unknown_part) {
+    Some(value) => value
+    None => fail("unknown archive part disappeared after cell save")
+  }
+  inspect(@utf8.decode(preserved), content=unknown_payload)
+}
+
+///|
+test "native export_pdf renders the in-memory DOCX as a full PDF" {
+  inspect(@mooffice_docx.pdf_available(), content="true")
+  let doc = @mooffice_docx.MoDoc::demo() catch {
+    error => fail("demo load failed: " + error.to_string())
+  }
+  let committed = doc.replace_cell_run_text(
+    0, 1, 1, 0, "PDF 前单元格编辑",
+  ) catch {
+    error => fail("cell edit failed: " + error.to_string())
+  }
+  let result = committed.export_pdf() catch {
+    error => fail("PDF export failed: " + error.to_string())
+  }
+  inspect(result.pages, content="3")
+  inspect(result.bytes.length() > 10000, content="true")
+  inspect(result.bytes[0] == b'%', content="true")
+  inspect(result.bytes[1] == b'P', content="true")
+  inspect(result.bytes[2] == b'D', content="true")
+  inspect(result.bytes[3] == b'F', content="true")
+  inspect(result.bytes[4] == b'-', content="true")
+  inspect(result.bytes[result.bytes.length() - 1] == b'\n', content="true")
 }

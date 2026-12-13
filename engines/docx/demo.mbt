@@ -2,6 +2,12 @@
 let demo_page_break_marker : String = "MOOFFICE_PAGE_BREAK_MARKER"
 
 ///|
+let demo_table_auto_properties : String = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>"
+
+///|
+let demo_table_real_properties : String = "<w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"1F4E79\"/><w:bottom w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"1F4E79\"/><w:left w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"1F4E79\"/><w:right w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"1F4E79\"/><w:insideH w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"9DB3C8\"/><w:insideV w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"9DB3C8\"/></w:tblBorders><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3120\"/><w:gridCol w:w=\"3120\"/><w:gridCol w:w=\"3120\"/></w:tblGrid>"
+
+///|
 fn demo_title_run_properties() -> @document.RunProperties {
   @docx2html.run_properties(
     is_bold=true,
@@ -41,6 +47,33 @@ fn demo_page_break() -> @document.DocumentElement {
   @docx2html.paragraph([
     @docx2html.run([@docx2html.text(demo_page_break_marker)]),
   ])
+}
+
+///|
+fn demo_table() -> @document.DocumentElement {
+  let rows : Array[@document.DocumentElement] = []
+  for row in 0..<3 {
+    let cells : Array[@document.DocumentElement] = []
+    for column in 0..<3 {
+      let text = if row == 0 {
+        "表头" + ["一", "二", "三"][column]
+      } else {
+        "单元格" + (row + 1).to_string() + "-" + (column + 1).to_string()
+      }
+      cells.push(
+        @docx2html.table_cell([
+          @docx2html.paragraph([
+            @docx2html.run(
+              [@docx2html.text(text)],
+              properties=@document.run_properties(is_bold=row == 0),
+            ),
+          ]),
+        ]),
+      )
+    }
+    rows.push(@docx2html.table_row(cells, is_header=row == 0))
+  }
+  @docx2html.table(rows)
 }
 
 ///|
@@ -87,6 +120,12 @@ fn inject_real_page_breaks(
   let patched = replace_all(source, marker_node, break_node)
   if patched == source {
     raise BuildFailed("fixture page break marker was not found")
+  }
+  let patched = replace_all(
+    patched, demo_table_auto_properties, demo_table_real_properties,
+  )
+  if patched.find(demo_table_real_properties) is None {
+    raise BuildFailed("fixture table properties were not injected")
   }
   ignore(archive.replace(part, @utf8.encode(patched).exact_view()))
   let output = @zip.write(archive, preserve=true) catch {
@@ -184,9 +223,25 @@ pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError {
     demo_body(
       "保存前会提交待编辑 run，随后通过 source-pinned splice 写回主文档 part。",
     ),
-    demo_body(
-      "未修改的 OOXML part 与未知 run 属性保持原有字节；M1 的写回边界见 README。",
-    ),
+    @docx2html.paragraph([
+      @docx2html.run([@docx2html.text("第三页配图与表格：")]),
+      @docx2html.run([
+        @docx2html.image(
+          "image/png",
+          Bytes::from_array(demo_png_bytes()),
+          alt_text=Some("MoOffice PNG"),
+        ),
+      ]),
+      @docx2html.run([@docx2html.text(" · JPEG：")]),
+      @docx2html.run([
+        @docx2html.image(
+          "image/jpeg",
+          Bytes::from_array(demo_jpeg_bytes()),
+          alt_text=Some("MoOffice JPEG"),
+        ),
+      ]),
+    ]),
+    demo_table(),
   ]
   let initial = @docx2html.write_docx(paragraphs) catch {
     error => raise BuildFailed(@debug.to_string(error))

@@ -1,0 +1,77 @@
+MoWrite M2 screenshot and PDF checks
+
+Artifact: docs/images/mowrite-m2.png
+Geometry: 2160x1440 RGBA PNG, 8-bit sRGB, non-interlaced
+SHA-256: f648e636cca90f426bf5b0bee174f02b8c7eac8faf80c7a96f0af3e5befe52cd
+Renderer (from raw JSON): skia
+Diagnostics (from raw JSON): []
+
+Screenshot command (local cached Skia release/stub and a local libvulkan.so
+link alias; the raw JSON is saved as mowrite-m2-screenshot-skia.json):
+
+  ROOT="$PWD"
+  CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+  mkdir -p /tmp/mooffice-vulkan-dev
+  ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+  MOUI_SKIA_SKIA_INCLUDE="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package" \
+  MOUI_SKIA_SKIA_LIB_DIR="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64" \
+  MOUI_SKIA_STUB_LIB="$CACHE/stub-build/linux-skia-392403-10-299/libmoui_skia_stub.a" \
+  MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0 \
+  MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm' \
+  LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+  moui agent screenshot --project "$ROOT" --app tools/screenshot_mowrite_m2 \
+    --out "$ROOT/docs/images/mowrite-m2.png" --width 1080 --height 720 \
+    --scale 2.0 --json
+
+Seeded through public Msg/update: load fixtures/mooffice-demo.docx, switch to
+page 3 (index 2), press the WritePointer path at the second data row/second
+column cell so the selected cell becomes tbl[1]/tr[2]/tc[2], edit its first
+run to "单元格2-2 已编辑 · M2 Skia", apply bold, and dispatch ExportPdf. The
+fixture contains the real 3x3 table and real embedded PNG/JPEG; no
+screenshot-only data or placeholder frames are used.
+
+The capture shows:
+  - page navigation state "第 3/3 页" and selected cell address
+    tbl[1]/tr[2]/tc[2] plus its first paragraph/run
+    tbl[1]/tr[2]/tc[2]/p[1]/r[1];
+  - real pagelayout table geometry, dark outer borders (#1F4E79), light
+    inner borders (#9DB3C8), CJK header cells 表头一/二/三 and data cells;
+  - the edited cell text 单元格2-2 已编辑 · M2 Skia, with bold applied;
+  - the real PNG/JPEG raster content and no placeholder boxes;
+  - the text inspector's cell/paragraph/run rows and format controls;
+  - PDF export success in the status bar:
+    "PDF fixtures/mowrite-demo.pdf · 3 页 · 215421 字节".
+
+Pixel checks on the exact PNG (tolerance +/-8 per RGB channel):
+  #E05206 real orange image content: 8042 pixels, bbox x=676..759,
+    y=622..718
+  #1F4E7A real blue image content: 9110 pixels, bbox x=792..1102,
+    y=227..708
+  #1F4E79 table outer border: 9116 pixels
+  #9DB3C8 table inner border: 3861 pixels, bbox x=660..1938, y=33..804
+  #C1E375 and #2F7D32 fixture image greens: 2554 and 1797 pixels
+  #FDE3A8 selected-cell highlight: 1571 pixels
+
+Tesseract OCR (chi_sim+eng, psm 6) confirms the page/status/cell state; OCR
+variants for mixed CJK/Latin text are expected:
+  MoWrite - 8 3/3 ... PDF fixtures/mowrite-demo.pdf - 3 HM - 215421 #45 ...
+  tbl[1]/tr[2]/tcl 21 ... thl[1)/tr[21/tcl21/pl:
+
+PDF round-trip artifact: docs/evidence/mowrite-m2.pdf
+  SHA-256: 8f3fbb99ff3c4f44a4dfa7654c8a452a205df3f023cf3324e96d393754754958
+  pdfinfo: 3 pages, 612x792 pts, 215421 bytes, PDF version 1.7
+  pdfimages: page 3 has a 240x135 RGB PNG (with smask) and a 240x135 jpeg
+  pdftotext: 表头一/二/三 and 单元格2-2 已编辑 · M2 Skia are present
+  pdftoppm: docs/evidence/mowrite-m2-page-3.png (1224x1584, 87106 bytes,
+    SHA-256 5b0fd5ce411b3de8a2a1b81d30e4cac4a2b2f9b088fbe932369435fbb243e8f2)
+
+Pixel checks on the rendered PDF page 3 (tolerance +/-8 per RGB channel):
+  #E05206 real orange image content: 20321 pixels, bbox x=169..301,
+    y=465..618
+  #1F4E7A real blue image content: 20698 pixels, bbox x=352..766,
+    y=155..603
+  #9DB3C8 table inner border: 6657 pixels, bbox x=143..1080, y=155..753
+  #1F4E79 table outer border: 20743 pixels
+
+Re-running the capture produced the same SHA-256. This is a real offscreen
+Skia render and a real native pagelayout PDF, not a mocked or copied image.

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "artifact": "docs/images/mowrite-m2.png",
+  "renderer": "skia",
+  "diagnostics": [],
+  "width": 2160,
+  "height": 1440,
+  "sha256": "f648e636cca90f426bf5b0bee174f02b8c7eac8faf80c7a96f0af3e5befe52cd",
+  "test_count": 139,
+  "tests_passed": 139,
+  "tests_failed": 0,
+  "test_command": "MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export -p moui-mbt/mooffice_xlsx -p moui-mbt/mooffice_docx -p moui-mbt/mooffice/editors/moslide -p moui-mbt/mooffice/editors/mosheet -p moui-mbt/mooffice/editors/mowrite -p moui-mbt/mooffice/app --target native",
+  "checks": [
+    "native and wasm-gc moon check --deny-warn pass; moon fmt --check passes",
+    "screenshot command is recorded in mowrite-m2-screenshot-checks.txt and raw MoUI JSON is in mowrite-m2-screenshot-skia.json",
+    "OCR and pixel checks confirm page 3 navigation, table borders, selected cell, CJK table text, real PNG/JPEG content, and PDF success status"
+  ],
+  "round_trip_assertions": [
+    "DOCX table DTO: the fixture exposes exactly one table with 3 rows, 3 columns and 9 cells; tbl[1]/tr[2]/tc[2] is editable, maps page_index=3, and has nonzero pagelayout cell rectangles, row heights, borders and shading. The header cells map 表头一/二/三 and the fixture's cell paragraphs/runs are addressable as tbl[1]/tr[n]/tc[n]/p[1]/r[1].",
+    "Table cell editing: replacing the run text and applying bold/underline/color in tbl[1]/tr[2]/tc[2], then saving and reopening, preserves the edited text and format while the table still has 3 rows, 3 columns, 9 cells, the neighboring cell text, the same geometry and 3 pages. Cell insert/delete paragraph structural operations are explicitly rejected with Unsupported.",
+    "Table hit testing: page 3 WritePointer hit testing resolves the table cell from real pagelayout rectangles and selects tbl[1]/tr[2]/tc[2]; the renderer draws its real borders and CJK text rather than a placeholder grid.",
+    "Embedded images: the fixture page 3 has one real PNG (word/media/image1.png, 6269 bytes, 240x135, image/png, rId3) and one real JPEG (word/media/image2.jpeg, 2982 bytes, 240x135, image/jpeg, rId4), both with nonzero display frames and renderable=true. The renderer draws their real pixels and the PDF page raster contains their orange/blue/green content.",
+    "Media preservation: after a table cell text edit and save, every word/media/* part is byte-for-byte unchanged; word/_rels/document.xml.rels is byte-for-byte unchanged; and an injected customXml/mowrite-m2-unknown.bin part survives byte-for-byte. Reopening still exposes both renderable images and 3 pages.",
+    "PDF export: export_pdf serializes the in-memory DOCX (including the unsaved cell edit), calls pagelayout.docx.render_docx and pagelayout.pdf.render_pdf, and returns a 215421-byte PDF with 3 pages and a %PDF- header. pdfinfo reports 3 pages and 612x792 pts; pdfimages lists the PNG and JPEG on page 3; pdftotext contains 表头一/二/三 and 单元格2-2 已编辑 · M2 Skia; pdftoppm renders page 3 with real image and border pixels. Export leaves dirty unchanged and never writes a partial file on failure.",
+    "Wasm-gc: identical DTO/API shape is provided by engines/docx_stub; pdf_available()=false and export_pdf returns NativeOnly('PDF 导出仅 native...'); the UI disables/warns explicitly instead of reporting a fake success.",
+    "Regression: MoSlide M0/M1/M2, MoSheet M0/M1/M2, MoWrite M0/M1, XLSX/PPTX behavior, app three-tab switching, and default MoSlide startup remain covered by the same 139-test native gate."
+  ],
+  "pdf": {
+    "path": "docs/evidence/mowrite-m2.pdf",
+    "pages": 3,
+    "bytes": 215421,
+    "sha256": "8f3fbb99ff3c4f44a4dfa7654c8a452a205df3f023cf3324e96d393754754958",
+    "version": "1.7",
+    "page_size": "612x792 pts",
+    "rendered_page": "docs/evidence/mowrite-m2-page-3.png",
+    "rendered_page_size": "1224x1584",
+    "rendered_page_sha256": "5b0fd5ce411b3de8a2a1b81d30e4cac4a2b2f9b088fbe932369435fbb243e8f2"
+  },
+  "wasm_gc": {
+    "check": "moon check --target wasm-gc --deny-warn",
+    "status": "passed",
+    "note": "wasm-gc uses engines/docx_stub for a same-shaped DTO preview; DOCX I/O and PDF export remain native-only and are reported explicitly."
+  },
+  "screenshot_command": "moui agent screenshot --project . --app tools/screenshot_mowrite_m2 --out docs/images/mowrite-m2.png --width 1080 --height 720 --scale 2.0 --json"
+}

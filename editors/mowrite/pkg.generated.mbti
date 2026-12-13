@@ -15,9 +15,11 @@ pub fn clamp_zoom(Double) -> Double
 
 pub fn content_size(Double, Double, WritePageViewport) -> (Double, Double)
 
-pub fn draw_page(@common.PaintContext, @mooffice_docx.MoDoc, Int32, Int32?, Int32?, WritePageViewport, @core.Rect) -> Unit
+pub fn draw_page(@common.PaintContext, @mooffice_docx.MoDoc, Int32, Int32?, Int32?, WriteCellHit?, WritePageViewport, @core.Rect) -> Unit
 
 pub fn fit_scale(Double, Double, WritePageViewport) -> Double
+
+pub fn hit_test_cell(@mooffice_docx.MoDocPage, WritePageViewport, Double, Double) -> WriteCellHit?
 
 pub fn hit_test_paragraph(@mooffice_docx.MoDocPage, WritePageViewport, Double, Double) -> Int32?
 
@@ -38,6 +40,14 @@ pub fn text_rect(@mooffice_docx.MoDocTextItem, Double, Double, Double) -> @core.
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub struct WriteCellHit {
+  table_index : Int32
+  row : Int32
+  column : Int32
+}
+pub fn WriteCellHit::new(Int32, Int32, Int32) -> Self
+
 #derive(Eq, @debug.Debug)
 pub struct WritePageViewport {
   width : Double

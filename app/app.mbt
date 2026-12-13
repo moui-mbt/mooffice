@@ -115,6 +115,9 @@ priv struct WriteState {
   page_index : Int32
   selected_paragraph : Int32?
   selected_run : Int32?
+  selected_table : Int32?
+  selected_cell_row : Int32?
+  selected_cell_column : Int32?
   zoom : Double
   scroll_x : Double
   scroll_y : Double
@@ -128,6 +131,10 @@ priv struct WriteState {
   save_path : String
   status : String
   error : String?
+  pdf_path : String
+  pdf_pages : Int32
+  pdf_bytes : Int32
+  pdf_error : String?
   undo : Array[FixedArray[Byte]]
   redo : Array[FixedArray[Byte]]
 }
@@ -230,6 +237,7 @@ pub(all) enum Msg {
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
   SelectWriteRun(Int32, Int32)
+  SelectWriteCell(Int32, Int32, Int32)
   WritePointer(WritePointerInput)
   WriteKey(CanvasKeyInput)
   WriteZoomBy(Double)
@@ -352,6 +360,9 @@ fn empty_write_state() -> WriteState {
     page_index: 0,
     selected_paragraph: None,
     selected_run: None,
+    selected_table: None,
+    selected_cell_row: None,
+    selected_cell_column: None,
     zoom: 1.0,
     scroll_x: 0.0,
     scroll_y: 0.0,
@@ -365,6 +376,10 @@ fn empty_write_state() -> WriteState {
     save_path: default_write_save_path(),
     status: "正在加载 MoWrite 演示",
     error: None,
+    pdf_path: "",
+    pdf_pages: 0,
+    pdf_bytes: 0,
+    pdf_error: None,
     undo: [],
     redo: [],
   }
@@ -1464,7 +1479,13 @@ pub fn Model::write_selected_paragraph_editable(self : Model) -> Bool {
   match self.write_state.doc {
     Some(doc) =>
       match doc.paragraph_at(index) {
-        Some(paragraph) => paragraph.editable
+        Some(paragraph) => {
+          let cell_editable = match doc.cell_for_paragraph(index) {
+            Some(cell) => cell.editable
+            None => true
+          }
+          paragraph.editable && cell_editable
+        }
         None => false
       }
     None => false
@@ -1569,6 +1590,101 @@ pub fn Model::write_selected_page(self : Model) -> Int32? {
     Some(doc) => doc.page_for_paragraph(index)
     None => None
   }
+}
+
+///|
+pub fn Model::write_selected_cell(self : Model) -> @docx_engine.MoDocTableCell? {
+  let table_index = match self.write_state.selected_table {
+    Some(value) => value
+    None => return None
+  }
+  let row = match self.write_state.selected_cell_row {
+    Some(value) => value
+    None => return None
+  }
+  let column = match self.write_state.selected_cell_column {
+    Some(value) => value
+    None => return None
+  }
+  match self.write_state.doc {
+    Some(doc) => doc.cell_at(table_index, row, column)
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_selected_cell_address(self : Model) -> String? {
+  match self.write_selected_cell() {
+    Some(cell) => Some(cell.address)
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_selected_cell_editable(self : Model) -> Bool {
+  match self.write_selected_cell() {
+    Some(cell) => cell.editable
+    None => false
+  }
+}
+
+///|
+pub fn Model::write_selected_cell_reason(self : Model) -> String? {
+  match self.write_selected_cell() {
+    Some(cell) => cell.unsupported_reason
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_tables(self : Model) -> Array[@docx_engine.MoDocTable] {
+  match self.write_state.doc {
+    Some(doc) => doc.tables()
+    None => []
+  }
+}
+
+///|
+pub fn Model::write_image_count(self : Model) -> Int32 {
+  let doc = match self.write_state.doc {
+    None => return 0
+    Some(doc) => doc
+  }
+  let mut count = 0
+  for page in doc.pages() {
+    for item in page.items {
+      match item {
+        @docx_engine.MoDocPageItem::Image(_) => count = count + 1
+        _ => ()
+      }
+    }
+  }
+  count
+}
+
+///|
+pub fn Model::write_pdf_path(self : Model) -> String {
+  self.write_state.pdf_path
+}
+
+///|
+pub fn Model::write_pdf_available(_self : Model) -> Bool {
+  @docx_engine.pdf_available()
+}
+
+///|
+pub fn Model::write_pdf_pages(self : Model) -> Int32 {
+  self.write_state.pdf_pages
+}
+
+///|
+pub fn Model::write_pdf_bytes(self : Model) -> Int32 {
+  self.write_state.pdf_bytes
+}
+
+///|
+pub fn Model::write_pdf_error(self : Model) -> String? {
+  self.write_state.pdf_error
 }
 
 ///|
@@ -5766,6 +5882,7 @@ fn select_write_text_state(
       }
     None => ""
   }
+  let cell = doc.cell_for_paragraph(paragraph_index)
   let status = if paragraph.editable {
     status_prefix + paragraph.address + run_label
   } else {
@@ -5780,9 +5897,79 @@ fn select_write_text_state(
     page_index,
     selected_paragraph: Some(paragraph_index),
     selected_run,
+    selected_table: match cell {
+      Some(value) => Some(value.table_index)
+      None => None
+    },
+    selected_cell_row: match cell {
+      Some(value) => Some(value.row)
+      None => None
+    },
+    selected_cell_column: match cell {
+      Some(value) => Some(value.column)
+      None => None
+    },
     edit_open: false,
     edit_draft: write_selected_text(doc, Some(paragraph_index), selected_run),
     status,
+    error: None,
+  }
+}
+
+///|
+fn select_write_cell_state(
+  state : WriteState,
+  table_index : Int32,
+  row : Int32,
+  column : Int32,
+) -> WriteState {
+  let state = commit_write_edit_state(state)
+  if state.edit_open {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可选择的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let cell = match doc.cell_at(table_index, row, column) {
+    None =>
+      return {
+        ..state,
+        status: "单元格超出范围",
+        error: Some("table cell is out of range"),
+      }
+    Some(cell) => cell
+  }
+  let readonly_note = if cell.editable {
+    ""
+  } else {
+    let reason = match cell.unsupported_reason {
+      Some(message) => message
+      None => "单元格只读"
+    }
+    "（只读：" + reason + "）"
+  }
+  let next = match cell.paragraph_indexes.get(0) {
+    Some(paragraph_index) =>
+      select_write_text_state(
+        state,
+        paragraph_index,
+        Some(0),
+        "已选择单元格 ",
+      )
+    None => state
+  }
+  {
+    ..next,
+    selected_table: Some(table_index),
+    selected_cell_row: Some(row),
+    selected_cell_column: Some(column),
+    status: "已选择单元格 " + cell.address + readonly_note,
     error: None,
   }
 }
@@ -6366,16 +6553,26 @@ fn write_pointer_state(
         Some(page) => page
       }
       let viewport = write_page_viewport(state, width, height)
-      match @write_renderer.hit_test_text(page, viewport, input.x, input.y) {
+      match @write_renderer.hit_test_cell(page, viewport, input.x, input.y) {
         Some(hit) =>
-          select_write_text_state(
-            state,
-            hit.paragraph_index,
-            hit.run_index,
-            "已选择 ",
-          )
+          select_write_cell_state(state, hit.table_index, hit.row, hit.column)
         None =>
-          { ..state, status: "未命中可映射的正文段落", error: None, }
+          match
+            @write_renderer.hit_test_text(page, viewport, input.x, input.y) {
+            Some(hit) =>
+              select_write_text_state(
+                state,
+                hit.paragraph_index,
+                hit.run_index,
+                "已选择 ",
+              )
+            None =>
+              {
+                ..state,
+                status: "未命中可映射的正文段落",
+                error: None,
+              }
+          }
       }
     }
     @core.Up | @core.Move | @core.Cancel | @core.Exit => state
@@ -6603,6 +6800,9 @@ fn Model::write_keyboard(self : Model, key : CanvasKeyInput) -> Model {
           ..state,
           selected_paragraph: None,
           selected_run: None,
+          selected_table: None,
+          selected_cell_row: None,
+          selected_cell_column: None,
           edit_open: false,
           edit_draft: "",
           status: "已清除段落与 run 选择",
@@ -6628,6 +6828,25 @@ fn Model::select_write_paragraph(self : Model, index : Int32) -> Model {
     ..self,
     kind: MoWrite,
     write_state: select_write_paragraph_state(self.write_state, index),
+  }
+}
+
+///|
+fn Model::select_write_cell(
+  self : Model,
+  table_index : Int32,
+  row : Int32,
+  column : Int32,
+) -> Model {
+  {
+    ..self,
+    kind: MoWrite,
+    write_state: select_write_cell_state(
+      self.write_state,
+      table_index,
+      row,
+      column,
+    ),
   }
 }
 
@@ -6802,7 +7021,7 @@ fn pdf_output_path(model : Model) -> String {
 /// pagelayout seam. `save_bytes()` is used instead of the last file on disk so
 /// unsaved edits are included. The wasm-gc stub reports an explicit error and
 /// never fabricates a PDF.
-fn Model::export_pdf(
+fn Model::export_slide_pdf(
   self : Model,
   save : (String, FixedArray[Byte]) -> Result[Unit, String],
 ) -> Model {
@@ -6895,6 +7114,168 @@ fn Model::export_pdf(
         error: Some(detail),
       }
     }
+  }
+}
+
+///|
+fn write_pdf_output_path(state : WriteState) -> String {
+  if state.source_path == "" {
+    "mowrite-demo.pdf"
+  } else {
+    path_directory(state.source_path) + "mowrite-demo.pdf"
+  }
+}
+
+///|
+/// Export the current in-memory DOCX through the native-only
+/// `docx2html` + `pagelayout` seam. The document is committed and serialized
+/// first, so unsaved cell edits are included; the file is written only after
+/// the renderer returns a complete PDF. Export does not clear the dirty flag.
+fn Model::export_write_pdf(
+  self : Model,
+  save : (String, FixedArray[Byte]) -> Result[Unit, String],
+) -> Model {
+  let committed = commit_write_edit_state(self.write_state)
+  if committed.edit_open {
+    let detail = match committed.error {
+      Some(message) => message
+      None => "commit the pending run edit before exporting PDF"
+    }
+    return {
+      ..self,
+      kind: MoWrite,
+      write_state: {
+        ..committed,
+        pdf_error: Some(detail),
+        status: "PDF 导出前提交编辑失败",
+        error: Some(detail),
+      },
+    }
+  }
+  if !@docx_engine.pdf_available() {
+    let reason = match @docx_engine.pdf_unavailable_reason() {
+      Some(value) => value
+      None => "PDF 导出仅 native"
+    }
+    return {
+      ..self,
+      kind: MoWrite,
+      write_state: {
+        ..committed,
+        pdf_path: "",
+        pdf_pages: 0,
+        pdf_bytes: 0,
+        pdf_error: Some(reason),
+        status: "PDF 导出不可用（仅 native）",
+        error: Some(reason),
+      },
+    }
+  }
+  let doc = match committed.doc {
+    None =>
+      return {
+        ..self,
+        kind: MoWrite,
+        write_state: {
+          ..committed,
+          pdf_error: Some("document is not loaded"),
+          status: "没有可导出的 DOCX 文档",
+          error: Some("document is not loaded"),
+        },
+      }
+    Some(doc) => doc
+  }
+  let document_bytes = doc.save() catch {
+    error =>
+      return {
+        ..self,
+        kind: MoWrite,
+        write_state: {
+          ..committed,
+          pdf_error: Some(error.to_string()),
+          status: "PDF 导出失败（DOCX 序列化）",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let _ = document_bytes
+  let result = doc.export_pdf() catch {
+    error =>
+      return {
+        ..self,
+        kind: MoWrite,
+        write_state: {
+          ..committed,
+          pdf_path: "",
+          pdf_pages: 0,
+          pdf_bytes: 0,
+          pdf_error: Some(error.to_string()),
+          status: "PDF 导出失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let path = write_pdf_output_path(committed)
+  match save(path, result.bytes.to_fixedarray()) {
+    Ok(_) => {
+      let substitution_note = if result.font_substitutions.length() > 0 {
+        " · 字体替换 " + result.font_substitutions.length().to_string()
+      } else {
+        ""
+      }
+      let status = "PDF 已导出到 " +
+        path +
+        " · " +
+        result.pages.to_string() +
+        " 页 · " +
+        result.bytes.length().to_string() +
+        " 字节" +
+        substitution_note
+      {
+        ..self,
+        kind: MoWrite,
+        write_state: {
+          ..committed,
+          pdf_path: path,
+          pdf_pages: result.pages,
+          pdf_bytes: result.bytes.length(),
+          pdf_error: None,
+          status,
+          error: None,
+        },
+      }
+    }
+    Err(message) => {
+      let detail = "写入 PDF 失败：" + message
+      {
+        ..self,
+        kind: MoWrite,
+        write_state: {
+          ..committed,
+          pdf_path: path,
+          pdf_pages: result.pages,
+          pdf_bytes: result.bytes.length(),
+          pdf_error: Some(detail),
+          status: "PDF 写入失败",
+          error: Some(detail),
+        },
+      }
+    }
+  }
+}
+
+///|
+fn Model::export_pdf(
+  self : Model,
+  save : (String, FixedArray[Byte]) -> Result[Unit, String],
+) -> Model {
+  match self.kind {
+    MoSlide => self.export_slide_pdf(save)
+    MoWrite => self.export_write_pdf(save)
+    MoSheet =>
+      invalid_sheet_state(
+        self, "MoSheet 没有 PDF 导出按钮", "sheet PDF export is not exposed",
+      )
   }
 }
 
@@ -7140,6 +7521,8 @@ pub fn update_with_save(
     SheetSetColWidth(col, width) => model.sheet_set_col_width(col, width)
     SelectWritePage(index) => model.select_write_page(index)
     SelectWriteParagraph(index) => model.select_write_paragraph(index)
+    SelectWriteCell(table_index, row, column) =>
+      model.select_write_cell(table_index, row, column)
     SelectWriteRun(paragraph_index, run_index) =>
       model.select_write_run(paragraph_index, run_index)
     WritePointer(input) => model.write_pointer(input)
@@ -8750,6 +9133,20 @@ fn write_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
           54.0,
           variant=@views.ButtonVariant::Primary,
         ),
+        action_button(
+          if model.write_pdf_available() {
+            "导出 PDF"
+          } else {
+            "PDF 仅 native"
+          },
+          ExportPdf,
+          if model.write_pdf_available() {
+            76.0
+          } else {
+            96.0
+          },
+          enabled=model.write_pdf_available(),
+        ),
         action_button("撤销", Undo, 50.0),
         action_button("重做", Redo, 50.0),
         action_button(
@@ -8988,11 +9385,20 @@ fn write_rail(model : Model) -> @moui.View[Msg] {
       ),
     )
   }
+  children.push(
+    @views.text(
+      "表格 \{model.write_tables().length().to_string()} · 内嵌图片 \{model.write_image_count().to_string()}",
+      role=@views.TextRole::Caption,
+      width=156.0,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ).foreground(@core.Color::rgba(r=0.22, g=0.42, b=0.30)),
+  )
   let unsupported = model.write_unsupported()
   if unsupported.length() > 0 {
     children.push(
       @views.text(
-        "M1 限制 \{unsupported.length()} 项",
+        "M2 诊断 \{unsupported.length()} 项",
         role=@views.TextRole::Overline,
         width=156.0,
         height=24.0,
@@ -9043,12 +9449,23 @@ fn draw_write_canvas(
     scroll_y=model.write_state.scroll_y,
     zoom=model.write_state.zoom,
   )
+  let selected_cell = match
+    (
+      model.write_state.selected_table,
+      model.write_state.selected_cell_row,
+      model.write_state.selected_cell_column,
+    ) {
+    (Some(table_index), Some(row), Some(column)) =>
+      Some(@write_renderer.WriteCellHit::new(table_index, row, column))
+    _ => None
+  }
   @write_renderer.draw_page(
     ctx,
     doc,
     model.write_state.page_index,
     model.write_state.selected_paragraph,
     model.write_state.selected_run,
+    selected_cell,
     viewport,
     frame,
   )
@@ -9152,6 +9569,50 @@ fn write_inspector(model : Model) -> @moui.View[Msg] {
     align=@views.CrossAlign::Center,
   )
   let children : Array[@moui.View[Msg]] = [header]
+  match model.write_selected_cell() {
+    Some(cell) => {
+      let cell_note = if cell.editable {
+        "单元格 " +
+        cell.address +
+        " · 第 \{(cell.row + 1).to_string()} 行 第 \{(cell.column + 1).to_string()} 列"
+      } else {
+        let reason = match cell.unsupported_reason {
+          Some(message) => message
+          None => "只读"
+        }
+        "单元格 " + cell.address + "（只读：" + reason + "）"
+      }
+      children.push(
+        @views.text(
+          cell_note,
+          role=@views.TextRole::Caption,
+          width=width - 20.0,
+          height=22.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(
+          if cell.editable {
+            @core.Color::rgba(r=0.10, g=0.42, b=0.28)
+          } else {
+            @core.Color::rgba(r=0.60, g=0.28, b=0.16)
+          },
+        ),
+      )
+      if cell.merged {
+        children.push(
+          @views.text(
+            "合并单元格仅展示 pagelayout 只读几何；M2 不编辑合并 cell",
+            role=@views.TextRole::Caption,
+            width=width - 20.0,
+            height=22.0,
+            align=@core.TextAlign::TextStart,
+            ellipsis=true,
+          ),
+        )
+      }
+    }
+    None => ()
+  }
   let paragraphs = model.write_paragraphs()
   children.push(
     @views.text(
@@ -9374,6 +9835,15 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     Some(address) => address
     None => "—"
   }
+  let cell = match model.write_selected_cell_address() {
+    Some(address) =>
+      if model.write_selected_cell_editable() {
+        "单元格 " + address
+      } else {
+        "单元格 " + address + "（只读）"
+      }
+    None => "无单元格选择"
+  }
   let items : Array[String] = [
     "MoWrite · 第 \{(page_index + 1).to_string()}/\{page_count.to_string()} 页",
     if model.write_state.dirty {
@@ -9381,10 +9851,30 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     } else {
       "已保存"
     },
-    "段落 " + paragraph + " · run " + run,
-    "撤销 \{model.write_state.undo.length().to_string()} / 重做 \{model.write_state.redo.length().to_string()}",
-    "缩放 \{(model.write_state.zoom * 100.0).to_int().to_string()}%",
   ]
+  if !model.write_pdf_available() {
+    items.push("PDF 导出仅 native")
+  } else if model.write_pdf_path() != "" {
+    match model.write_pdf_error() {
+      Some(message) => items.push("PDF 错误：" + message)
+      None =>
+        items.push(
+          "PDF " +
+          model.write_pdf_path() +
+          " · " +
+          model.write_pdf_pages().to_string() +
+          " 页 · " +
+          model.write_pdf_bytes().to_string() +
+          " 字节",
+        )
+    }
+  }
+  items.push(cell)
+  items.push("段落 " + paragraph + " · run " + run)
+  items.push(
+    "撤销 \{model.write_state.undo.length().to_string()} / 重做 \{model.write_state.redo.length().to_string()}",
+  )
+  items.push("缩放 \{(model.write_state.zoom * 100.0).to_int().to_string()}%")
   match model.write_state.error {
     Some(message) => items.push("错误：" + message)
     None => items.push(model.write_state.status)

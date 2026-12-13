@@ -210,6 +210,65 @@ pub fn hit_test_paragraph(
 }
 
 ///|
+#derive(Eq, Debug)
+pub struct WriteCellHit {
+  table_index : Int32
+  row : Int32
+  column : Int32
+}
+
+///|
+pub fn WriteCellHit::new(
+  table_index : Int32,
+  row : Int32,
+  column : Int32,
+) -> WriteCellHit {
+  { table_index, row, column, }
+}
+
+///|
+/// Hit-test a real table cell. Cells come from `pagelayout` table geometry, so
+/// the hit area follows the rendered border rectangle rather than a mock grid.
+pub fn hit_test_cell(
+  page : @engine.MoDocPage,
+  viewport : WritePageViewport,
+  x : Double,
+  y : Double,
+) -> WriteCellHit? {
+  let page_rect = page_rect(page.width_pt, page.height_pt, viewport)
+  if !page_rect.inflate(1.0).contains(@core.Point::new(x~, y~)) {
+    return None
+  }
+  let scale = page_scale(page.width_pt, page.height_pt, viewport)
+  let point = @core.Point::new(x~, y~)
+  for item in page.items {
+    match item {
+      @engine.MoDocPageItem::Table(table) =>
+        for cell in table.cells {
+          if cell.rect.w_pt <= 0.0 || cell.rect.h_pt <= 0.0 {
+            continue
+          }
+          let rect = @core.Rect::new(
+            x=page_rect.origin.x + cell.rect.x_pt * scale,
+            y=page_rect.origin.y + cell.rect.y_pt * scale,
+            width=(cell.rect.w_pt * scale).max(1.0),
+            height=(cell.rect.h_pt * scale).max(1.0),
+          )
+          if rect.contains(point) {
+            return Some({
+              table_index: cell.table_index,
+              row: cell.row,
+              column: cell.column,
+            })
+          }
+        }
+      _ => ()
+    }
+  }
+  None
+}
+
+///|
 fn color_of(value : @engine.MoDocColor) -> @core.Color {
   @core.Color::rgba(
     r=value.r.to_double() / 255.0,
@@ -310,12 +369,187 @@ fn draw_placeholder(
 }
 
 ///|
+fn draw_image_item(
+  ctx : @views.PaintContext,
+  image : @engine.MoDocImageItem,
+  scale : Double,
+  origin_x : Double,
+  origin_y : Double,
+  zoom : Double,
+) -> Unit {
+  let rect = @core.Rect::new(
+    x=origin_x + image.x_pt * scale,
+    y=origin_y + image.y_pt * scale,
+    width=(image.w_pt * scale).max(12.0),
+    height=(image.h_pt * scale).max(12.0),
+  )
+  if !image.renderable || image.data.length() == 0 {
+    let reason = match image.unsupported_reason {
+      Some(message) => message
+      None => "图片不可渲染"
+    }
+    draw_placeholder(ctx, rect, "图片未渲染：" + reason, zoom)
+    return
+  }
+  let source = "data:" + image.mime + ";base64," + @base64.encode(image.data)
+  @views.draw_image(
+    ctx,
+    @core.ImageRun::new(source, rect, fit=@core.ImageFit::Stretch),
+  )
+}
+
+///|
+fn draw_border_side(
+  ctx : @views.PaintContext,
+  rect : @core.Rect,
+  side : @engine.MoDocBorder,
+  top : Bool,
+  scale : Double,
+) -> Unit {
+  let thickness = (side.width_pt * scale).max(0.75)
+  let target = if top {
+    @core.Rect::new(
+      x=rect.origin.x,
+      y=rect.origin.y,
+      width=rect.size.width.max(1.0),
+      height=thickness,
+    )
+  } else {
+    @core.Rect::new(
+      x=rect.origin.x,
+      y=rect.origin.y + rect.size.height - thickness,
+      width=rect.size.width.max(1.0),
+      height=thickness,
+    )
+  }
+  @views.fill_rect(ctx, target, color_of(side.color))
+}
+
+///|
+fn draw_vertical_border_side(
+  ctx : @views.PaintContext,
+  rect : @core.Rect,
+  side : @engine.MoDocBorder,
+  left : Bool,
+  scale : Double,
+) -> Unit {
+  let thickness = (side.width_pt * scale).max(0.75)
+  let target = if left {
+    @core.Rect::new(
+      x=rect.origin.x,
+      y=rect.origin.y,
+      width=thickness,
+      height=rect.size.height.max(1.0),
+    )
+  } else {
+    @core.Rect::new(
+      x=rect.origin.x + rect.size.width - thickness,
+      y=rect.origin.y,
+      width=thickness,
+      height=rect.size.height.max(1.0),
+    )
+  }
+  @views.fill_rect(ctx, target, color_of(side.color))
+}
+
+///|
+fn draw_table_cell(
+  ctx : @views.PaintContext,
+  cell : @engine.MoDocTableCell,
+  scale : Double,
+  origin_x : Double,
+  origin_y : Double,
+) -> Unit {
+  if cell.rect.w_pt <= 0.0 || cell.rect.h_pt <= 0.0 {
+    return
+  }
+  let rect = @core.Rect::new(
+    x=origin_x + cell.rect.x_pt * scale,
+    y=origin_y + cell.rect.y_pt * scale,
+    width=(cell.rect.w_pt * scale).max(1.0),
+    height=(cell.rect.h_pt * scale).max(1.0),
+  )
+  match cell.shading {
+    Some(color) => @views.fill_rect(ctx, rect, color_of(color))
+    None => ()
+  }
+  match cell.borders.top {
+    Some(border) => draw_border_side(ctx, rect, border, true, scale)
+    None => ()
+  }
+  match cell.borders.bottom {
+    Some(border) => draw_border_side(ctx, rect, border, false, scale)
+    None => ()
+  }
+  match cell.borders.left {
+    Some(border) => draw_vertical_border_side(ctx, rect, border, true, scale)
+    None => ()
+  }
+  match cell.borders.right {
+    Some(border) => draw_vertical_border_side(ctx, rect, border, false, scale)
+    None => ()
+  }
+}
+
+///|
+fn draw_selected_cell(
+  ctx : @views.PaintContext,
+  table : @engine.MoDocTableItem,
+  selected_cell : WriteCellHit?,
+  scale : Double,
+  origin_x : Double,
+  origin_y : Double,
+) -> Unit {
+  let selected = match selected_cell {
+    Some(value) => value
+    None => return ()
+  }
+  if selected.table_index != table.table_index {
+    return ()
+  }
+  for cell in table.cells {
+    if cell.row != selected.row || cell.column != selected.column {
+      continue
+    }
+    if cell.rect.w_pt <= 0.0 || cell.rect.h_pt <= 0.0 {
+      return ()
+    }
+    let rect = @core.Rect::new(
+      x=origin_x + cell.rect.x_pt * scale,
+      y=origin_y + cell.rect.y_pt * scale,
+      width=(cell.rect.w_pt * scale).max(1.0),
+      height=(cell.rect.h_pt * scale).max(1.0),
+    )
+    @views.fill_rect(
+      ctx,
+      rect,
+      if cell.editable {
+        @core.Color::rgba(r=0.98, g=0.76, b=0.24, a=0.24)
+      } else {
+        @core.Color::rgba(r=0.55, g=0.60, b=0.68, a=0.20)
+      },
+    )
+    @views.stroke_rect(
+      ctx,
+      rect,
+      if cell.editable {
+        @core.Color::rgba(r=0.95, g=0.42, b=0.08, a=0.95)
+      } else {
+        @core.Color::rgba(r=0.35, g=0.40, b=0.48, a=0.85)
+      },
+      2.0,
+    )
+  }
+}
+
+///|
 pub fn draw_page(
   ctx : @views.PaintContext,
   doc : @engine.MoDoc,
   page_index : Int32,
   selected_paragraph : Int32?,
   selected_run : Int32?,
+  selected_cell : WriteCellHit?,
   viewport : WritePageViewport,
   frame : @core.Rect,
 ) -> Unit {
@@ -371,17 +605,11 @@ pub fn draw_page(
         }
       }
       @engine.MoDocPageItem::Image(image) =>
-        draw_placeholder(
-          ctx,
-          @core.Rect::new(
-            x=origin_x + image.x_pt * scale,
-            y=origin_y + image.y_pt * scale,
-            width=(image.w_pt * scale).max(12.0),
-            height=(image.h_pt * scale).max(12.0),
-          ),
-          "图片占位 · " + image.mime,
-          viewport.zoom,
-        )
+        draw_image_item(ctx, image, scale, origin_x, origin_y, viewport.zoom)
+      @engine.MoDocPageItem::Table(table) =>
+        for cell in table.cells {
+          draw_table_cell(ctx, cell, scale, origin_x, origin_y)
+        }
       @engine.MoDocPageItem::Unsupported(item) =>
         draw_placeholder(
           ctx,
@@ -396,6 +624,13 @@ pub fn draw_page(
         )
       @engine.MoDocPageItem::Text(_) => ()
       @engine.MoDocPageItem::LineBreak(_) => ()
+    }
+  }
+  for item in page.items {
+    match item {
+      @engine.MoDocPageItem::Table(table) =>
+        draw_selected_cell(ctx, table, selected_cell, scale, origin_x, origin_y)
+      _ => ()
     }
   }
   match selected_paragraph {

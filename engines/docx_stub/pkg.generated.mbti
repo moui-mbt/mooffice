@@ -8,6 +8,10 @@ import {
 // Values
 pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError
 
+pub fn pdf_available() -> Bool
+
+pub fn pdf_unavailable_reason() -> String?
+
 // Errors
 pub(all) suberror MoDocxError {
   LoadFailed(String)
@@ -16,6 +20,8 @@ pub(all) suberror MoDocxError {
   EditFailed(String)
   BuildFailed(String)
   Unsupported(String)
+  PdfFailed(String)
+  NativeOnly(String)
 }
 pub fn MoDocxError::to_string(Self) -> String
 pub impl Show for MoDocxError
@@ -24,10 +30,14 @@ pub impl Show for MoDocxError
 pub struct MoDoc {
   // private fields
 }
+pub fn MoDoc::cell_at(Self, Int32, Int32, Int32) -> MoDocTableCell?
+pub fn MoDoc::cell_for_paragraph(Self, Int32) -> MoDocTableCell?
 pub fn MoDoc::delete_paragraph(Self, Int32) -> Self raise MoDocxError
 pub fn MoDoc::demo() -> Self
 pub fn MoDoc::editable(Self) -> Bool
+pub fn MoDoc::export_pdf(Self) -> MoDocPdfResult raise MoDocxError
 pub fn MoDoc::first_editable_paragraph(Self) -> Int32?
+pub fn MoDoc::format_cell_run(Self, Int32, Int32, Int32, Int32, bold? : Bool, italic? : Bool, underline? : Bool, font_size_pt? : Double, color? : MoDocColor) -> Self raise MoDocxError
 pub fn MoDoc::format_run(Self, Int32, Int32, bold? : Bool, italic? : Bool, underline? : Bool, font_size_pt? : Double, color? : MoDocColor) -> Self raise MoDocxError
 pub fn MoDoc::has_unsupported_editing(Self) -> Bool
 pub fn MoDoc::insert_paragraph_after(Self, Int32, String) -> Self raise MoDocxError
@@ -39,10 +49,14 @@ pub fn MoDoc::pages(Self) -> Array[MoDocPage]
 pub fn MoDoc::paragraph_at(Self, Int32) -> MoDocParagraph?
 pub fn MoDoc::paragraph_count(Self) -> Int32
 pub fn MoDoc::paragraphs(Self) -> Array[MoDocParagraph]
+pub fn MoDoc::replace_cell_run_text(Self, Int32, Int32, Int32, Int32, String) -> Self raise MoDocxError
 pub fn MoDoc::replace_paragraph_text(Self, Int32, String) -> Self raise MoDocxError
 pub fn MoDoc::replace_run_text(Self, Int32, Int32, String) -> Self raise MoDocxError
 pub fn MoDoc::save(Self) -> FixedArray[Byte] raise MoDocxError
 pub fn MoDoc::set_paragraph_alignment(Self, Int32, MoDocAlign) -> Self raise MoDocxError
+pub fn MoDoc::table_at(Self, Int32) -> MoDocTable?
+pub fn MoDoc::table_count(Self) -> Int32
+pub fn MoDoc::tables(Self) -> Array[MoDocTable]
 pub fn MoDoc::unsupported(Self) -> Array[String]
 
 #derive(Eq, @debug.Debug)
@@ -55,6 +69,29 @@ pub(all) enum MoDocAlign {
 pub fn MoDocAlign::from_ooxml(String?) -> Self
 pub fn MoDocAlign::label(Self) -> String
 pub fn MoDocAlign::to_ooxml(Self) -> String?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocBorder {
+  width_pt : Double
+  color : MoDocColor
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocCellBorders {
+  top : MoDocBorder?
+  bottom : MoDocBorder?
+  left : MoDocBorder?
+  right : MoDocBorder?
+}
+pub fn MoDocCellBorders::none() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocCellRect {
+  x_pt : Double
+  y_pt : Double
+  w_pt : Double
+  h_pt : Double
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoDocColor {
@@ -73,6 +110,13 @@ pub(all) struct MoDocImageItem {
   w_pt : Double
   h_pt : Double
   mime : String
+  data : Bytes
+  pixel_width : Int32
+  pixel_height : Int32
+  relationship_id : String
+  part_name : String
+  renderable : Bool
+  unsupported_reason : String?
 }
 
 #derive(Eq, @debug.Debug)
@@ -95,6 +139,7 @@ pub(all) enum MoDocPageItem {
   Text(MoDocTextItem)
   Rect(MoDocRectItem)
   Image(MoDocImageItem)
+  Table(MoDocTableItem)
   LineBreak(MoDocLineBreakItem)
   Unsupported(MoDocUnsupportedItem)
 }
@@ -111,6 +156,13 @@ pub(all) struct MoDocParagraph {
 }
 pub fn MoDocParagraph::run_address(Self) -> String?
 pub fn MoDocParagraph::run_at(Self, Int32) -> MoDocRun?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocPdfResult {
+  bytes : Bytes
+  pages : Int32
+  font_substitutions : Array[String]
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoDocRectItem {
@@ -143,6 +195,42 @@ pub(all) struct MoDocRunFormat {
 pub fn MoDocRunFormat::empty() -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) struct MoDocTable {
+  index : Int32
+  address : String
+  rows : Int32
+  columns : Int32
+  cells : Array[MoDocTableCell]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocTableCell {
+  table_index : Int32
+  row : Int32
+  column : Int32
+  address : String
+  grid_span : Int32
+  vmerge : MoDocVMerge
+  merged : Bool
+  borders : MoDocCellBorders
+  shading : MoDocColor?
+  page_index : Int32?
+  rect : MoDocCellRect
+  paragraph_indexes : Array[Int32]
+  editable : Bool
+  unsupported_reason : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocTableItem {
+  table_index : Int32
+  address : String
+  rows : Int32
+  columns : Int32
+  cells : Array[MoDocTableCell]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct MoDocTextItem {
   paragraph_index : Int32?
   run_index : Int32?
@@ -164,6 +252,13 @@ pub(all) struct MoDocUnsupportedItem {
   w_pt : Double
   h_pt : Double
   label : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoDocVMerge {
+  NotMerged
+  MergeStart
+  MergeContinue
 }
 
 // Type aliases

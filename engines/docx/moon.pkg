@@ -6,7 +6,12 @@ import {
   "moonbitlang/docx2html/xml",
   "moonbitlang/pagelayout",
   "moonbitlang/pagelayout/docx" @pagelayout_docx,
+  "moonbitlang/pagelayout/paragraph" @pagelayout_paragraph,
+  "moonbitlang/pagelayout/pdf" @pagelayout_pdf,
+  "moonbitlang/pagelayout/paginate" @pagelayout_paginate,
+  "moonbitlang/pagelayout/table" @pagelayout_table,
   "moonbitlang/core/archive/zip",
+  "moonbitlang/core/encoding/base64",
   "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",
 }

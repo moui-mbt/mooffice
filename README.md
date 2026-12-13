@@ -9,17 +9,21 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0/M1/M2、MoSheet M0/M1 与 MoWrite M0/M1 均已合并到 `main`。
+MoSlide M0/M1/M2、MoSheet M0/M1/M2 与 MoWrite M0/M1 均已合并到 `main`。
 MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge commit
 为 `cd1bc2de64b44f58e952de258e07b6ca61803803`；**MoWrite M1 已通过 PR #7
 合并到 `main`**，merge commit 为
 `95a8ea093b12890d7a09af90917ebcec990853de`，不再有活跃的
-`wzzc-dev/mooffice-mowrite-m1` 分支。当前基线为
-`main@95a8ea093b12890d7a09af90917ebcec990853de`。本 PR 的分支
-**`wzzc-dev/mooffice-sheet-m2`** 在单一 MoUI 壳中交付 **MoSheet M2**：
-公式依赖重算与可读错误、General/两位小数/百分比/货币数字格式、工作表新增/
-重命名/删除/切换及保存重开；MoSlide M0/M1/M2、MoSheet M0/M1 与 MoWrite
-M0/M1 行为保持不变。不带参数启动仍默认 MoSlide。
+`wzzc-dev/mooffice-mowrite-m1` 分支。**MoSheet M2 已通过 PR #8 合并到
+`main`**，merge commit 为
+`df03fae995b28787c2fb36d232f4c6d888009234`，不再有活跃的
+`wzzc-dev/mooffice-sheet-m2` 分支。当前基线为
+`main@df03fae995b28787c2fb36d232f4c6d888009234`。本 PR 的分支
+**`wzzc-dev/mooffice-mowrite-m2`** 在单一 MoUI 壳中交付 **MoWrite M2**：
+真实表格 DTO/分页布局与单元格文本/run 格式编辑、内嵌 PNG/JPEG 像素渲染、
+保存时 media 逐字节保留、以及 native-only 全篇 PDF 导出；MoSlide
+M0/M1/M2、MoSheet M0/M1/M2 与 MoWrite M0/M1 行为保持不变。不带参数启动仍
+默认 MoSlide。
 
 ```text
 MoSlide M0  已合并：PPTX 打开、真实渲染、标题编辑、保存重开
@@ -29,7 +33,8 @@ MoSheet M0  已合并：XLSX 打开、虚拟网格、单元格/公式栏编辑�
 MoSheet M1  已合并（PR #6）：范围选择、复制粘贴、行列尺寸、基础格式、保存重开
 MoWrite M0  已合并（PR #4）：DOCX 打开、真实页面、段落编辑、splice 保存重开
 MoWrite M1  已合并（PR #7，95a8ea09）：全篇分页、多 run 富文本、段落编辑、round-trip
-MoSheet M2  本 PR：公式重算/错误、数字格式、工作表管理、round-trip
+MoSheet M2  已合并（PR #8，df03fae9）：公式重算/错误、数字格式、工作表管理、round-trip
+MoWrite M2  本 PR：3×3 表格渲染/cell 编辑、真实 PNG/JPEG、native 全篇 PDF
 ```
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
@@ -63,6 +68,18 @@ MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlid
 检查器显示 `p[9]` 与 `run p[9]/r[2]` 的选中态和格式，底部状态栏显示
 `第 2/3 页`、`未保存`、`撤销6/重做0`、`缩放100%` 和当前段落/run 地址。截图由
 `tools/screenshot_mowrite_m1/` 通过公开 `Msg`/`update` 路径构造，不使用占位图。
+
+![MoWrite M2](docs/images/mowrite-m2.png)
+
+上图为真实 offscreen Skia 渲染的 MoWrite M2（2160×1440）：加载程序化 3 页
+fixture 后切到第 3 页（状态栏 `第 3/3 页`），画布显示 `pagelayout` 生成的真实
+3×3 表格边框/列宽/行高与 CJK 表头/数据 cell，以及内嵌 PNG 与 JPEG 的真实像素
+内容（不是占位框）。已通过公开 `Msg`/`update` 点击选中
+`tbl[1]/tr[2]/tc[2]`，把数据 cell 编辑为 `单元格2-2 已编辑 · M2 Skia` 并应用
+粗体；右侧“文本”检查器显示单元格地址、行列、cell 内段落/run 与格式。底部状态
+栏显示 `PDF fixtures/mowrite-demo.pdf · 3 页 · 215421 字节`，该 PDF 由当前内存
+DOCX 经 native `render_docx` + `render_pdf` 生成。截图由
+`tools/screenshot_mowrite_m2/` 通过公开 `Msg`/`update` 路径构造，不使用占位图。
 
 ![MoSheet M1](docs/images/mosheet-m1.png)
 
@@ -170,6 +187,51 @@ MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlid
 - **不做的范围**：M1 仍是 **run 级富文本**，不做跨 run 文本范围选择/格式化、
   段落合并、自动编号/项目符号、表格/图片/页眉页脚/脚注/评论/公式编辑；遇到
   `pagelayout` 不支持的页面项只绘制真实几何占位框或可读诊断，不伪造内容。
+
+### MoWrite M2
+
+- **表格 DTO 与真实几何**：`engines/docx/` 现在从
+  `read_docx_annotated` 读取 `Table`/`TableRow`/`TableCell`，为每个 cell 生成
+  MoOffice-owned `MoDocTable`/`MoDocTableCell`：3×3 行列数、稳定地址
+  `tbl[1]/tr[2]/tc[2]`、grid span/合并标记、边框、shading、cell 内段落/run
+  地址（`.../p[1]/r[1]`）、是否可编辑与只读原因。cell 矩形/行高/列宽来自
+  `@pagelayout.docx` 的 `Table`/`layout_table`（`TableLayoutResult` /
+  `PlacedCell`），不是等宽假网格；页面模型新增
+  `MoDocPageItem::Table`，表格可落在任意页（fixture 在第 3 页）。M1 的
+  `Text`/`Rect`/`LineBreak` 变体保持兼容。
+- **单元格命中/选择/编辑**：`editors/mowrite/` 的 `hit_test_cell` 用真实 cell
+  矩形命中；点击 cell 选中其首个段落/run，右侧“文本”检查器显示 cell 地址、
+  行列、只读/合并诊断和 cell 内 run 列表。文本编辑复用 M1 的 run splice：
+  `plan_run_text_replacement` + `splice_docx`，保存只替换当前 cell 的 run 文本，
+  保留表格结构、其他 cell、边框、列宽和未知 OOXML；格式复用 M1 的
+  `format_run`/`plan_docx_format`。cell 文本编辑和格式各作为一条 undo/redo
+  命令，50 步有界。`insert_paragraph_after`/`delete_paragraph` 对 `tbl[...]`
+  地址明确返回 `Unsupported`，M2 不新增/删除行列或合并/拆分 cell。
+- **内嵌 PNG/JPEG**：adapter 从 DOCX OPC `word/media/*` 与
+  `word/_rels/document.xml.rels` 读取 media part 原始 bytes、MIME、关系 id、
+  像素尺寸（PNG IHDR / JPEG SOF），并由 `pagelayout` page model 的
+  `ImageItem` 提供显示 frame。DTO `MoDocImageItem` 暴露 bytes、MIME、
+  pixel width/height、frame、relationship id、part name 与 `renderable`；
+  renderer 直接以 data URI 绘制真实像素，未知格式保留 bytes 并显示可读诊断，
+  不画假图。fixture 含一张真实 PNG 和一张真实 JPEG（各 240×135，
+  6269/2982 bytes）。保存/重开未编辑图片时 media part 与 relationship
+  逐字节保留；M2 不插入/替换/裁剪图片。
+- **真实 PDF 导出**：`engines/docx/` 暴露 `MoDoc::export_pdf`：先取当前内存
+  DOCX bytes（包含未保存的 run/cell 编辑），再
+  `@pagelayout.docx.render_docx` + `@pagelayout.pdf.render_pdf`，返回
+  `MoDocPdfResult{bytes, pages, font_substitutions}`。app 的“导出 PDF”默认写
+  源文件旁的 `mowrite-demo.pdf`，demo 写当前目录；状态栏显示路径、页数、字节
+  数，失败保留上游可读错误且不写半截文件。导出不改变 dirty 状态。
+- **native-only seam**：docx native target 走真实 pagelayout PDF；
+  `engines/docx_stub/` 为 wasm-gc 提供同形 DTO/API，`pdf_available()=false`，
+  `export_pdf` 返回 `NativeOnly("PDF 导出仅 native...")`。wasm 预览的工具栏
+  显示“PDF 仅 native”，状态栏明确“PDF 导出仅 native”，不会假装成功。
+- **不做的范围**：M2 只承诺 fixture 覆盖的 3×3 表格、PNG/JPEG 与全篇 PDF；
+  不做新增/删除行列、合并/拆分 cell、列宽/行高编辑、表格样式设计、图片
+  插入/替换/裁剪/浮动定位、SVG/GIF、页眉页脚/脚注/批注/公式/图表编辑、
+  连续多页滚动/跨页选择/打印/原生文件对话框/协作/实时预览；也不声明完整
+  DOCX/PDF fidelity。合并 cell 只提供 `pagelayout` 只读几何并在 UI 标注，
+  拒绝编辑。
 
 ### MoWrite M0（回归保留）
 
@@ -392,6 +454,15 @@ MoSlide PDF 证据导出（也用于 CLI 的 `pdfinfo`/`pdftoppm` 验证）：
 moon run tools/pdf_export_demo --target native
 ```
 
+MoWrite M2 PDF 证据导出（含一条已编辑的表格 cell）：
+
+```sh
+MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon run tools/mowrite_pdf_export --target native
+pdfinfo docs/evidence/mowrite-m2.pdf
+pdftoppm -f 3 -l 3 -png -r 144 docs/evidence/mowrite-m2.pdf docs/evidence/mowrite-m2-page
+pdftotext docs/evidence/mowrite-m2.pdf -
+```
+
 MoSheet：
 
 ```sh
@@ -446,13 +517,17 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon run tools/docx_fixture --target native
 `B5='不存在'!A1`、循环 `D4=D4+1`，以及 cached `999`/fresh `102` 的
 `E2='计算'!A1+100`。同一生成器在 `tools/xlsx_fixture/`，fixture 不是
 截图占位数据。
-`fixtures/mooffice-demo.docx` 是 MoWrite M1 专用 fixture：含 CJK 标题、14 个
-正文段落和两个真实 OOXML `<w:br w:type="page"/>`，由 `pagelayout` 断言精确
-生成 3 页；一个正文段含粗体/斜体/下划线三个不同格式 run（字号 16/14/12 pt，
-颜色 `#1F4E79`/`#008080`/`#C55A11`），并含居中段落、左对齐段落与可插入/
-删除的正文区域。生成器在 `tools/docx_fixture/`，底层使用 engine 的
-`docx2html.write_docx` demo builder；生成时只替换页 break 标记文本节点，
-保留其余 package 字节。
+`fixtures/mooffice-demo.docx` 是 MoWrite M2 fixture：含 CJK 标题、14 个直接
+正文段落、一个 3×3 表格（`tbl[1]`，9 个 cell，CJK 表头 `表头一/二/三` 与
+可编辑数据 cell `单元格2-1..3-3`）、一张真实 PNG 与一张真实 JPEG，以及两个
+真实 OOXML `<w:br w:type="page"/>`；`pagelayout` 断言精确生成 3 页，表格/
+图片落在第 3 页。一个正文段含粗体/斜体/下划线三个不同格式 run（字号
+16/14/12 pt，颜色 `#1F4E79`/`#008080`/`#C55A11`），并含居中/左对齐段落与
+可插入/删除的正文区域。表格 OOXML 注入 `w:tblW=9360 dxa`、深蓝/浅蓝
+`w:tblBorders`、fixed layout 与 3×3120 twips 的 `w:tblGrid`。生成器在
+`tools/docx_fixture/`，底层使用 engine 的 `docx2html.write_docx` demo builder；
+生成时只替换页 break 标记文本节点与表格属性，保留其余 package 字节；图片
+bytes 来自内置 assets，不依赖网络。
 
 ### 测试与检查
 
@@ -475,7 +550,7 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
   --target native
 ```
 
-native 测试门禁结果为 **125 passed / 0 failed**。MoSheet M2 新增覆盖包括：
+native 测试门禁结果为 **139 passed / 0 failed**。MoSheet M2 新增覆盖包括：
 三 sheet fixture、同表链式/绝对/quoted 跨表公式、cached `999` 被 fresh `102`
 替换、编辑依赖 cell 后链式与跨表结果立即更新、undo/redo 恢复公式与显示值、
 除零/非法引用/解析错误、`D4=D4+1` 循环检测与 `cycle=true`、4096 公式重算
@@ -486,7 +561,15 @@ value 且重开后 formula/cached 一致、General/两位小数/百分比/`¥`/`
 粗体与填充、格式保存/重开与 undo/redo、工作表唯一默认名与重名/空名/非法字符/
 31 字符校验、新增/重命名/删除各一快照、切换不进历史、删除后相邻 active sheet、
 最后一页保护、名称/顺序/活动表保存重开、以及被公式引用的表拒绝重命名。
-MoWrite M1 新增覆盖包括：
+MoWrite M2 新增覆盖包括：3×3 表格 DTO（行列数、9 个 cell、稳定
+`tbl[1]/tr[2]/tc[2]` 地址、cell 内段落/run 地址、`pagelayout` 矩形/行高/
+边框/shading）、页面 3 cell 命中/选择、表格 CJK 文本渲染、cell 文本与
+粗体/下划线/颜色编辑后保存重开结构/文本/邻接 cell 保持、cell 结构操作
+`Unsupported`、PNG/JPEG bytes/MIME/240×135 像素/frame/relationship id/
+part/renderable、保存重开后 media part 与 `document.xml.rels` 逐字节保持、
+注入未知 part 后 cell 编辑仍逐字节保留未知 part、native PDF header、
+3 页、`pdfinfo`/`pdfimages`/`pdftotext`/`pdftoppm` 表格与图片证据，以及
+导出不改 dirty、失败不写半截文件。MoWrite M1 新增覆盖包括：
 DOCX load 精确 3 页且每页非空、页码/页面尺寸/文本/矩形/换行、页面切换与
 PageUp/PageDown、画布段落+run 命中、多 run 逐 run 渲染（16/14/12 pt）、
 中间 run 编辑+格式+对齐保存/重开后 run 数与格式保持、段落插入/删除（首段/
@@ -576,6 +659,42 @@ moui agent screenshot --project . --app tools/screenshot_mowrite_m1 \
 像素检查确认 `#1F4E79` 2812 px、`#008080` 552 px、`#C55A11` 1855 px。
 产物 SHA-256 为
 `6b7109b3c618e295539831be8e840c6c6762e06da64ce171a75705cf5f5987a4`。
+
+MoWrite M2：
+
+```sh
+ROOT="$PWD"
+CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+MOUI_SKIA_SKIA_INCLUDE="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package" \
+MOUI_SKIA_SKIA_LIB_DIR="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64" \
+MOUI_SKIA_STUB_LIB="$CACHE/stub-build/linux-skia-392403-10-299/libmoui_skia_stub.a" \
+MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0 \
+MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm' \
+LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+moui agent screenshot --project "$ROOT" --app tools/screenshot_mowrite_m2 \
+  --out "$ROOT/docs/images/mowrite-m2.png" --width 1080 --height 720 \
+  --scale 2.0 --json
+```
+
+本机复用已验证的 Skia release/stub 与本地 `libvulkan.so` 链接别名，offscreen
+路径成功生成 `docs/images/mowrite-m2.png`（2160×1440，`renderer=skia`，
+`diagnostics=[]`），重复运行 SHA-256 相同。原始 JSON 见
+[`docs/evidence/mowrite-m2-screenshot-skia.json`](docs/evidence/mowrite-m2-screenshot-skia.json)，
+尺寸/哈希/OCR/像素检查见
+[`docs/evidence/mowrite-m2-screenshot-checks.txt`](docs/evidence/mowrite-m2-screenshot-checks.txt)，
+交付证据见 [`docs/evidence/mowrite-m2.json`](docs/evidence/mowrite-m2.json)。
+截图 app 通过公开 `Msg`/`update` 加载 `fixtures/mooffice-demo.docx`，切到
+第 3 页，点击数据 cell `tbl[1]/tr[2]/tc[2]`，把首个 run 编辑为
+`单元格2-2 已编辑 · M2 Skia` 并应用粗体，再触发 `ExportPdf`。OCR 确认
+`第 3/3 页`、cell/段落/run 地址、CJK 表头与编辑 cell 文本，以及状态栏
+`PDF fixtures/mowrite-demo.pdf · 3 页 · 215421 字节`；像素检查确认真实
+PNG/JPEG 橙色/蓝色/绿色内容（`#E05206` 8042 px、`#1F4E7A` 9110 px、
+`#C1E375`/`#2F7D32` 分别 2554/1797 px）、表格外/内边框
+`#1F4E79`/`#9DB3C8` 9116/3861 px 与选中 cell 高亮 `#FDE3A8` 1571 px。
+产物 SHA-256 为
+`f648e636cca90f426bf5b0bee174f02b8c7eac8faf80c7a96f0af3e5befe52cd`。
 
 MoSheet M0：
 
@@ -680,6 +799,27 @@ anchor 后用两个 `Shift+ArrowUp` 和三个 `Shift+ArrowLeft` 扩展到 `A3:D5
 - 页面导航测试在编辑 pending run 时直接切到另一页，断言 draft 先提交、dirty
   与历史更新、选中段落和 run 文本仍保留；PageUp/PageDown、页码越界 clamp 与
   app 三标签切换均覆盖。
+- MoWrite M2 adapter/app 测试加载 checked-in demo，断言 `table_count=1`、3×3、
+  9 个 cell、`tbl[1]/tr[2]/tc[2]` 地址、`page_index=3`、`pagelayout` 矩形/
+  行高/边框非零、cell 内 `.../p[1]/r[1]` 可寻址；替换 cell 文本并应用粗体/
+  下划线/颜色后保存重开，断言文本、格式、表格结构、其他 cell 文本与 3 页保持。
+  页面模型断言 `MoDocPageItem::Table` 与 `Text` 共存，`hit_test_cell` 命中真实
+  cell 矩形；`insert_paragraph_after`/`delete_paragraph` 对 cell 地址明确
+  `Unsupported`。
+- MoWrite M2 图片测试断言 PNG/JPEG 各一张、bytes 非空、MIME、240×135 像素、
+  非零 frame、`rId` relationship 与 `word/media/*` part、`renderable=true`；
+  编辑 cell 后保存，断言 `word/media/*` 每个 part 逐字节不变，重开后图片仍可
+  渲染且页数不变。
+- native PDF 测试由当前内存 DOCX（含一条 cell 编辑）经
+  `export_pdf` 生成 [`docs/evidence/mowrite-m2.pdf`](docs/evidence/mowrite-m2.pdf)：
+  `pdfinfo` 显示 3 页、215421 bytes，文件头 `%PDF-1.7`；`pdftotext` 可见 CJK
+  表头、`表头一/二/三`、`单元格2-2 已编辑 · M2 Skia` 等表格文本；
+  `pdftoppm` 生成第 3 页 1224×1584 PNG，像素检查确认图片区域非纯色占位。
+  证据见
+  [`docs/evidence/mowrite-m2-pdfinfo.txt`](docs/evidence/mowrite-m2-pdfinfo.txt)、
+  [`docs/evidence/mowrite-m2-pdftoppm.txt`](docs/evidence/mowrite-m2-pdftoppm.txt)、
+  [`docs/evidence/mowrite-m2-pdftext.txt`](docs/evidence/mowrite-m2-pdftext.txt)
+  与 [`docs/evidence/mowrite-m2-page-3.png`](docs/evidence/mowrite-m2-page-3.png)。
 - splice 未知 part 测试向 DOCX archive 注入 `customXml/mowrite-m1-unknown.bin`，
   编辑 run 后保存并重新读取，断言该 part 的内容逐字节不变；未修改的
   `word/styles.xml` / rels 也保持可读。
@@ -749,17 +889,22 @@ full-fidelity XLSX 编辑。
   自动编号/项目符号；工具栏字号只提供 12/14/16 pt 按钮（命令接受 6–96 pt），
   不提供任意颜色选择器或字体族写回。M0 的单 run `replace_paragraph_text`
   API 保留用于回归，但 M1 UI 使用多 run 的 `replace_run_text`。
-- MoWrite M1 的格式写回只承诺 bold/italic/underline/font_size_pt/color/
+- MoWrite M1/M2 的格式写回只承诺 bold/italic/underline/font_size_pt/color/
   paragraph align；`w:sz`/`w:szCs` 与 `w:jc` 是 `engines/docx` 内的最小 XML
   patch，字体族目前只读展示。未编辑的 run/paragraph 属性尽量保留，但不声明
-  完整 OOXML fidelity；表格、图片、页眉页脚、脚注、批注、公式、文本框、图表
-  不编辑，相关页面/段落只显示真实几何占位框或可读 unsupported 诊断。
+  完整 OOXML fidelity。M2 表格只支持替换 cell 内 run 文本和上述 run 级格式，
+  不支持新增/删除行列、合并/拆分 cell 或列宽/行高编辑；合并 cell 只提供
+  `pagelayout` 只读几何并在 UI 标注。页眉页脚、脚注、批注、公式、文本框、
+  图表不编辑；图片只读渲染，不插入/替换/裁剪/浮动，未知格式保留 bytes 并显示
+  可读诊断而不画假图。
 - MoWrite 页面一次显示一页，可通过页面栏、上一页/下一页、PageUp/PageDown 与
-  滚轮切换；不支持连续多页滚动、跨页选区、打印/PDF 导出、原生文件对话框或
-  实时预览。任何内容/结构编辑都会重新分页，页面切换不重建文档；未映射回源
-  段落的 glyph run 不高亮、不伪造归属。上游 `DocxError` 会转成可读状态栏错误，
-  不吞掉；未知 ZIP part 的保留有注入 part 的逐字节测试，但不声明完整 DOCX
-  fidelity。
+  滚轮切换；不支持连续多页滚动、跨页选区、打印对话框、原生文件对话框或实时
+  预览。M2 提供 native-only 静态 PDF 导出（保存到源文件旁的
+  `mowrite-demo.pdf`，demo 写入当前目录），支持 `pdfinfo`/`pdftoppm` 验页；
+  不支持 PDF 编辑或交互打印，wasm-gc 明确报“PDF 导出仅 native”。任何内容/
+  结构编辑都会重新分页，页面切换不重建文档；未映射回源段落的 glyph run 不
+  高亮、不伪造归属。上游 `DocxError` 会转成可读状态栏错误，不吞掉；表格 cell
+  编辑与未知 ZIP part 的保留有逐字节测试，但不声明完整 DOCX fidelity。
 - MoSheet（M1/M2）只支持单个矩形范围；不实现多范围选择、行列批量 resize、行列
   插入删除、freeze panes、自动列宽、条件格式、图表/pivot table、合并单元格
   编辑或完整格式对话框。`A10:C10` 等 merged ranges 只在 DTO 中保留为只读
@@ -812,36 +957,47 @@ Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测�
 ## English Summary
 
 MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1/M2, MoSheet
-M0/M1, and MoWrite M0/M1 are merged; MoWrite M1 was merged by PR #7 at
-`95a8ea093b12890d7a09af90917ebcec990853de`, so there is no active
-`wzzc-dev/mooffice-mowrite-m1` branch. The current baseline is
-`main@95a8ea09`, and the default startup remains MoSlide. This
-`wzzc-dev/mooffice-sheet-m2` PR delivers **MoSheet M2** in the same shell.
+M0/M1/M2, and MoWrite M0/M1 are merged. MoSheet M2 was merged by PR #8 at
+`df03fae995b28787c2fb36d232f4c6d888009234`, so there is no active
+`wzzc-dev/mooffice-sheet-m2` branch. The current baseline is
+`main@df03fae9`, and the default startup remains MoSlide. This
+`wzzc-dev/mooffice-mowrite-m2` PR delivers **MoWrite M2** in the same shell:
+real table DTOs and pagelayout geometry, table-cell selection and run-level
+text/format editing with splice save/reopen, real embedded PNG/JPEG rendering
+with byte-for-byte media and relationship preservation, and native-only
+full-document PDF export.
 
-MoSheet M2 evaluates all used formula cells on load and after edits using
-mbtexcel, with sparse used-range traversal and a public 4096-formula cap.
-Chained same-sheet formulas, absolute references, and basic quoted cross-sheet
-references are live; fresh results always override stale cached values, while
-the cache is retained only as fallback/diagnostics. Errors map to readable
-codes/messages, `#CYCLE!` is detected without infinite loops, and `#LIMIT!`
-marks formulas beyond the cap. Saving writes fresh cached values next to the
-original formulas, so formula and value round-trip together. The toolbar adds
-General, `0.00`, `0.00%`, `¥` and `$` number formats over the current range,
-labels mixed ranges, formats only numeric values/results, and preserves the
-complete rebuilt M1 style. Sheet tabs support add, inline rename, delete and
-switch with unique default names, readable validation, one undo snapshot per
-add/rename/delete, last-sheet protection, persisted active sheet, and
-save/reopen order/names/data. Renaming a sheet still referenced by a formula
-is rejected with a readable message rather than silently breaking references.
+`engines/docx` remains the only package importing docx2html/pagelayout and
+exposes MoOffice-owned table, image and PDF DTOs. The fixture is a
+programmatically generated 3-page DOCX with a 3x3 CJK table, one real PNG and
+one real JPEG; page 3 exposes `tbl[1]/tr[2]/tc[2]` with stable cell paragraph/
+run addresses and real cell rectangles, borders and row heights from
+`layout_table`. The renderer and hit tester consume only DTO page items
+(`Text`/`Rect`/`LineBreak` plus `Table` and `Image`), never reparse DOCX.
+Editing a cell replaces only its target run text and reuses the M1 run format/
+alignment commands; structural table edits are explicitly rejected. Saving an
+edited cell preserves the rest of the table, neighboring cells, media parts,
+`document.xml.rels`, and an injected unknown archive part byte-for-byte.
 
-The eight-package native headless gate passes 125/125 tests, `moon check
---deny-warn`, wasm-gc check, and `moon fmt --check` pass, and the real
-2160×1440 offscreen Skia capture has `renderer=skia`, `diagnostics=[]`,
-SHA-256 `3c8c9ef714b913e402cfa8a0a02cc8bbfce7bc93ad469334846d561b9e9ae27d`,
-and evidence in `docs/evidence/mosheet-m2.json`. Known limits are no
-relative-reference translation when copying formulas, no 3D/external links or
-300+ function expansion, numeric-only formatting of a five-format subset,
-rename rejection when referenced sheets are involved, the 4096-formula cap,
-and native-only XLSX I/O under wasm-gc. MoSlide M0/M1/M2, MoSheet M0/M1 and
-MoWrite M0/M1 behavior remain regression-covered. The PR is open for owner
-review and must not be merged by the worker.
+`MoDoc::export_pdf` serializes the current in-memory DOCX (including unsaved
+edits), runs `pagelayout.docx.render_docx` and `pagelayout.pdf.render_pdf`, and
+returns PDF bytes/pages/font substitutions; the app writes to
+`mowrite-demo.pdf`, reports path/pages/bytes, and leaves dirty unchanged.
+Native export is verified by `pdfinfo` (3 pages, 612x792 pts, 215421 bytes,
+`%PDF-1.7`), `pdfimages` (PNG + JPEG on page 3), `pdftotext` (CJK table text
+including the edited cell), and `pdftoppm` (1224x1584 page with real image/
+border pixels). The wasm-gc stub has the same DTO/API shape but reports
+"PDF 导出仅 native" instead of faking success.
+
+The eight-package native headless gate passes 139/139 tests; native and
+wasm-gc `moon check --deny-warn` and `moon fmt --check` pass. The real
+2160x1440 offscreen Skia capture has `renderer=skia`, `diagnostics=[]`, and
+SHA-256 `f648e636cca90f426bf5b0bee174f02b8c7eac8faf80c7a96f0af3e5befe52cd`,
+with evidence in `docs/evidence/mowrite-m2.json`, `mowrite-m2.pdf`, and
+`mowrite-m2-page-3.png`. Known limits are M2 table editing without
+row/column/merge/width editing, read-only merged-cell geometry, read-only
+images without insert/replace/crop/floating placement, only PNG/JPEG raster
+support, native-only DOCX I/O and PDF export under wasm-gc, and no claim of
+full DOCX/PDF fidelity. MoSlide M0/M1/M2, MoSheet M0/M1/M2, and MoWrite M0/M1
+remain regression-covered. The PR is open for owner review and must not be
+merged by the worker.

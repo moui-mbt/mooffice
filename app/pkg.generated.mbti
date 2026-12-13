@@ -128,13 +128,23 @@ pub fn Model::undo_length(Self) -> Int32
 pub fn Model::write_edit_draft(Self) -> String
 pub fn Model::write_editable(Self) -> Bool
 pub fn Model::write_error(Self) -> String?
+pub fn Model::write_image_count(Self) -> Int32
 pub fn Model::write_is_editing(Self) -> Bool
 pub fn Model::write_page_count(Self) -> Int32
 pub fn Model::write_page_index(Self) -> Int32
 pub fn Model::write_paragraph_count(Self) -> Int32
 pub fn Model::write_paragraph_text(Self, Int32) -> String?
 pub fn Model::write_paragraphs(Self) -> Array[@mooffice_docx.MoDocParagraph]
+pub fn Model::write_pdf_available(Self) -> Bool
+pub fn Model::write_pdf_bytes(Self) -> Int32
+pub fn Model::write_pdf_error(Self) -> String?
+pub fn Model::write_pdf_pages(Self) -> Int32
+pub fn Model::write_pdf_path(Self) -> String
 pub fn Model::write_selected_alignment(Self) -> @mooffice_docx.MoDocAlign?
+pub fn Model::write_selected_cell(Self) -> @mooffice_docx.MoDocTableCell?
+pub fn Model::write_selected_cell_address(Self) -> String?
+pub fn Model::write_selected_cell_editable(Self) -> Bool
+pub fn Model::write_selected_cell_reason(Self) -> String?
 pub fn Model::write_selected_page(Self) -> Int32?
 pub fn Model::write_selected_paragraph(Self) -> Int32?
 pub fn Model::write_selected_paragraph_address(Self) -> String?
@@ -147,6 +157,7 @@ pub fn Model::write_selected_run_format(Self) -> @mooffice_docx.MoDocRunFormat?
 pub fn Model::write_selected_run_index(Self) -> Int32?
 pub fn Model::write_selected_run_text(Self) -> String
 pub fn Model::write_selected_unsupported_reason(Self) -> String?
+pub fn Model::write_tables(Self) -> Array[@mooffice_docx.MoDocTable]
 pub fn Model::write_text_inspector_open(Self) -> Bool
 pub fn Model::write_unsupported(Self) -> Array[String]
 pub fn Model::write_zoom(Self) -> Double
@@ -182,6 +193,7 @@ pub(all) enum Msg {
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
   SelectWriteRun(Int32, Int32)
+  SelectWriteCell(Int32, Int32, Int32)
   WritePointer(WritePointerInput)
   WriteKey(CanvasKeyInput)
   WriteZoomBy(Double)
