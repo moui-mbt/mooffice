@@ -1186,7 +1186,7 @@ test "switching to MoWrite loads real DOCX pages, paragraphs, and selection" {
   let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
   inspect(model.document_kind() == @app.MoWrite, content="true")
   inspect(model.write_page_count(), content="3")
-  inspect(model.write_paragraph_count(), content="14")
+  inspect(model.write_paragraph_count(), content="23")
   inspect(model.write_page_index(), content="0")
   inspect(model.write_selected_paragraph() == Some(0), content="true")
   inspect(
@@ -1566,7 +1566,7 @@ test "MoWrite paragraph insertion deletion and alignment are single undo steps" 
   let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
   let body = @app.update(model, @app.SelectWriteRun(1, 1))
   let inserted = @app.update(body, @app.InsertWriteParagraph)
-  inspect(inserted.write_paragraph_count(), content="15")
+  inspect(inserted.write_paragraph_count(), content="24")
   inspect(inserted.history_length(), content="1")
   inspect(inserted.write_selected_paragraph() == Some(2), content="true")
   inspect(
@@ -1583,7 +1583,7 @@ test "MoWrite paragraph insertion deletion and alignment are single undo steps" 
   inspect(inserted_run.format.underline, content="false")
 
   let deleted = @app.update(inserted, @app.DeleteWriteParagraph)
-  inspect(deleted.write_paragraph_count(), content="14")
+  inspect(deleted.write_paragraph_count(), content="23")
   inspect(deleted.history_length(), content="2")
   inspect(deleted.write_selected_paragraph() == Some(2), content="true")
   inspect(
@@ -1594,7 +1594,7 @@ test "MoWrite paragraph insertion deletion and alignment are single undo steps" 
   )
 
   let undo_delete = @app.update(deleted, @app.Undo)
-  inspect(undo_delete.write_paragraph_count(), content="15")
+  inspect(undo_delete.write_paragraph_count(), content="24")
   inspect(undo_delete.write_selected_paragraph() == Some(2), content="true")
   inspect(
     undo_delete.write_selected_paragraph_text(),
@@ -1603,13 +1603,13 @@ test "MoWrite paragraph insertion deletion and alignment are single undo steps" 
   inspect(undo_delete.history_length(), content="1")
   inspect(undo_delete.redo_length(), content="1")
   let undo_insert = @app.update(undo_delete, @app.Undo)
-  inspect(undo_insert.write_paragraph_count(), content="14")
+  inspect(undo_insert.write_paragraph_count(), content="23")
   inspect(undo_insert.history_length(), content="0")
   inspect(undo_insert.redo_length(), content="2")
   let redo_insert = @app.update(undo_insert, @app.Redo)
-  inspect(redo_insert.write_paragraph_count(), content="15")
+  inspect(redo_insert.write_paragraph_count(), content="24")
   let redo_delete = @app.update(redo_insert, @app.Redo)
-  inspect(redo_delete.write_paragraph_count(), content="14")
+  inspect(redo_delete.write_paragraph_count(), content="23")
 
   let fresh = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
   let mixed = @app.update(fresh, @app.SelectWriteParagraph(1))
@@ -1642,18 +1642,23 @@ test "MoWrite paragraph insertion deletion and alignment are single undo steps" 
 
   let first = @app.update(fresh, @app.SelectWriteParagraph(0))
   let deleted_first = @app.update(first, @app.DeleteWriteParagraph)
-  inspect(deleted_first.write_paragraph_count(), content="13")
+  inspect(deleted_first.write_paragraph_count(), content="22")
   inspect(deleted_first.write_selected_paragraph() == Some(0), content="true")
   inspect(
     deleted_first.write_selected_paragraph_text(),
     content="粗体纪要 · 斜体说明 · 下划线强调",
   )
-  let last_index = deleted_first.write_paragraph_count() - 1
+  let mut last_index = 0
+  for paragraph in deleted_first.write_paragraphs() {
+    if paragraph.editable && !paragraph.address.has_prefix("tbl[") {
+      last_index = paragraph.index
+    }
+  }
   let last = @app.update(deleted_first, @app.SelectWriteParagraph(last_index))
   let deleted_last = @app.update(last, @app.DeleteWriteParagraph)
-  inspect(deleted_last.write_paragraph_count(), content="12")
+  inspect(deleted_last.write_paragraph_count(), content="21")
   inspect(
-    deleted_last.write_selected_paragraph() == Some(last_index - 1),
+    deleted_last.write_selected_paragraph() == Some(last_index),
     content="true",
   )
 }
@@ -1704,7 +1709,7 @@ test "MoWrite multi-run edit formats and save reopen keep pages and runs" {
   }
   inspect(reopened.document_kind() == @app.MoWrite, content="true")
   inspect(reopened.write_page_count(), content="3")
-  inspect(reopened.write_paragraph_count(), content="14")
+  inspect(reopened.write_paragraph_count(), content="23")
   inspect(reopened.is_dirty(), content="false")
   let title = match reopened.write_paragraph_text(0) {
     Some(text) => text
@@ -1814,6 +1819,204 @@ test "MoWrite canvas hit testing selects the mixed paragraph and run" {
     }),
   )
   inspect(hit_page_two.write_page_index(), content="2")
+}
+
+///|
+test "MoWrite table cell selection and text edit are one undo step" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let selected = @app.update(model, @app.SelectWriteCell(0, 1, 1))
+  inspect(
+    selected.write_selected_cell_address() == Some("tbl[1]/tr[2]/tc[2]"),
+    content="true",
+  )
+  inspect(selected.write_selected_cell_editable(), content="true")
+  inspect(selected.write_page_index(), content="2")
+  inspect(selected.write_selected_paragraph_text(), content="单元格2-2")
+  let editing = @app.update(selected, @app.StartWriteParagraphEdit)
+  inspect(editing.write_is_editing(), content="true")
+  let typed = @app.update(
+    editing,
+    @app.WriteDraftChanged("单元格2-2 已编辑 · CJK"),
+  )
+  let committed = @app.update(typed, @app.CommitWriteParagraph)
+  inspect(committed.write_is_editing(), content="false")
+  inspect(committed.is_dirty(), content="true")
+  inspect(committed.history_length(), content="1")
+  inspect(
+    committed.write_selected_paragraph_text(),
+    content="单元格2-2 已编辑 · CJK",
+  )
+  inspect(
+    committed.write_selected_cell_address() == Some("tbl[1]/tr[2]/tc[2]"),
+    content="true",
+  )
+  let undone = @app.update(committed, @app.Undo)
+  inspect(undone.write_selected_paragraph_text(), content="单元格2-2")
+  inspect(undone.history_length(), content="0")
+  inspect(undone.redo_length(), content="1")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(
+    redone.write_selected_paragraph_text(),
+    content="单元格2-2 已编辑 · CJK",
+  )
+}
+
+///|
+test "MoWrite table cell formatting is one undo step" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let selected = @app.update(model, @app.SelectWriteCell(0, 2, 0))
+  inspect(selected.write_selected_run_text(), content="单元格3-1")
+  let bolded = @app.update(selected, @app.WriteToggleBold)
+  inspect(bolded.history_length(), content="1")
+  let run = match bolded.write_selected_run() {
+    Some(run) => run
+    None => fail("cell run missing after format")
+  }
+  inspect(run.format.bold, content="true")
+  let undone = @app.update(bolded, @app.Undo)
+  let restored = match undone.write_selected_run() {
+    Some(run) => run
+    None => fail("cell run missing after undo")
+  }
+  inspect(restored.format.bold, content="false")
+}
+
+///|
+test "MoWrite cell edit save and reopen keeps 3x3 table structure" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let selected = @app.update(model, @app.SelectWriteCell(0, 1, 1))
+  let editing = @app.update(selected, @app.StartWriteParagraphEdit)
+  let typed = @app.update(
+    editing,
+    @app.WriteDraftChanged("保存后的单元格2-2"),
+  )
+  let committed = @app.update(typed, @app.CommitWriteParagraph)
+  let paths : Array[String] = []
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (path, bytes) => {
+    paths.push(path)
+    payloads.push(bytes)
+    Ok(())
+  }
+  let saved = @app.update_with_save(committed, @app.Save, save)
+  inspect(saved.is_dirty(), content="false")
+  let bytes = match payloads.get(0) {
+    Some(bytes) => bytes
+    None => fail("saved payload missing")
+  }
+  let reopened = @app.Model::new(
+    initial_path="fixtures/mooffice-demo.docx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+  )
+  inspect(reopened.write_page_count(), content="3")
+  inspect(reopened.write_tables().length(), content="1")
+  let table = match reopened.write_tables().get(0) {
+    Some(table) => table
+    None => fail("reopened table missing")
+  }
+  inspect(table.rows, content="3")
+  inspect(table.columns, content="3")
+  inspect(table.cells.length(), content="9")
+  let reopened_cell = @app.update(reopened, @app.SelectWriteCell(0, 1, 1))
+  inspect(
+    reopened_cell.write_selected_cell_address() == Some("tbl[1]/tr[2]/tc[2]"),
+    content="true",
+  )
+  inspect(
+    reopened_cell.write_selected_paragraph_text(),
+    content="保存后的单元格2-2",
+  )
+}
+
+///|
+#cfg(target="native")
+test "MoWrite pointer hit testing selects a real page-three cell" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let on_page_three = @app.update(model, @app.SelectWritePage(2))
+  let doc = @docx_engine.MoDoc::demo() catch {
+    error => fail("demo failed: " + error.to_string())
+  }
+  let page = match doc.page_at(2) {
+    Some(page) => page
+    None => fail("page three missing")
+  }
+  let viewport = @write_renderer.WritePageViewport::new(1000.0, 700.0)
+  let rect = @write_renderer.page_rect(page.width_pt, page.height_pt, viewport)
+  let scale = @write_renderer.page_scale(
+    page.width_pt,
+    page.height_pt,
+    viewport,
+  )
+  let mut target : @docx_engine.MoDocTableCell? = None
+  for item in page.items {
+    match item {
+      @docx_engine.MoDocPageItem::Table(table) =>
+        if target is None && table.cells.length() > 0 {
+          target = Some(table.cells[0])
+        }
+      _ => ()
+    }
+  }
+  let cell = match target {
+    Some(cell) => cell
+    None => fail("page-three table cell missing")
+  }
+  let x = rect.origin.x + (cell.rect.x_pt + cell.rect.w_pt / 2.0) * scale
+  let y = rect.origin.y + (cell.rect.y_pt + cell.rect.h_pt / 2.0) * scale
+  let hit = @app.update(
+    on_page_three,
+    @app.WritePointer({
+      x,
+      y,
+      width: 1000.0,
+      height: 700.0,
+      phase: @core.Down,
+      wheel_x: 0.0,
+      wheel_y: 0.0,
+      control: false,
+      shift: false,
+    }),
+  )
+  inspect(
+    hit.write_selected_cell_address() == Some("tbl[1]/tr[1]/tc[1]"),
+    content="true",
+  )
+  inspect(hit.write_selected_paragraph_text(), content="表头一")
+}
+
+///|
+#cfg(target="native")
+test "MoWrite export PDF keeps dirty state and writes real PDF bytes" {
+  let model = @app.update(@app.Model::new(), @app.SwitchDocument(@app.MoWrite))
+  let selected = @app.update(model, @app.SelectWriteCell(0, 1, 1))
+  let editing = @app.update(selected, @app.StartWriteParagraphEdit)
+  let typed = @app.update(editing, @app.WriteDraftChanged("PDF 前编辑"))
+  let committed = @app.update(typed, @app.CommitWriteParagraph)
+  inspect(committed.is_dirty(), content="true")
+  let paths : Array[String] = []
+  let payloads : Array[FixedArray[Byte]] = []
+  let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (path, bytes) => {
+    paths.push(path)
+    payloads.push(bytes)
+    Ok(())
+  }
+  let exported = @app.update_with_save(committed, @app.ExportPdf, save)
+  inspect(exported.write_pdf_error() is None, content="true")
+  inspect(exported.write_pdf_pages(), content="3")
+  inspect(exported.write_pdf_bytes() > 10000, content="true")
+  inspect(exported.write_pdf_path(), content="mowrite-demo.pdf")
+  inspect(exported.is_dirty(), content="true")
+  inspect(paths.length(), content="1")
+  let bytes = match payloads.get(0) {
+    Some(bytes) => bytes
+    None => fail("PDF payload missing")
+  }
+  inspect(bytes.length() > 10000, content="true")
+  inspect(bytes[0] == b'%', content="true")
+  inspect(bytes[1] == b'P', content="true")
+  inspect(bytes[2] == b'D', content="true")
+  inspect(bytes[3] == b'F', content="true")
+  inspect(bytes[4] == b'-', content="true")
 }
 
 ///|

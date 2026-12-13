@@ -208,3 +208,73 @@ test "every demo page has real text and a selectable paragraph" {
     inspect(hit_some, content="true")
   }
 }
+
+///|
+#cfg(target="native")
+test "hit_test_cell selects the real page-three table cell" {
+  let doc = @engine.MoDoc::demo() catch {
+    error => fail("demo failed: " + error.to_string())
+  }
+  let page = match doc.page_at(2) {
+    Some(page) => page
+    None => fail("page three missing")
+  }
+  let viewport = @mowrite.WritePageViewport::new(900.0, 620.0)
+  let rect = @mowrite.page_rect(page.width_pt, page.height_pt, viewport)
+  let scale = @mowrite.page_scale(page.width_pt, page.height_pt, viewport)
+  let mut target : @engine.MoDocTableCell? = None
+  for item in page.items {
+    match item {
+      @engine.MoDocPageItem::Table(table) =>
+        if target is None && table.cells.length() > 0 {
+          target = Some(table.cells[0])
+        }
+      _ => ()
+    }
+  }
+  let cell = match target {
+    Some(cell) => cell
+    None => fail("table cell missing on page three")
+  }
+  let x = rect.origin.x + (cell.rect.x_pt + cell.rect.w_pt / 2.0) * scale
+  let y = rect.origin.y + (cell.rect.y_pt + cell.rect.h_pt / 2.0) * scale
+  let hit = match @mowrite.hit_test_cell(page, viewport, x, y) {
+    Some(hit) => hit
+    None => fail("cell hit missing")
+  }
+  inspect(hit.table_index, content="0")
+  inspect(hit.row, content="0")
+  inspect(hit.column, content="0")
+}
+
+///|
+#cfg(target="native")
+test "page model carries renderable PNG and JPEG image items" {
+  let doc = @engine.MoDoc::demo() catch {
+    error => fail("demo failed: " + error.to_string())
+  }
+  let page = match doc.page_at(2) {
+    Some(page) => page
+    None => fail("page three missing")
+  }
+  let mut png = false
+  let mut jpeg = false
+  for item in page.items {
+    match item {
+      @engine.MoDocPageItem::Image(image) => {
+        inspect(image.renderable, content="true")
+        inspect(image.data.length() > 1000, content="true")
+        inspect(image.w_pt > 0.0 && image.h_pt > 0.0, content="true")
+        if image.mime == "image/png" {
+          png = true
+        }
+        if image.mime == "image/jpeg" {
+          jpeg = true
+        }
+      }
+      _ => ()
+    }
+  }
+  inspect(png, content="true")
+  inspect(jpeg, content="true")
+}
