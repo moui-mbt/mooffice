@@ -9,7 +9,7 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0/M1/M2、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 均已合并到 `main`。
+MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 均已合并到 `main`。
 MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge commit
 为 `cd1bc2de64b44f58e952de258e07b6ca61803803`；**MoWrite M1 已通过 PR #7
 合并到 `main`**，merge commit 为
@@ -18,12 +18,15 @@ MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge comm
 `main`**，merge commit 为
 `df03fae995b28787c2fb36d232f4c6d888009234`，不再有活跃的
 `wzzc-dev/mooffice-sheet-m2` 分支。当前基线为
-`main@6103c919eac7e6664a33f50e5a68084a0f5fe46f`。**MoWrite M2 已通过
+`main@1d9842f2126de8ee20461a6f54f887f6d65a5b10`。**MoWrite M2 已通过
 PR #9 合并到 `main`**，merge commit 为
-`6103c919eac7e6664a33f50e5a68084a0f5fe46f`。本 PR 的分支
-**`wzzc-dev/mooffice-moslide-m3`** 在单一 MoUI 壳中交付 **MoSlide M3**：
-真实 bar/line/pie 图表读写、图表插入与数据编辑、基础幻灯片切换、演讲者备注；
-MoSlide M0/M1/M2、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 行为保持不变。
+`6103c919eac7e6664a33f50e5a68084a0f5fe46f`；**MoSlide M3 已通过 PR #10
+合并到 `main`**，merge commit 为
+`1d9842f2126de8ee20461a6f54f887f6d65a5b10`。本 PR 的分支
+**`wzzc-dev/mooffice-sheet-m3`** 在单一 MoUI 壳中交付 **MoSheet M3**：
+真实 chart part 读取与 DTO-only 渲染、按选区插入/删除图表、dataBar/
+colorScale/iconSet/cellIs 条件格式、冻结窗格、50 步 undo/redo 与保存重开；
+MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 行为保持不变。
 不带参数启动仍默认 MoSlide。
 
 ```text
@@ -36,7 +39,8 @@ MoWrite M0  已合并（PR #4）：DOCX 打开、真实页面、段落编辑、s
 MoWrite M1  已合并（PR #7，95a8ea09）：全篇分页、多 run 富文本、段落编辑、round-trip
 MoSheet M2  已合并（PR #8，df03fae9）：公式重算/错误、数字格式、工作表管理、round-trip
 MoWrite M2  已合并（PR #9，6103c919）：3×3 表格、cell 编辑、真实 PNG/JPEG、native PDF
-MoSlide M3  本 PR：真实 bar/line/pie 图表、插入/数据编辑、切换、演讲者备注
+MoSlide M3  已合并（PR #10，1d9842f2）：真实 bar/line/pie 图表、插入/数据编辑、切换、演讲者备注
+MoSheet M3  本 PR：真实 chart 读取/渲染/插入/删除、条件格式、冻结窗格
 ```
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
@@ -117,6 +121,17 @@ DOCX 经 native `render_docx` + `render_pdf` 生成。截图由
 `M1 证据 / 计算 / 汇总` 与当前表状态、`重算 16/16 个公式 · 循环 1`、
 `使用范围 A1:E7`、范围选择和 M1 的粗体/`#E2EFDA` 填充同时可见。截图由
 `tools/screenshot_sheet_m2/` 通过公开 `Msg`/`update` 路径构造，不使用占位图。
+
+![MoSheet M3](docs/images/mosheet-m3.png)
+
+上图为真实 offscreen Skia 渲染的 MoSheet M3（2160×1440）：加载程序化 fixture
+`fixtures/mooffice-sheet-m3.xlsx`，显示真实 chart part 解析出的
+`双系列柱状图`（2 categories × 2 series，anchored E2）、条件格式面板与
+`B2:C3` 选中范围（dataBar + 三色 colorScale）、图标集和 cellIs 填充/字体、
+冻结 1 行 + 1 列的冻结线/冻结表头，以及底部状态栏的选区、dirty、
+`图表 3 · 条件格式 4 · 冻结 1 行 / 1 列`、撤销/重做与缩放。截图由
+`tools/screenshot_sheet_m3/` 通过公开 `Msg`/`update` 路径构造，renderer 只消费
+`MoSheetChart`/`MoConditionalFormat`/`MoFreezePanes` DTO，不使用占位图。
 
 ### MoSlide M3
 
@@ -329,6 +344,87 @@ DOCX 经 native `render_docx` + `render_pdf` 生成。截图由
 - 段落/页面数学与 canvas paint 在 `editors/mowrite/`，DOCX 适配与 splice 在
   `engines/docx/`；`pagelayout` 的 glyph run 只用于绘制与命中映射，不伪造排版。
 
+### MoSheet M3
+
+- **唯一上游边界**：`engines/xlsx/` 是唯一 import `moonbitlang/mbtexcel`、
+  `@mbtexcel/inspect` 与上游 `@xlsx` 类型的包；app/editors 只消费
+  MoOffice-owned DTO。图表 XML 只在 engine 内作为
+  `chart_kinds`/`chart_series`/`chart_title` 的解析输入，不进入 editor 或
+  app。`Worksheet::charts()` 的 `reference`/`xml`/offset/EMU 尺寸与
+  `drawing_frame_is_canonical()` 在 mbtexcel 0.4.1 上可跨包访问；
+  `MoSheetChartFrame` 把锚点与 EMU/offset 换算为网格像素，renderer 再按当前
+  row/column metrics 与 zoom 重新投影。
+- **真实图表读取**：每个 chart 通过 `inspect::chart_kinds` 识别
+  Col/Bar/Line/Pie，其他 plot 类型保留 anchor/frame 并标为
+  `MoSheetChartUnsupported`。`chart_series` 的 `c:f` 范围限定在同一
+  workbook，解析 sheet 名 + A1 range 后逐 cell 读取真实 categories/values；
+  文本/数值 categories 均支持，非数值 values 保留为 missing point 而不是
+  造假数据。title 读 `chart_title`，无 title 为空。跨表/缺失 sheet/损坏
+  range/损坏 chart XML 都保留 chart 与可读 diagnostic，不影响其他
+  sheet/cell；图表的 source range 存在 `source_ranges` 供诊断/round-trip。
+- **DTO-only 渲染**：`editors/mosheet/grid_m3.mbt` 只消费 `MoSheetChart`。
+  Col/Bar 按 series 分组，支持多 series 与负值基线；Line 绘制折线 + 数据点；
+  Pie 使用第一组 values 画扇区并按 categories 画图例；包含标题、坐标轴、
+  网格、图例与 category/value 文本。颜色循环使用固定 6 色可区分调色板
+  （`#2978D6`/`#ED6E2E`/`#2E9E45`/…）。图表画在单元格之上、行列头之下，
+  超出 chart frame 的内容裁剪；随滚动按锚点移动，锚在滚动区的 chart 不会
+  覆盖冻结表头，冻结带内的 chart 仍受 content clip。
+- **按选区插入图表**：M3 工具栏提供 `插入柱状`/`条形`/`折线`/`饼图`。
+  第一行文本作为 series 标签，第一列文本作为 categories，其余数值列组成
+  series；至少要求一个数值列，无数值时显示可读错误且不 push history、不插入
+  空图表。engine 用 `add_chart_with_options` 在选区右侧/下方寻找空位，
+  生成真实 chart part 与 embedded workbook；插入后立即选中新 chart，
+  anchor/frame 不遮挡选区，操作可 undo/redo，保存/重开后 categories、
+  series/values 与 anchor 逐项一致。
+- **图表删除与选中**：点击 chart frame 可选中（不参与 cell range 选择），
+  `删除图表` 只删除对应 chart part/anchor，不改动任何 cell 数据；删除是
+  一个 undo snapshot，undo/redo 与保存/重开均覆盖。M3 不承诺拖拽移动/缩放
+  chart；未实现该交互，因此不存在未记录的 frame 变更路径。
+- **条件格式读取与渲染**：engine 从每个 worksheet 的
+  `get_conditional_formats()` 读取规则，支持 dataBar、3-colorScale、
+  iconSet 与 cellIs；其他 type 保留为 `ConditionalUnsupported` 并显示
+  `!`/诊断，不丢弃规则。range 解析成 `MoCellRange` 并只在范围内生效；
+  dataBar 按 min/max 归一化画条；colorScale 在 min/mid/max 色之间插值；
+  iconSet 按阈值分 3 档显示红/黄/绿离散符号；cellIs 支持
+  greaterThan/lessThan/equal/between 等基础比较，并用
+  `new_conditional_style`/`get_style` 解析 dxf 的真实填充/字体颜色/粗体/
+  斜体/字号。绘制顺序为 cell 默认 fill → CF fill/bar/icon →
+  cell 文本 → grid line，最后图表与表头；与选中框、冻结线不冲突。
+- **条件格式面板**：`条件格式` 面板对当前选区提供 Data Bar（默认蓝条）、
+  红-黄-绿 Color Scale、三级 Icon Set，以及 cellIs 的
+  `大于/小于/等于/介于` + 阈值/上限/填充/字体输入。应用通过
+  `set_conditional_format` 写回真实 XLSX，`清除` 用
+  `unset_conditional_format`；同 range 新规则按上游顺序追加，不静默覆盖
+  已有规则，清除只移除与所选范围重叠的规则而保留其他 range。应用/清除各
+  一个 undo snapshot；保存/重开后规则仍可读并重新渲染，未编辑的普通样式
+  与其他 range 规则不被整表重写。
+- **冻结窗格**：engine 读取 `Worksheet::get_panes()`：freeze=true 时把
+  x_split/y_split 映射为 `MoFreezePanes.frozen_cols/frozen_rows`，保留
+  top_left_cell/active_pane/selection；split 模式保留但显示“仅支持冻结”
+  诊断。`冻结窗格` 面板提供冻结当前行以上/当前列以左/冻结到当前单元格/
+  取消冻结，使用 `Panes::with_values` + `Worksheet::set_panes` 写回真实
+  panes。渲染、命中、范围选择、编辑与图表定位使用冻结感知的
+  `cell_rect_frozen`/`visible_range_frozen`/`hit_test_cell_frozen`/
+  `clamp_scroll_frozen`；冻结行列固定且不重复绘制。冻结/取消可 undo/redo，
+  保存/重开后 top-left cell 与行列数一致，状态栏显示
+  `冻结 R 行 / C 列`。
+- **状态与历史**：worksheet DTO 上的 `charts` 是独立列表（不塞进 cell
+  value），`conditional_formats` 与 `freeze_panes` 挂在 sheet 上。所有 M3
+  修改走现有 app 命令，进入有界 50 步 undo/redo；保存/重开后
+  chart/CF/freeze DTO 逐项一致。顶部 `插入图表`、`条件格式`、`冻结窗格`
+  入口使用折叠面板，状态栏显示选区、dirty、chart 数量/诊断、条件格式数量、
+  冻结行列数与其他 M1/M2 状态。
+
+M3 的证据 fixture 为 `fixtures/mooffice-sheet-m3.xlsx`（`tools/xlsx_fixture/`
+生成）：真实 Col chart（2 categories × 2 series，`A2:A3`/`B2:C3`）、Line
+chart（3×1，`A6:A8`/`B6:B8`）、Pie chart（4 categories，`A11:A14`/
+`B11:B14`）、dataBar/colorScale/iconSet/cellIs 各一条规则、冻结 1 行+1 列，
+并保留 M0/M1/M2 的 CJK、公式、数字格式、样式与多 sheet。native 测试覆盖
+chart kind/series range/跨表/损坏 range 诊断、四种 DTO 渲染非空像素、
+按选区插入/删除 chart、undo/redo、保存重开、CF 读/渲染/应用/清除/重开、
+多规则与 unsupported 保留、freeze 读取/设置/取消/重开/滚动与编辑坐标，以及
+三编辑器切换与默认 MoSlide 回归。
+
 ### MoSheet M2
 
 - **打开即重算**：`engines/xlsx/` 在 load 时遍历所有 sheet 的**实际使用
@@ -376,9 +472,10 @@ DOCX 经 native `render_docx` + `render_pdf` 生成。截图由
 - **引用边界**：若仍有公式引用待重命名的工作表，M2 **拒绝重命名**并在状态栏
   提示“仍有公式引用”，不会静默制造 `#REF!`。未被任何公式引用的表可以安全
   重命名。该限制在 UI 与 README 可见。
-- **不做的范围**：M2 不扩展 mbtexcel 的 300+ 函数集合、不做公式复制时的相对
-  引用平移、不实现 3D/外部引用、图表、透视表、条件格式、数据验证、冻结窗格、
-  图片/批注、打印或原生文件对话框。上述限制不会用静态缓存或空白静默伪装。
+- **不做的范围**：M2 本身不扩展 mbtexcel 的 300+ 函数集合、不做公式复制时的
+  相对引用平移、不实现 3D/外部引用、透视表、数据验证、图片/批注、打印或
+  原生文件对话框；图表、条件格式与冻结窗格已在后续 M3 交付。上述限制不会用
+  静态缓存或空白静默伪装。
 
 ### MoSheet M1（回归保留）
 
@@ -639,7 +736,20 @@ MOUI_SKIA_STUB_MODE=build moon test \
   --target native
 ```
 
-native 测试门禁结果为 **157 passed / 0 failed**。MoSlide M3 新增覆盖包括：
+native 测试门禁结果为 **179 passed / 0 failed**。MoSheet M3 新增覆盖包括：
+`Worksheet::charts()` 的 anchor/XML/EMU frame 与
+`chart_kinds`/`chart_series`/`chart_title` 跨包读取、同表/跨表 `c:f` →
+cell range 的 categories/values 映射、非数值/空值/超限点与 unsupported
+chart/损坏 XML 的诊断保留、Col/Bar（多系列/负值）/Line（折线+点）/Pie
+（扇区+category legend）DTO-only 渲染命令非空、chart frame 的滚动/冻结
+裁剪；按选区插入 Col/Bar/Line/Pie、插入无数值拒绝且不写 history、插入/
+删除 chart 的 undo/redo、保存/重开 categories/series/anchor 一致、删除
+不影响相邻 cell；dataBar/colorScale/iconSet/cellIs 的读取/阈值/颜色/
+填充/字体渲染、按选区应用/清除/undo/redo/重开、同 range 追加不覆盖
+其他 range、unsupported 规则保留诊断；freeze 1×1 与 C5 4×2 的读取/
+设置/取消/重开、top-left/行列数、滚动/点击/编辑坐标与状态栏；50 步历史
+上限；以及 app 三编辑器切换与默认 MoSlide、MoSlide M3/MoWrite M2/M0/M1
+回归。MoSlide M3 覆盖包括：
 chart slide relationship → chart part 映射、bar/line/pie 的 plot kind 与
 literal/cache/ref 数据提取、idx 排序、unsupported 图表保留 frame 与可读诊断、
 损坏 chart part 不导致整份 deck 打开失败；bar/line/pie DTO-only 渲染产生
@@ -882,6 +992,38 @@ anchor 后用两个 `Shift+ArrowUp` 和三个 `Shift+ArrowLeft` 扩展到 `A3:D5
 产物 SHA-256 为
 `3c8c9ef714b913e402cfa8a0a02cc8bbfce7bc93ad469334846d561b9e9ae27d`。
 
+MoSheet M3：
+
+```sh
+ROOT="$PWD"
+CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+export MOUI_SKIA_SKIA_INCLUDE="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package"
+export MOUI_SKIA_SKIA_LIB_DIR="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64"
+export MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0
+export MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm'
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+  moui agent screenshot --project "$ROOT" --app tools/screenshot_sheet_m3 \
+    --out docs/images/mosheet-m3.png --width 1080 --height 720 --scale 2.0 --json
+```
+
+本机复用已校验的 Skia release/stub、同工具链 stub 与本地 `libvulkan.so` 链接
+别名，offscreen 路径成功生成 `docs/images/mosheet-m3.png`（2160×1440，
+`renderer=skia`，`diagnostics=[]`），重复运行 SHA-256 相同。截图 app 通过公开
+`Msg`/`update` 加载 `fixtures/mooffice-sheet-m3.xlsx`，选中 M3 sheet（`4/4`），
+anchor `B2` 后扩展到 `C3`，打开条件格式面板并缩放到 90%。OCR 确认
+`双系列柱状图`、图例 `一月/二月`、条件格式面板阈值/填充/字体、
+`图表 3 · 条件格式 4 · 冻结 1 行 / 1 列` 与状态栏选区/dirty/撤销/缩放；
+像素检查确认真实 Col series 蓝 `#2978D6` 72761 px、橙 `#ED6E2E` 61768 px、
+cellIs 填充 `#FFC7CE` 5608 px、冻结线 `#81B6F2` 1587 px，以及
+selection/range 蓝 `#CCE6FF` 24259 px / `#DFECFC` 3637 px。原始 JSON 见
+[`docs/evidence/mosheet-m3-screenshot-skia.json`](docs/evidence/mosheet-m3-screenshot-skia.json)，
+尺寸/哈希/OCR/像素检查见
+[`docs/evidence/mosheet-m3-screenshot-checks.txt`](docs/evidence/mosheet-m3-screenshot-checks.txt)。
+产物 SHA-256 为
+`5f6cee1217b9f20a2a62c5e2127f9e5206b088fae1f39ef7103be19ab777ffef`。
+
 ### 往返验证
 
 - MoSlide M3 adapter 测试逐张解析 checked-in demo 的第 3/4/5 页，断言 chart
@@ -1067,11 +1209,29 @@ full-fidelity XLSX 编辑。
   结构编辑都会重新分页，页面切换不重建文档；未映射回源段落的 glyph run 不
   高亮、不伪造归属。上游 `DocxError` 会转成可读状态栏错误，不吞掉；表格 cell
   编辑与未知 ZIP part 的保留有逐字节测试，但不声明完整 DOCX fidelity。
-- MoSheet（M1/M2）只支持单个矩形范围；不实现多范围选择、行列批量 resize、行列
-  插入删除、freeze panes、自动列宽、条件格式、图表/pivot table、合并单元格
-  编辑或完整格式对话框。`A10:C10` 等 merged ranges 只在 DTO 中保留为只读
-  元数据并随上游保存；M1 不提供 merge/unmerge 编辑，命中和绘制仍按普通 cell
-  处理。
+- MoSheet（M1/M2/M3）只支持单个矩形范围；不实现多范围选择、行列批量 resize、
+  行列插入删除、自动列宽、pivot table、合并单元格编辑或完整格式对话框。
+  M3 已增加图表、条件格式与冻结窗格，但只覆盖下文列出的子集。`A10:C10` 等
+  merged ranges 只在 DTO 中保留为只读元数据并随上游保存；不提供
+  merge/unmerge 编辑，命中和绘制仍按普通 cell 处理。
+- MoSheet M3 图表只支持 Col/Bar/Line/Pie；chartEx、SmartArt、3D/散点/气泡/
+  股票图、组合图及其他 plot 类型保留 anchor/frame 与原始 chart part，显示
+  “暂不支持此图表类型”占位与诊断，不崩溃、不丢 chart、不渲染假数据。不支持
+  图表样式、数据标签、趋势线的完整保真；不做拖拽移动/缩放 chart。图表数据
+  来自真实 cell range，跨表 `c:f` 仅限同一 workbook；缺失 sheet/range 或
+  损坏 XML 保留可读诊断，不影响其他 sheet/cell。
+- MoSheet M3 条件格式只支持 dataBar、colorScale、iconSet 与基础 cellIs 比较
+  （大于/小于/等于/介于等）；完整条件格式公式引擎、formula-based rule、
+  top/bottom、above-average、日期/文本规则等不实现，遇到 unsupported type
+  保留规则与诊断。本依赖版本的 `set_conditional_format` 为 append-only
+  写入，同 range 新规则按上游顺序追加，不清空其他 range；面板明确显示
+  “新规则按上游顺序追加；清除会移除所选范围覆盖的规则”。cellIs style id
+  无法解析时退回内置强调色，并在诊断中可见。
+- MoSheet M3 冻结窗格只支持 freeze panes；split panes（窗口分割）保留原始
+  panes/DTO 并显示“仅支持冻结”诊断，不承诺可编辑。冻结行列数按真实
+  x_split/y_split 写入；测试覆盖 fixture 的 1 行/1 列与 C5 的 4 行/2 列，
+  并回归滚动/点击/范围选择/编辑坐标。不实现冻结窗格拖拽调整、打印区域或
+  页面布局。无原生文件对话框、打印、PDF 导出或媒体/透视表/切片器编辑。
 - 剪贴板公式按原始文本复制，**不做相对引用翻译**；不复制样式，粘贴保留目标
   cell 原有格式。系统 TSV 优先用于跨应用文本粘贴，进程内 typed 矩阵用于保真
   空值/数值/布尔/公式；仅 Linux native 入口接入了真实系统剪贴板，macOS、
@@ -1110,7 +1270,7 @@ full-fidelity XLSX 编辑。
 GitHub Actions 在 push/PR 上安装 pinned MoonBit 工具链，设置
 `MOUI_SKIA_DISABLE_PREBUILD_SKIA=1`，依次运行 native `moon check --deny-warn`、
 wasm-gc check、八个 headless 包的 native `moon test`（含
-`moui-mbt/mooffice_pdf_export`，本 PR 为 157 个测试）与 `moon fmt --check`。
+`moui-mbt/mooffice_pdf_export`，本 PR 为 179 个测试）与 `moon fmt --check`。
 工作流沿用 M0/M1 的既有 CI 并扩展测试包；CI 不打开原生窗口、不运行 offscreen
 Skia 截图。Linux runner 会安装 Wayland/X11/headless window build 依赖；真实
 Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测试是主要
@@ -1118,15 +1278,17 @@ Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测�
 
 ## English Summary
 
-MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1/M2, MoSheet
-M0/M1/M2, and MoWrite M0/M1/M2 are merged. MoWrite M2 was merged by PR #9 at
-`6103c919eac7e6664a33f50e5a68084a0f5fe46f`. The current baseline is
-`main@6103c919`, and the default startup remains MoSlide. This
-`wzzc-dev/mooffice-moslide-m3` PR delivers **MoSlide M3** in the same shell:
-real bar/line/pie chart parts with slide-relationship mapping and DTO-only
-rendering, chart insert/rebuild with embedded workbooks and editable
-categories/series, typed Fade/Push/Wipe transitions, and plain-text speaker
-notes, all with 50-step undo/redo and save/reopen round-trips.
+MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1/M2/M3, MoSheet
+M0/M1/M2, and MoWrite M0/M1/M2 are merged. MoSheet M2 was merged by PR #8 at
+`df03fae995b28787c2fb36d232f4c6d888009234`, MoWrite M2 by PR #9 at
+`6103c919eac7e6664a33f50e5a68084a0f5fe46f`, and MoSlide M3 by PR #10 at
+`1d9842f2126de8ee20461a6f54f887f6d65a5b10`. The current baseline is
+`main@1d9842f2`, and the default startup remains MoSlide. This
+`wzzc-dev/mooffice-sheet-m3` PR delivers **MoSheet M3** in the same shell:
+real XLSX chart parts with `c:f`→cell mapping and DTO-only rendering,
+selection-based chart insert/delete, dataBar/colorScale/iconSet/basic-cellIs
+conditional formats, frozen panes, 50-step undo/redo, and save/reopen
+round-trips.
 
 `engines/pptx` remains the only package importing `@pptx`, `@chart`, `@notes`,
 or `pagelayout`; `MoChart` carries kind/title/categories/series/frame/
@@ -1143,6 +1305,27 @@ old part removed when unreferenced), but explicitly reset PowerPoint chart
 styles. PDF export keeps the non-chart deck working and returns a precise
 `Unsupported` graphic-frame error for chart/table decks without writing a
 partial PDF. Animation XML remains non-editable until M4.
+
+MoSheet M3 keeps `engines/xlsx` as the only package importing `@mbtexcel`,
+`@mbtexcel/inspect`, or upstream `@xlsx` types. `Worksheet::charts()` provides
+each chart's anchor/XML/drawing frame; `chart_kinds`/`chart_series`/
+`chart_title` identify Col/Bar/Line/Pie and the `c:f` categories/values
+ranges, which the engine resolves within the same workbook and reads
+cell-by-cell. Text/numeric categories and numeric values (missing points stay
+`present=false`) become `MoSheetChart`; unsupported charts and corrupt XML
+keep their frame with a readable diagnostic. Selection-based insertion uses
+`add_chart_with_options` to produce real chart parts and embedded workbooks,
+and deletion uses `delete_chart` without touching cell data.
+`MoConditionalFormat` resolves dataBar/colorScale/iconSet/basic-cellIs rules
+and dxf fill/font into MoOffice DTOs; `MoFreezePanes` keeps frozen rows/cols,
+top-left cell and selection. The DTO-only renderer draws charts above cells
+but below headers, uses freeze-aware coordinates for scroll/hit/edit, and
+paints conditional fills before cell text. Apply/clear and freeze changes are
+50-step undoable and save/reopen-stable; same-range CF rules append in
+upstream order while other ranges are preserved. Known limits are
+Col/Bar/Line/Pie only, no chart style/data-label/trendline fidelity or chart
+drag/resize, the basic conditional-format subset, unsupported split panes,
+native-only XLSX I/O under wasm-gc, and no native file dialog, print, or PDF.
 
 MoWrite M2 remains regression-covered: real table DTOs and pagelayout
 geometry, table-cell selection and run-level text/format editing with splice
@@ -1171,17 +1354,20 @@ including the edited cell), and `pdftoppm` (1224x1584 page with real image/
 border pixels). The wasm-gc stub has the same DTO/API shape but reports
 "PDF 导出仅 native" instead of faking success.
 
-The eight-package native headless gate passes 157/157 tests; native and
+The eight-package native headless gate passes 179/179 tests; native and
 wasm-gc `moon check --deny-warn` and `moon fmt --check` pass. The real
-2160x1440 offscreen Skia capture has `renderer=skia`, `diagnostics=[]`, and
-SHA-256 `a8a8120a2739b3ba5a56fafa07ef4ced1db57c36572cde524d3b0e8c94b8ff09`,
-with evidence in `docs/evidence/moslide-m3-screenshot-skia.json` and
-`docs/evidence/moslide-m3-screenshot-checks.txt`. Known limits are M3 chart
-types limited to bar/line/pie, chart rebuild style reset, graphic-frame PDF
-unsupported, and non-editable animation XML; M2 table editing without
-row/column/merge/width editing, read-only merged-cell geometry, read-only
-images without insert/replace/crop/floating placement, only PNG/JPEG raster
-support, native-only DOCX I/O and PDF export under wasm-gc, and no claim of
-full DOCX/PDF fidelity. MoSlide M0/M1/M2, MoSheet M0/M1/M2, and MoWrite M0/M1/M2
-remain regression-covered. The PR is open for owner review and must not be
-merged by the worker.
+2160x1440 MoSheet M3 offscreen Skia capture has `renderer=skia`,
+`diagnostics=[]`, and SHA-256
+`5f6cee1217b9f20a2a62c5e2127f9e5206b088fae1f39ef7103be19ab777ffef`,
+with evidence in `docs/evidence/mosheet-m3-screenshot-skia.json` and
+`docs/evidence/mosheet-m3-screenshot-checks.txt`. Known limits are MoSheet
+chart types limited to Col/Bar/Line/Pie, no chart style/data-label/trendline
+fidelity or drag/resize, the basic conditional-format subset, unsupported
+split panes, and no native XLSX I/O under wasm-gc, native file dialog, print,
+or PDF; MoSlide M3 limits remain bar/line/pie, chart rebuild style reset,
+graphic-frame PDF unsupported, and non-editable animation XML; MoWrite M2
+limits remain no row/column/merge/width editing, read-only merged-cell
+geometry, read-only images, PNG/JPEG only, native-only DOCX/PDF under
+wasm-gc, and no full DOCX/PDF fidelity. MoSlide M0/M1/M2/M3, MoSheet
+M0/M1/M2/M3, and MoWrite M0/M1/M2 remain regression-covered. The PR is open
+for owner review and must not be merged by the worker.

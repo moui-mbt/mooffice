@@ -1,27 +1,29 @@
-# MoOffice 架构（MoSlide M3 + MoSheet M2 + MoWrite M2）
+# MoOffice 架构（MoSheet M3 + MoSlide M3 + MoWrite M2）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0/M1/M2、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 已合并到 `main`；
-MoWrite M2 由 PR #9 合并到
-`6103c919eac7e6664a33f50e5a68084a0f5fe46f`。当前工作基线为
-`main@6103c919`。当前分支 `wzzc-dev/mooffice-moslide-m3` 交付 **MoSlide M3**：
-真实 bar/line/pie chart part 读取与关系映射、MoOffice-owned `MoChart` DTO 与
-DTO-only 渲染、图表插入/数据编辑、typed Fade/Push/Wipe 切换、纯文本演讲者
-备注，以及 chart/table graphic frame 的精确 PDF `Unsupported` 边界。
-MoSlide M0/M1/M2、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 行为保持不变，且
-不带参数启动仍默认加载 MoSlide。
+MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 已合并到 `main`；
+MoSheet M2 由 PR #8 合并到
+`df03fae995b28787c2fb36d232f4c6d888009234`，MoWrite M2 由 PR #9 合并到
+`6103c919eac7e6664a33f50e5a68084a0f5fe46f`，MoSlide M3 由 PR #10 合并到
+`1d9842f2126de8ee20461a6f54f887f6d65a5b10`。当前工作基线为
+`main@1d9842f2`。当前分支 `wzzc-dev/mooffice-sheet-m3` 交付 **MoSheet M3**：
+真实 XLSX chart part 读取与 `c:f` → cell range 映射、MoOffice-owned
+`MoSheetChart`/`MoConditionalFormat`/`MoFreezePanes` DTO、DTO-only 图表/
+条件格式/冻结窗格渲染与编辑、按选区插入真实图表，以及 50 步 undo/redo 与
+保存重开。MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 行为
+保持不变，且不带参数启动仍默认加载 MoSlide。
 
 ## 分层
 
 ```text
 app/                       共享 TEA model/update/view；只依赖 MoOffice DTO
 editors/moslide/           幻灯片自绘 renderer、命中测试、handle、缩略图
-editors/mosheet/           虚拟表格 metrics/viewport、范围命中、grid paint、resize
+editors/mosheet/           虚拟表格 metrics/viewport、范围命中、grid paint、resize、M3 DTO overlay
 editors/mowrite/           DOCX 页面 viewport、文本/表格 cell 命中、纸张/文字/表格/图片绘制
 engines/pptx/              pptx/chart/notes 适配器；拥有 MoOffice DTO、图表/媒体解析与编辑/保存
 engines/pdf_export/        native-only PPTX→PDF seam，拥有 FontRegistry 接线
 engines/pdf_export_stub/   wasm-gc 同形 PDF API，明确返回 native-only
-engines/xlsx/              xlsx 适配器；唯一接触 moonbitlang/mbtexcel 的 native 包
+engines/xlsx/              xlsx 适配器；唯一接触 moonbitlang/mbtexcel + inspect 的 native 包，拥有 M3 DTO
 engines/xlsx_stub/         wasm-gc 同形 DTO 预览适配器，不执行 XLSX I/O
 engines/docx/              docx2html/pagelayout 的唯一 native 边界；表格/图片 DTO、splice 与 PDF
 engines/docx_stub/         wasm-gc 同形 DTO 预览适配器，不执行 DOCX I/O
@@ -39,6 +41,7 @@ tools/screenshot_moslide_m3/ MoSlide M3 图表/切换/备注截图状态
 tools/screenshot_sheet_m0/ MoSheet M0 截图状态
 tools/screenshot_sheet_m1/ MoSheet M1 截图状态
 tools/screenshot_sheet_m2/ MoSheet M2 截图状态（公式/格式/工作表）
+tools/screenshot_sheet_m3/ MoSheet M3 图表/条件格式/冻结截图状态
 tools/screenshot_mowrite_m0/ MoWrite M0 截图状态
 tools/screenshot_mowrite_m1/ MoWrite M1 截图状态
 tools/screenshot_mowrite_m2/ MoWrite M2 表格/图片/cell 编辑/PDF 截图状态
@@ -53,6 +56,7 @@ core/                      （后续）session、共享命令总线、undo/autos
 platform entrypoint -> app -> editors/moslide -> engines/pptx -> moonbitlang/pptx + chart/notes + ooxml/opc
                     -> app -> engines/pdf_export -> pagelayout/pptx + pagelayout/pdf
                     -> editors/mosheet -> engines/xlsx  -> moonbitlang/mbtexcel
+                    -> engines/xlsx -> moonbitlang/mbtexcel/inspect（chart XML 解析）
                     -> editors/mowrite -> engines/docx  -> docx2html/pagelayout + pagelayout/pdf
 ```
 
@@ -845,6 +849,175 @@ passthrough 保留，不提供任意 custom format 编辑器。公式栏与编�
   不保证；正常使用范围在上限内时结果完整。依赖图的细粒度失效是后续里程碑，
   不是 M2 已承诺能力。
 
+## MoSheet M3 chart / conditional-format / freeze 边界
+
+### Chart part → XML inspect → c:f → cell values
+
+`engines/xlsx` 是唯一允许 import `moonbitlang/mbtexcel`、
+`moonbitlang/mbtexcel/inspect` 与上游 `@xlsx` 的包。chart 的读取 path 为：
+
+1. `Worksheet::charts()` 返回该 worksheet 的 `Chart` 列表。engine 只读取
+   `reference`、`xml`、`offset_x/y`、`width_emu/height_emu` 与
+   `drawing_frame_is_canonical()`；上游 `Chart` 类型不离开 engine。
+   `reference` 由 `inspect::parse_range` 解析成 1-based anchor row/col；
+   `width_emu/height_emu / 9525` 换算为 96-DPI 像素，offset 叠加到 anchor
+   上，`MoSheetChartFrame` 同时保存 `grid_left_px/grid_top_px` 作为诊断/
+   初始定位。editor 不使用这些绝对值直接绘制，而是用当前 `SheetMetrics` +
+   zoom 重新投影 anchor；保存/重开不依赖缓存像素坐标。
+   `drawing_frame_is_canonical()` 在 spike 中确认可跨包调用；M3 的 DTO 只
+   建模公开 frame 几何，不承诺保留自定义对象名/alt text/lock 等非规范
+   drawing-frame 元数据。
+2. `@mbtexcel/inspect::chart_kinds(xml)` 读取 plot 标签。`barChart` →
+   Col 或 Bar（按 `barDir`），`lineChart` → Line，`pieChart` → Pie；其他
+   （3D/散点/气泡/股票/chartEx 等）→ `MoSheetChartUnsupported(label)`，
+   仍保留 anchor/frame。
+3. `chart_series(xml)` 返回每个系列的 `c:f` categories/values 范围与 name；
+   `chart_title(xml)` 返回标题 literal。`c:f` 只在 engine 内解析为
+   sheet name + A1 range，允许同 workbook 内的跨 sheet 引用；缺失 sheet、
+   命名范围或不可解析 range 不抛穿到 app，而是保留 chart 并合并可读
+   diagnostic。裸 literal 不被误当成 cell range。
+4. categories 按 range 逐 cell 读取，文本/数值都能显示；values 只接受
+   数值（空值/文本/布尔/错误/非有限数保留为 `present=false`，绘制时跳过），
+   最多 256 个点、32 个系列；超过上限或跳过点数会进入 diagnostic。
+5. chart XML 损坏时 `inspect` 的失败被 engine 捕获；anchor/frame 仍进入
+   DTO，其他 sheet/cell 不受影响。图表列表挂在 `MoSheet.charts`，绝不写入
+   任何 cell 的 value/display。
+
+图表写入使用同一边界：
+
+- `add_chart_with_options(reference, ChartOptions)` 由
+  `MoWorkbook::insert_chart_from_selection` 调用。选区第一行若含文本则作为
+  series 标签；第一列若含文本则作为 categories；其余数值列成为 series。
+  至少一个数值列，否则返回可读错误且 app 不 push history。anchor 由 app
+  在选区右侧/下方寻找空位（不遮挡选区），engine 写入真实 chart part、
+  embedded workbook、relationship 与 drawing anchor；新 chart 立即刷新 DTO
+  并被选中。
+- `delete_chart_at` 调用 `Worksheet::delete_chart(cell)`，只删对应
+  chart/anchor；cell 数据、相邻 cell 与其他 chart 不变。删除/插入都走 app
+  的 50 步 snapshot 历史。
+- 图表类型写回只映射 Col/Bar/Line/Pie；Unsupported 不可插入。chart 样式、
+  数据标签、趋势线等不进入 DTO，不承诺保真。
+
+### MoOffice-owned DTO
+
+`MoSheetChart` 是 chart 的唯一跨包表示：
+
+```text
+MoSheetChart {
+  kind: MoSheetChartKind(Col|Bar|Line|Pie|Unsupported(label))
+  title: String?
+  categories: Array[String]
+  series: Array[MoSheetChartSeries{ label, values, present }]
+  frame: MoSheetChartFrame{ anchor, offset_x/y, width_px/height_px,
+                            grid_left_px/grid_top_px }
+  source_ranges: Array[String]
+  diagnostic: String?
+}
+```
+
+`MoConditionalFormat` 不携带 `dxfId`、`ConditionalFormatOptions` 或 style
+对象；它已经包含 editor 需要的解析结果：
+
+```text
+MoConditionalFormat {
+  range: String; ranges: Array[MoCellRange]
+  kind: DataBar|ColorScale|IconSet|CellIs|Unsupported(label)
+  thresholds: Array[MoConditionalThreshold{kind,value}>
+  colors: Array[String]          // 6 位 RGB hex
+  icon_style: String?
+  operator: ConditionalGreaterThan|LessThan|Equal|Between|... 
+  values: Array[String]
+  fill_hex/font_color_hex: String?
+  font_bold/font_italic/font_size_pt
+  diagnostic: String?
+}
+```
+
+`MoFreezePanes` 保存 `frozen_rows/frozen_cols/top_left_cell/active_pane/
+selection`、`split_mode` 与 diagnostic。`MoPaneSelection` 保留上游
+`sqref/active_cell/pane`。三个 DTO 都挂在 `MoSheet` 上：
+`charts`、`conditional_formats`、`freeze_panes`；app 的 `SheetState` 只持有
+`MoWorkbook`/这些 DTO 与 UI 状态，不接触 `@xlsx.Chart`、`Panes`、
+`ConditionalFormatOptions` 或 XML 类型。
+
+### DTO-only renderer 与绘制顺序
+
+`editors/mosheet/grid_m3.mbt` 的输入只有 `MoSheet`/`MoSheetChart`/
+`MoConditionalFormat`/`MoFreezePanes` 与 `SheetMetrics`/`GridViewport`：
+
+- `chart_rect_local` 用 `cell_rect_frozen` 重新定位 anchor，再叠加
+  `offset*zoom` 与 `width_px/height_px*zoom`；滚动与 zoom 不重新读取 XLSX。
+  Col/Bar 按 series 分组、支持多 series 与负值基线；Line 画折线 + 数据点；
+  Pie 用 series[0] values 画扇区并用 categories 画 legend。坐标轴/网格/
+  legend/标题使用固定 palette，不出现空白占位图。
+- 每个 chart 在绘制前 `push_clip` 到 frame 与可用区域的交集；anchor 在滚动区
+  的 chart 裁到 `scroll_area`，不会画到冻结表头；anchor 在冻结带的 chart
+  裁到 `content`。行列头最后绘制，因此始终覆盖 chart 的越界部分。
+- 每个 cell 的绘制顺序为：cell 默认 fill（及 M1/M2 样式）→ conditional
+  format fill/dataBar/colorScale/iconSet/cellIs fill → cell 文本（cellIs 的
+  font color/bold 覆盖文本）→ grid line。selection overlay 与 active-cell
+  frame 在 cell/chart 之后绘制，最后是 headers 与 freeze line；这样条件格式
+  不会遮住文本，selection/freeze 仍可辨认。
+- `MoSheetChart` 的 `present=false` 点不会画折线/柱子；Unsupported 显示
+  “暂不支持此图表类型”可读卡片与 `!`/诊断，不崩溃、不丢 anchor。
+  Pie legend 按 categories（不是 series label）；Line/Col/Bar legend 按
+  series label。
+
+### Conditional-format 读取、写回与不覆盖语义
+
+engine 读取 `Worksheet::get_conditional_formats()` 的
+`Map[String, Array[ConditionalFormatOptions]]`，按 upstream 顺序建立
+`Array[MoConditionalFormat]`。dataBar/3-colorScale/iconSet/cellIs 被映射为
+对应 kind；未知 type 保留 `Unsupported(label)` 与 diagnostic。range 在
+engine 内解析为 `MoCellRange` 数组；cellIs 的 dxf style 用
+`Workbook::new_conditional_style` + `get_style` 解析为实际 fill/font。
+
+app 的 `条件格式` 面板只发 MoOffice request：
+`MoApplyDataBar`、`MoApplyColorScale`、`MoApplyIconSet`、
+`MoApplyCellIs`。engine 的 `set_conditional_format_range` 把它翻译为
+`ConditionalFormatOptions`，调用 `Worksheet::set_conditional_format`；
+该依赖版本是 append-only 写入，因此同 range 新规则按 upstream 顺序追加，
+其他 range 规则不丢失。`clear_conditional_formats_range` 调用
+`unset_conditional_format`，只移除与所选范围重叠的规则；不会整表重写样式。
+每次 apply/clear 在 app 侧是一个 undo snapshot，保存后重新读取规则并重绘。
+
+### Freeze 坐标与滚动模型
+
+engine 读取 `Worksheet::get_panes()`：`freeze=true` 时
+`x_split/y_split` 映射为 `MoFreezePanes.frozen_cols/frozen_rows`；
+`top_left_cell/active_pane/selection` 原样保留。`split_mode`（非 freeze）
+保留 DTO 并显示“仅支持冻结”诊断，M3 不编辑 split panes。
+`set_freeze_panes` 用 `Panes::with_values(freeze=true, x_split=cols,
+y_split=rows, top_left_cell, active_pane)` 写回；`clear_freeze_panes` 写
+`Panes::new()`。
+
+editor 的坐标模型使用：
+
+- `cell_rect_frozen`：冻结列/行的 cell 固定在
+  `header + metrics.col_left/row_top`，非冻结 cell 再减
+  `viewport.scroll_x/scroll_y`；
+- `visible_range_frozen`：从冻结宽度/高度之后的滚动区起点计算首个可见
+  cell，保证冻结带不被重复绘制；
+- `hit_test_cell_frozen`：先判断点击是否落在冻结带，再决定是否加回
+  scroll offset；
+- `clamp_scroll_frozen` / `ensure_visible_frozen`：滚动上限与
+  selection/edit 的可见性使用同一 frozen offset，图表 anchor 的
+  `chart_rect_local` 也复用 `cell_rect_frozen`。
+
+因此滚动、点击、范围选择、编辑和 chart 定位都使用非冻结区可视坐标；冻结
+行列保持固定，不重复绘制，也不会让编辑坐标错位。freeze 修改与 chart/CF
+一样进入 50 步历史；保存/重开后 panes 与 top-left cell 一致。
+
+### UI/状态隔离
+
+app 的 `SheetState` 增加 chart/CF/freeze 的 panel、draft、selection 与
+snapshot 状态；MoSlide 的 `Model` 顶层 chart/transition/notes 状态和
+MoWrite 的 `WriteState` 页面/表格状态不共享。切换 MoSlide/MoSheet/MoWrite
+只切当前 workspace，各编辑器的 DTO、dirty、save path、selection 与
+undo/redo 历史互不影响。M3 工具栏与折叠面板只发 `Msg`，view 不直接修改
+DTO；状态栏的 chart 数/诊断、条件格式数、冻结行列数与选区/dirty 同属
+MoSheet 状态。
+
 ## wasm-gc seam
 
 `moonbitlang/mbtexcel@0.4.1`、DOCX 依赖链与 `pagelayout/pdf` 都不提供本轮可
@@ -925,6 +1098,36 @@ before layout and returns a precise `Unsupported` without writing a partial
 PDF, while the preserved non-chart M2 deck still exports natively. Animation
 XML remains non-editable until M4.
 
+MoSheet M3 keeps `engines/xlsx` as the only package importing `@mbtexcel`,
+`@mbtexcel/inspect`, or upstream `@xlsx` types. Charts stay in
+`MoSheet.charts`, never in cell values. `Worksheet::charts()` supplies the
+anchor, XML and drawing frame; `chart_kinds`/`chart_series`/`chart_title`
+extract Col/Bar/Line/Pie, series labels and `c:f` ranges; each range is
+resolved inside the same workbook and read cell-by-cell, with text/numeric
+categories and numeric values only (`present=false` for missing/non-numeric
+points). Unsupported chart types and corrupt XML keep their anchor/frame and a
+readable diagnostic. `add_chart_with_options`/`delete_chart` back
+selection-based insert/delete, producing real chart parts and embedded
+workbooks while leaving cell data untouched.
+
+`MoConditionalFormat` carries range/kind/thresholds/colors/icon style/operator/
+values and dxf-resolved fill/font, never an upstream conditional-format or
+style object; `MoFreezePanes` carries frozen rows/cols, top-left cell, active
+pane, selection and the split diagnostic. The DTO-only renderer in
+`editors/mosheet/grid_m3.mbt` draws charts, dataBars/colorScales/iconSets/
+cellIs, clipping charts to the scroll area and painting them above cells but
+below headers. Conditional fills are applied after the normal cell fill and
+before cell text; selection/freeze lines and headers are last. Freeze-aware
+`cell_rect_frozen`, `visible_range_frozen`, `hit_test_cell_frozen`,
+`clamp_scroll_frozen` and `ensure_visible_frozen` keep scroll/click/edit/chart
+coordinates consistent without duplicating frozen bands. Conditional-format
+writes are append-only per range, clear only overlapping coverage, and insert/
+delete/apply/clear/freeze changes all use 50-step undo and save/reopen
+round-trips. Known limits are chart types limited to Col/Bar/Line/Pie, no chart
+style/data-label/trendline fidelity, no drag/resize, the conditional-format
+subset above, unsupported split panes, native-only XLSX I/O under wasm-gc, and
+no native file dialog, print, or PDF.
+
 MoSheet M2 keeps `engines/xlsx` as the only package importing
 `@mbtexcel`/`@xlsx`; app/editors consume MoOffice DTOs only. Sparse cell maps
 mean load and recalc visit actual used cells rather than the 1M×16K sheet.
@@ -970,5 +1173,5 @@ export is verified by `pdfinfo`, `pdfimages`, `pdftotext`, and `pdftoppm`,
 while the wasm-gc stub reports native-only. Known limits are no row/column/
 merge/width edits, read-only merged-cell geometry, no image insertion/
 replacement/crop/floating placement, PNG/JPEG only, and no full DOCX/PDF
-fidelity claim. MoSlide M0/M1/M2/M3, MoSheet M0/M1/M2, and MoWrite M0/M1/M2
-remain regression-covered by the 157-test eight-package native gate.
+fidelity claim. MoSlide M0/M1/M2/M3, MoSheet M0/M1/M2/M3, and MoWrite M0/M1/M2
+remain regression-covered by the 179-test eight-package native gate.
