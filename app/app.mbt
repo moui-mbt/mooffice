@@ -115,6 +115,13 @@ priv struct SheetState {
   resize_hover : @sheet_renderer.SheetResizeHit?
   clipboard : SheetClipboard?
   system_clipboard : ClipboardBridge?
+  selected_chart : Int32?
+  cf_panel_open : Bool
+  freeze_panel_open : Bool
+  cf_threshold_draft : String
+  cf_threshold2_draft : String
+  cf_fill_draft : String
+  cf_font_draft : String
 }
 
 ///|
@@ -272,6 +279,24 @@ pub(all) enum Msg {
   CancelSheetRename
   SheetSetRowHeight(Int32, Double)
   SheetSetColWidth(Int32, Double)
+  SheetInsertChart(@xlsx_engine.MoSheetChartKind)
+  SheetSelectChart(Int32)
+  SheetDeleteChart
+  SheetToggleCfPanel(Bool)
+  SheetToggleFreezePanel(Bool)
+  SheetCfThresholdDraftChanged(String)
+  SheetCfThreshold2DraftChanged(String)
+  SheetCfFillDraftChanged(String)
+  SheetCfFontDraftChanged(String)
+  SheetApplyDataBar
+  SheetApplyColorScale
+  SheetApplyIconSet
+  SheetApplyCellIs(@xlsx_engine.MoConditionalOperator)
+  SheetClearConditionalFormats
+  SheetFreezeRows
+  SheetFreezeCols
+  SheetFreezeAtCell
+  SheetUnfreezePanes
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
   SelectWriteRun(Int32, Int32)
@@ -410,6 +435,13 @@ fn empty_sheet_state() -> SheetState {
     resize_hover: None,
     clipboard: None,
     system_clipboard: None,
+    selected_chart: None,
+    cf_panel_open: false,
+    freeze_panel_open: false,
+    cf_threshold_draft: "30",
+    cf_threshold2_draft: "80",
+    cf_fill_draft: "FFC7CE",
+    cf_font_draft: "9C0006",
   }
 }
 
@@ -1389,6 +1421,93 @@ pub fn Model::sheet_used_range(self : Model) -> @xlsx_engine.MoUsedRange? {
 ///|
 pub fn Model::sheet_zoom(self : Model) -> Double {
   self.sheet_state.zoom
+}
+
+///|
+pub fn Model::sheet_charts(self : Model) -> Array[@xlsx_engine.MoSheetChart] {
+  match self.sheet_state.workbook {
+    Some(workbook) => {
+      let sheet = workbook.sheet_at(self.sheet_state.active_sheet) catch {
+        _ => return []
+      }
+      sheet.charts
+    }
+    None => []
+  }
+}
+
+///|
+pub fn Model::sheet_conditional_formats(
+  self : Model,
+) -> Array[@xlsx_engine.MoConditionalFormat] {
+  match self.sheet_state.workbook {
+    Some(workbook) => {
+      let sheet = workbook.sheet_at(self.sheet_state.active_sheet) catch {
+        _ => return []
+      }
+      sheet.conditional_formats
+    }
+    None => []
+  }
+}
+
+///|
+pub fn Model::sheet_freeze_panes(self : Model) -> @xlsx_engine.MoFreezePanes {
+  match self.sheet_state.workbook {
+    Some(workbook) => {
+      let sheet = workbook.sheet_at(self.sheet_state.active_sheet) catch {
+        _ => return @xlsx_engine.MoFreezePanes::none()
+      }
+      sheet.freeze_panes
+    }
+    None => @xlsx_engine.MoFreezePanes::none()
+  }
+}
+
+///|
+pub fn Model::sheet_selected_chart(self : Model) -> Int32? {
+  self.sheet_state.selected_chart
+}
+
+///|
+pub fn Model::sheet_cf_panel_open(self : Model) -> Bool {
+  self.sheet_state.cf_panel_open
+}
+
+///|
+pub fn Model::sheet_freeze_panel_open(self : Model) -> Bool {
+  self.sheet_state.freeze_panel_open
+}
+
+///|
+pub fn Model::sheet_cf_threshold_draft(self : Model) -> String {
+  self.sheet_state.cf_threshold_draft
+}
+
+///|
+pub fn Model::sheet_cf_threshold2_draft(self : Model) -> String {
+  self.sheet_state.cf_threshold2_draft
+}
+
+///|
+pub fn Model::sheet_cf_fill_draft(self : Model) -> String {
+  self.sheet_state.cf_fill_draft
+}
+
+///|
+pub fn Model::sheet_cf_font_draft(self : Model) -> String {
+  self.sheet_state.cf_font_draft
+}
+
+///|
+pub fn Model::sheet_chart_diagnostic_count(self : Model) -> Int32 {
+  let mut count = 0
+  for chart in self.sheet_charts() {
+    if chart.has_diagnostic() {
+      count = count + 1
+    }
+  }
+  count
 }
 
 ///|
@@ -5089,6 +5208,548 @@ fn Model::sheet_set_number_format(
 }
 
 ///|
+fn m3_chart_anchor_blocked(
+  sheet : @xlsx_engine.MoSheet,
+  row : Int32,
+  col : Int32,
+) -> Bool {
+  for chart in sheet.charts {
+    let anchor = chart.frame.anchor
+    if row <= anchor.row + 11 &&
+      row + 11 >= anchor.row &&
+      col <= anchor.col + 5 &&
+      col + 5 >= anchor.col {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn m3_find_chart_anchor(
+  sheet : @xlsx_engine.MoSheet,
+  first_row : Int32,
+  first_col : Int32,
+  last_row : Int32,
+  last_col : Int32,
+) -> (Int32, Int32)? {
+  let mut col = last_col + 1
+  while col <= sheet.col_count {
+    if !m3_chart_anchor_blocked(sheet, first_row, col) {
+      return Some((first_row, col))
+    }
+    col = col + 1
+  }
+  let mut row = last_row + 1
+  while row <= sheet.row_count {
+    if !m3_chart_anchor_blocked(sheet, row, first_col) {
+      return Some((row, first_col))
+    }
+    row = row + 1
+  }
+  None
+}
+
+///|
+fn Model::sheet_insert_chart(
+  self : Model,
+  kind : @xlsx_engine.MoSheetChartKind,
+) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "没有可插入图表的 XLSX 文档",
+          error: Some("workbook is not loaded"),
+        },
+      }
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "无法定位工作表",
+        error.to_string(),
+      )
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  let (anchor_row, anchor_col) = match
+    m3_find_chart_anchor(sheet, first_row, first_col, last_row, last_col) {
+    Some(value) => value
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "插入图表失败",
+          error: Some("选区右侧和下方都没有可用空位"),
+        },
+      }
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(self, "图表快照失败", error.to_string())
+  }
+  workbook.insert_chart_from_selection(
+    state.active_sheet,
+    kind,
+    first_row,
+    first_col,
+    last_row,
+    last_col,
+    anchor_row,
+    anchor_col,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "插入图表失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let refreshed = workbook.sheet_at(state.active_sheet) catch {
+    error =>
+      return invalid_sheet_state(self, "无法刷新图表", error.to_string())
+  }
+  let selected_chart = if refreshed.charts.length() > 0 {
+    Some(refreshed.charts.length() - 1)
+  } else {
+    None
+  }
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    selected_chart,
+    status: "已插入" +
+    kind.label() +
+    "，锚点 " +
+    @xlsx_engine.MoCellAddress::new(anchor_row, anchor_col).ref_name() +
+    "（未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+  }
+}
+
+///|
+fn Model::sheet_select_chart(self : Model, index : Int32) -> Model {
+  let state = self.sheet_state
+  let workbook = match state.workbook {
+    None => return { ..self, kind: MoSheet, sheet_state: state, }
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch {
+    _ => return { ..self, kind: MoSheet, sheet_state: state, }
+  }
+  if index < 0 || index >= sheet.charts.length() {
+    return {
+      ..self,
+      kind: MoSheet,
+      sheet_state: {
+        ..state,
+        selected_chart: None,
+        status: "图表索引不存在",
+        error: Some("chart index out of range"),
+      },
+    }
+  }
+  let chart = sheet.charts[index]
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: {
+      ..state,
+      selected_chart: Some(index),
+      status: "已选择图表 " +
+      (index + 1).to_string() +
+      " · " +
+      chart.kind.label() +
+      " · 锚点 " +
+      chart.anchor_ref(),
+      error: None,
+    },
+  }
+}
+
+///|
+fn Model::sheet_delete_chart(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "没有可删除图表的 XLSX 文档",
+          error: Some("workbook is not loaded"),
+        },
+      }
+    Some(workbook) => workbook
+  }
+  let index = match state.selected_chart {
+    Some(index) => index
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "请先在画布上选择图表",
+          error: None,
+        },
+      }
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "无法定位工作表",
+        error.to_string(),
+      )
+  }
+  if index < 0 || index >= sheet.charts.length() {
+    return {
+      ..self,
+      kind: MoSheet,
+      sheet_state: {
+        ..state,
+        selected_chart: None,
+        status: "图表索引不存在",
+        error: Some("chart index out of range"),
+      },
+    }
+  }
+  let chart = sheet.charts[index]
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(self, "图表快照失败", error.to_string())
+  }
+  workbook.delete_chart_at(
+    state.active_sheet,
+    chart.frame.anchor.row,
+    chart.frame.anchor.col,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "删除图表失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    selected_chart: None,
+    status: "已删除图表 " +
+    (index + 1).to_string() +
+    "，单元格数据未改动（未保存）",
+    error: None,
+  }
+  { ..self, kind: MoSheet, sheet_state: refresh_formula_draft(next), }
+}
+
+///|
+fn Model::sheet_apply_conditional_format(
+  self : Model,
+  request : @xlsx_engine.MoConditionalFormatRequest,
+  label : String,
+) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "没有可应用条件格式的 XLSX 文档",
+          error: Some("workbook is not loaded"),
+        },
+      }
+    Some(workbook) => workbook
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "条件格式快照失败",
+        error.to_string(),
+      )
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  workbook.set_conditional_format_range(
+    state.active_sheet,
+    first_row,
+    first_col,
+    last_row,
+    last_col,
+    request,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "应用条件格式失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let address = sheet_selection_address(state)
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已追加" +
+    label +
+    " 到 " +
+    address +
+    "（同范围规则按上游顺序叠加；未保存）",
+    error: None,
+  }
+  { ..self, kind: MoSheet, sheet_state: refresh_formula_draft(next), }
+}
+
+///|
+fn Model::sheet_clear_conditional_formats(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "没有可清除条件格式的 XLSX 文档",
+          error: Some("workbook is not loaded"),
+        },
+      }
+    Some(workbook) => workbook
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "条件格式快照失败",
+        error.to_string(),
+      )
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  workbook.clear_conditional_formats_range(
+    state.active_sheet,
+    first_row,
+    first_col,
+    last_row,
+    last_col,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "清除条件格式失败",
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let address = sheet_selection_address(state)
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已清除所选范围 " +
+    address +
+    " 覆盖的条件格式规则（其他范围保留；未保存）",
+    error: None,
+  }
+  { ..self, kind: MoSheet, sheet_state: refresh_formula_draft(next), }
+}
+
+///|
+fn Model::sheet_apply_cell_is(
+  self : Model,
+  operator : @xlsx_engine.MoConditionalOperator,
+) -> Model {
+  let first = Some(
+    @string.parse_double(self.sheet_state.cf_threshold_draft.trim().to_owned()),
+  ) catch {
+    _ => None
+  }
+  let second = Some(
+    @string.parse_double(self.sheet_state.cf_threshold2_draft.trim().to_owned()),
+  ) catch {
+    _ => None
+  }
+  let between = operator == @xlsx_engine.ConditionalBetween ||
+    operator == @xlsx_engine.ConditionalNotBetween
+  let values : Array[Double] = []
+  match first {
+    Some(value) => values.push(value)
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..self.sheet_state,
+          status: "请输入有效的数值阈值",
+          error: Some("cellIs threshold is not numeric"),
+        },
+      }
+  }
+  if between {
+    match second {
+      Some(value) => values.push(value)
+      None =>
+        return {
+          ..self,
+          kind: MoSheet,
+          sheet_state: {
+            ..self.sheet_state,
+            status: "介于规则需要两个有效阈值",
+            error: Some("cellIs upper threshold is not numeric"),
+          },
+        }
+    }
+  }
+  let fill = if self.sheet_state.cf_fill_draft.trim() == "" {
+    "FFC7CE"
+  } else {
+    self.sheet_state.cf_fill_draft.trim().to_owned()
+  }
+  let font = if self.sheet_state.cf_font_draft.trim() == "" {
+    None
+  } else {
+    Some(self.sheet_state.cf_font_draft.trim().to_owned())
+  }
+  self.sheet_apply_conditional_format(
+    @xlsx_engine.MoApplyCellIs(operator, values, fill, font),
+    operator.label() + " 规则",
+  )
+}
+
+///|
+fn Model::sheet_apply_freeze(
+  self : Model,
+  frozen_rows : Int32,
+  frozen_cols : Int32,
+  top_left_cell : String,
+  label : String,
+) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "没有可冻结窗格的 XLSX 文档",
+          error: Some("workbook is not loaded"),
+        },
+      }
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "无法定位工作表",
+        error.to_string(),
+      )
+  }
+  let rows = @sheet_renderer.clamp_i32(
+    frozen_rows,
+    0,
+    (sheet.row_count - 1).max(0),
+  )
+  let cols = @sheet_renderer.clamp_i32(
+    frozen_cols,
+    0,
+    (sheet.col_count - 1).max(0),
+  )
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(self, "冻结快照失败", error.to_string())
+  }
+  if rows == 0 && cols == 0 {
+    workbook.clear_freeze_panes(state.active_sheet) catch {
+      error =>
+        return {
+          ..self,
+          kind: MoSheet,
+          sheet_state: {
+            ..state,
+            status: "取消冻结失败",
+            error: Some(error.to_string()),
+          },
+        }
+    }
+  } else {
+    workbook.set_freeze_panes(state.active_sheet, rows, cols, top_left_cell, "") catch {
+      error =>
+        return {
+          ..self,
+          kind: MoSheet,
+          sheet_state: {
+            ..state,
+            status: "设置冻结失败",
+            error: Some(error.to_string()),
+          },
+        }
+    }
+  }
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    selected_chart: None,
+    status: if rows == 0 && cols == 0 {
+      "已取消冻结窗格（未保存）"
+    } else {
+      label +
+      "：冻结 " +
+      rows.to_string() +
+      " 行 / " +
+      cols.to_string() +
+      " 列（未保存）"
+    },
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+  }
+}
+
+///|
 fn Model::sheet_add(self : Model) -> Model {
   let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
   let workbook = match state.workbook {
@@ -5129,6 +5790,7 @@ fn Model::sheet_add(self : Model) -> Model {
     selected_col: 1,
     anchor_row: 1,
     anchor_col: 1,
+    selected_chart: None,
     edit_open: false,
     edit_draft: "",
     number_format_open: false,
@@ -5212,6 +5874,7 @@ fn Model::sheet_delete(self : Model) -> Model {
     selected_col: 1,
     anchor_row: 1,
     anchor_col: 1,
+    selected_chart: None,
     edit_open: false,
     edit_draft: "",
     number_format_open: false,
@@ -5443,9 +6106,10 @@ fn ensure_selection_visible(state : SheetState) -> SheetState {
         zoom=state.zoom,
       )
       let metrics = @sheet_renderer.SheetMetrics::new(sheet, state.zoom)
-      let (scroll_x, scroll_y) = @sheet_renderer.ensure_visible_with(
+      let (scroll_x, scroll_y) = @sheet_renderer.ensure_visible_frozen(
         metrics,
         viewport,
+        sheet,
         state.selected_row,
         state.selected_col,
       )
@@ -5520,6 +6184,7 @@ fn select_sheet_state_target(
     anchor_col,
     selected_row: clamped_row,
     selected_col: clamped_col,
+    selected_chart: None,
     edit_open: false,
     edit_draft: "",
     status: sheet_range_status(anchor_row, anchor_col, clamped_row, clamped_col),
@@ -5761,6 +6426,7 @@ fn Model::select_sheet(self : Model, index : Int32) -> Model {
     selected_col: col,
     anchor_row: row,
     anchor_col: col,
+    selected_chart: None,
     edit_open: false,
     edit_draft: "",
     drag_select: false,
@@ -5799,9 +6465,14 @@ fn invalid_sheet_state(model : Model, status : String, error : String) -> Model 
 fn sheet_drag_hit(
   metrics : @sheet_renderer.SheetMetrics,
   viewport : @sheet_renderer.GridViewport,
+  sheet : @xlsx_engine.MoSheet,
   x : Double,
   y : Double,
 ) -> @xlsx_engine.MoCellAddress {
+  match @sheet_renderer.hit_test_cell_frozen(metrics, viewport, sheet, x, y) {
+    Some(address) => return address
+    None => ()
+  }
   let offset_x = (x - @sheet_renderer.header_width_px + viewport.scroll_x).max(
     0.0,
   )
@@ -5855,8 +6526,8 @@ fn Model::sheet_pointer(self : Model, input : SheetPointerInput) -> Model {
         zoom~,
       )
       let next_metrics = @sheet_renderer.SheetMetrics::new(sheet, zoom)
-      let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll_with(
-        next_metrics, viewport,
+      let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll_frozen(
+        next_metrics, viewport, sheet,
       )
       state = {
         ..state,
@@ -5881,8 +6552,8 @@ fn Model::sheet_pointer(self : Model, input : SheetPointerInput) -> Model {
       scroll_y=(state.scroll_y - delta_y * 48.0).max(0.0),
       zoom=state.zoom,
     )
-    let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll_with(
-      metrics, viewport,
+    let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll_frozen(
+      metrics, viewport, sheet,
     )
     state = { ..state, scroll_x, scroll_y, }
     return { ..self, kind: MoSheet, sheet_state: state, }
@@ -5936,9 +6607,43 @@ fn Model::sheet_pointer(self : Model, input : SheetPointerInput) -> Model {
           { ..self, kind: MoSheet, sheet_state: next, }
         }
         None => {
-          let hit = @sheet_renderer.hit_test_cell_with(
+          match
+            @sheet_renderer.hit_test_chart(
+              metrics,
+              viewport,
+              sheet,
+              input.x,
+              input.y,
+            ) {
+            Some(index) => {
+              let chart = sheet.charts[index]
+              return {
+                ..self,
+                kind: MoSheet,
+                sheet_state: {
+                  ..committed,
+                  selected_chart: Some(index),
+                  drag_select: false,
+                  resize: None,
+                  resize_hover: None,
+                  edit_open: false,
+                  edit_draft: "",
+                  status: "已选择图表 " +
+                  (index + 1).to_string() +
+                  " · " +
+                  chart.kind.label() +
+                  " · 锚点 " +
+                  chart.anchor_ref(),
+                  error: None,
+                },
+              }
+            }
+            None => ()
+          }
+          let hit = @sheet_renderer.hit_test_cell_frozen(
             metrics,
             viewport,
+            sheet,
             input.x,
             input.y,
           )
@@ -6036,7 +6741,7 @@ fn Model::sheet_pointer(self : Model, input : SheetPointerInput) -> Model {
         }
         None =>
           if state.drag_select {
-            let hit = sheet_drag_hit(metrics, viewport, input.x, input.y)
+            let hit = sheet_drag_hit(metrics, viewport, sheet, input.x, input.y)
             let next = select_sheet_state_target(state, hit.row, hit.col, true)
             {
               ..self,
@@ -6129,10 +6834,10 @@ fn Model::sheet_scroll(
         scroll_y=(state.scroll_y + delta_y).max(0.0),
         zoom=state.zoom,
       )
-      let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll(
+      let (scroll_x, scroll_y) = @sheet_renderer.clamp_scroll_frozen(
+        @sheet_renderer.SheetMetrics::new(sheet, state.zoom),
         viewport,
-        sheet.row_count,
-        sheet.col_count,
+        sheet,
       )
       state = { ..state, scroll_x, scroll_y, }
     }
@@ -6322,6 +7027,7 @@ fn Model::undo_sheet(self : Model) -> Model {
         selected_col: col,
         anchor_row: row,
         anchor_col: col,
+        selected_chart: None,
         dirty: true,
         edit_open: false,
         edit_draft: "",
@@ -6405,6 +7111,7 @@ fn Model::redo_sheet(self : Model) -> Model {
         selected_col: col,
         anchor_row: row,
         anchor_col: col,
+        selected_chart: None,
         dirty: true,
         edit_open: false,
         edit_draft: "",
@@ -8389,6 +9096,87 @@ pub fn update_with_save(
       }
     SheetSetRowHeight(row, height) => model.sheet_set_row_height(row, height)
     SheetSetColWidth(col, width) => model.sheet_set_col_width(col, width)
+    SheetInsertChart(kind) => model.sheet_insert_chart(kind)
+    SheetSelectChart(index) => model.sheet_select_chart(index)
+    SheetDeleteChart => model.sheet_delete_chart()
+    SheetToggleCfPanel(open) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, cf_panel_open: open, },
+      }
+    SheetToggleFreezePanel(open) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, freeze_panel_open: open, },
+      }
+    SheetCfThresholdDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, cf_threshold_draft: text, },
+      }
+    SheetCfThreshold2DraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, cf_threshold2_draft: text, },
+      }
+    SheetCfFillDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, cf_fill_draft: text, },
+      }
+    SheetCfFontDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, cf_font_draft: text, },
+      }
+    SheetApplyDataBar =>
+      model.sheet_apply_conditional_format(
+        @xlsx_engine.MoApplyDataBar("638EC6"),
+        "数据条",
+      )
+    SheetApplyColorScale =>
+      model.sheet_apply_conditional_format(
+        @xlsx_engine.MoApplyColorScale("F8696B", "FFEB84", "63BE7B"),
+        "红-黄-绿色阶",
+      )
+    SheetApplyIconSet =>
+      model.sheet_apply_conditional_format(
+        @xlsx_engine.MoApplyIconSet("3TrafficLights1"),
+        "三级图标集",
+      )
+    SheetApplyCellIs(operator) => model.sheet_apply_cell_is(operator)
+    SheetClearConditionalFormats => model.sheet_clear_conditional_formats()
+    SheetFreezeRows =>
+      model.sheet_apply_freeze(
+        model.sheet_state.selected_row - 1,
+        model.sheet_freeze_panes().frozen_cols,
+        "",
+        "冻结当前行以上",
+      )
+    SheetFreezeCols =>
+      model.sheet_apply_freeze(
+        model.sheet_freeze_panes().frozen_rows,
+        model.sheet_state.selected_col - 1,
+        "",
+        "冻结当前列以左",
+      )
+    SheetFreezeAtCell =>
+      model.sheet_apply_freeze(
+        model.sheet_state.selected_row - 1,
+        model.sheet_state.selected_col - 1,
+        @xlsx_engine.MoCellAddress::new(
+          model.sheet_state.selected_row,
+          model.sheet_state.selected_col,
+        ).ref_name(),
+        "冻结到当前单元格",
+      )
+    SheetUnfreezePanes => model.sheet_apply_freeze(0, 0, "", "取消冻结")
     SelectWritePage(index) => model.select_write_page(index)
     SelectWriteParagraph(index) => model.select_write_paragraph(index)
     SelectWriteCell(table_index, row, column) =>
@@ -10355,6 +11143,310 @@ fn sheet_format_bar(model : Model, width : Double) -> @moui.View[Msg] {
 }
 
 ///|
+fn sheet_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
+  let has_sheet = model.sheet_state.workbook is Some(_)
+  let selected_chart = model.sheet_selected_chart()
+  let freeze = model.sheet_freeze_panes()
+  let chart_label = if has_sheet {
+    "图表 " +
+    model.sheet_charts().length().to_string() +
+    (if model.sheet_chart_diagnostic_count() > 0 {
+      "（诊断 " + model.sheet_chart_diagnostic_count().to_string() + "）"
+    } else {
+      ""
+    })
+  } else {
+    "图表 0"
+  }
+  let cf_label = "条件格式 " +
+    model.sheet_conditional_formats().length().to_string()
+  @views.container(
+    @views.row(
+      [
+        @views.text(
+          "M3",
+          role=@views.TextRole::Overline,
+          width=28.0,
+          height=26.0,
+          align=@core.TextAlign::TextStart,
+        ).foreground(@core.Color::rgba(r=0.24, g=0.42, b=0.70)),
+        action_button(
+          "插入柱状",
+          SheetInsertChart(@xlsx_engine.MoSheetChartCol),
+          66.0,
+          enabled=has_sheet,
+        ),
+        action_button(
+          "条形",
+          SheetInsertChart(@xlsx_engine.MoSheetChartBar),
+          46.0,
+          enabled=has_sheet,
+        ),
+        action_button(
+          "折线",
+          SheetInsertChart(@xlsx_engine.MoSheetChartLine),
+          46.0,
+          enabled=has_sheet,
+        ),
+        action_button(
+          "饼图",
+          SheetInsertChart(@xlsx_engine.MoSheetChartPie),
+          46.0,
+          enabled=has_sheet,
+        ),
+        action_button(
+          "删除图表",
+          SheetDeleteChart,
+          66.0,
+          enabled=has_sheet && selected_chart is Some(_),
+        ),
+        action_button(
+          if model.sheet_cf_panel_open() {
+            "收起条件格式"
+          } else {
+            "条件格式"
+          },
+          SheetToggleCfPanel(!model.sheet_cf_panel_open()),
+          92.0,
+          enabled=has_sheet,
+        ),
+        action_button(
+          if model.sheet_freeze_panel_open() {
+            "收起冻结窗格"
+          } else {
+            "冻结窗格"
+          },
+          SheetToggleFreezePanel(!model.sheet_freeze_panel_open()),
+          92.0,
+          enabled=has_sheet,
+        ),
+        action_button(
+          "清除条件格式",
+          SheetClearConditionalFormats,
+          88.0,
+          enabled=has_sheet,
+        ),
+        @views.text(
+          chart_label + " · " + cf_label + " · " + freeze.label(),
+          role=@views.TextRole::Caption,
+          width=if width > 980.0 { width - 760.0 } else { 180.0 },
+          height=26.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.36, g=0.42, b=0.50)),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+    width~,
+    height=44.0,
+    background=@core.Color::rgba(r=0.95, g=0.97, b=1.0),
+    padding=6.0,
+  )
+}
+
+///|
+fn sheet_cf_panel(model : Model) -> @moui.View[Msg] {
+  @views.container(
+    @views.column(
+      [
+        @views.row(
+          [
+            @views.text(
+              "条件格式",
+              role=@views.TextRole::Overline,
+              width=64.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+            ),
+            @views.text(
+              "阈值",
+              role=@views.TextRole::Caption,
+              width=28.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+            ),
+            @views.text_field(
+              model.sheet_cf_threshold_draft(),
+              on_input=text => SheetCfThresholdDraftChanged(text),
+              key="mooffice-sheet-cf-threshold",
+              placeholder="30",
+              variant=@views.TextFieldVariant::Outline,
+              width=70.0,
+              height=28.0,
+            ),
+            @views.text(
+              "上限",
+              role=@views.TextRole::Caption,
+              width=28.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+            ),
+            @views.text_field(
+              model.sheet_cf_threshold2_draft(),
+              on_input=text => SheetCfThreshold2DraftChanged(text),
+              key="mooffice-sheet-cf-threshold2",
+              placeholder="80",
+              variant=@views.TextFieldVariant::Outline,
+              width=70.0,
+              height=28.0,
+            ),
+            @views.text(
+              "填充",
+              role=@views.TextRole::Caption,
+              width=28.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+            ),
+            @views.text_field(
+              model.sheet_cf_fill_draft(),
+              on_input=text => SheetCfFillDraftChanged(text),
+              key="mooffice-sheet-cf-fill",
+              placeholder="FFC7CE",
+              variant=@views.TextFieldVariant::Outline,
+              width=82.0,
+              height=28.0,
+            ),
+            @views.text(
+              "字体",
+              role=@views.TextRole::Caption,
+              width=28.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+            ),
+            @views.text_field(
+              model.sheet_cf_font_draft(),
+              on_input=text => SheetCfFontDraftChanged(text),
+              key="mooffice-sheet-cf-font",
+              placeholder="9C0006",
+              variant=@views.TextFieldVariant::Outline,
+              width=82.0,
+              height=28.0,
+            ),
+          ],
+          spacing=4.0,
+          align=@views.CrossAlign::Center,
+        ),
+        @views.row(
+          [
+            action_button("数据条", SheetApplyDataBar, 56.0),
+            action_button("红-黄-绿", SheetApplyColorScale, 64.0),
+            action_button("三级图标", SheetApplyIconSet, 64.0),
+            action_button(
+              "大于",
+              SheetApplyCellIs(@xlsx_engine.ConditionalGreaterThan),
+              44.0,
+            ),
+            action_button(
+              "小于",
+              SheetApplyCellIs(@xlsx_engine.ConditionalLessThan),
+              44.0,
+            ),
+            action_button(
+              "等于",
+              SheetApplyCellIs(@xlsx_engine.ConditionalEqual),
+              44.0,
+            ),
+            action_button(
+              "介于",
+              SheetApplyCellIs(@xlsx_engine.ConditionalBetween),
+              44.0,
+            ),
+            action_button("清除", SheetClearConditionalFormats, 50.0),
+            @views.text(
+              "新规则按上游顺序追加；清除会移除所选范围覆盖的规则",
+              role=@views.TextRole::Caption,
+              width=310.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+              ellipsis=true,
+            ).foreground(@core.Color::rgba(r=0.52, g=0.34, b=0.12)),
+          ],
+          spacing=4.0,
+          align=@views.CrossAlign::Center,
+        ),
+      ],
+      spacing=2.0,
+      align=@views.CrossAlign::Stretch,
+    ),
+    background=@core.Color::rgba(r=1.0, g=0.98, b=0.90),
+    padding=6.0,
+  )
+}
+
+///|
+fn sheet_freeze_panel(model : Model) -> @moui.View[Msg] {
+  let freeze = model.sheet_freeze_panes()
+  @views.container(
+    @views.column(
+      [
+        @views.row(
+          [
+            @views.text(
+              "冻结窗格",
+              role=@views.TextRole::Overline,
+              width=64.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+            ),
+            action_button("冻结当前行以上", SheetFreezeRows, 108.0),
+            action_button("冻结当前列以左", SheetFreezeCols, 108.0),
+            action_button("冻结到当前单元格", SheetFreezeAtCell, 116.0),
+            action_button(
+              "取消冻结",
+              SheetUnfreezePanes,
+              70.0,
+              enabled=freeze.is_frozen(),
+            ),
+          ],
+          spacing=4.0,
+          align=@views.CrossAlign::Center,
+        ),
+        @views.text(
+          freeze.label() +
+          (if freeze.top_left_cell != "" {
+            " · 顶格 " + freeze.top_left_cell
+          } else {
+            ""
+          }) +
+          (if freeze.split_mode {
+            " · 仅支持冻结，split panes 暂不可用"
+          } else {
+            ""
+          }),
+          role=@views.TextRole::Caption,
+          width=520.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.36, g=0.42, b=0.50)),
+      ],
+      spacing=2.0,
+      align=@views.CrossAlign::Stretch,
+    ),
+    background=@core.Color::rgba(r=0.93, g=0.97, b=1.0),
+    padding=6.0,
+  )
+}
+
+///|
+fn sheet_m3_panel(model : Model) -> @moui.View[Msg] {
+  let children : Array[@moui.View[Msg]] = []
+  if model.sheet_cf_panel_open() {
+    children.push(sheet_cf_panel(model))
+  }
+  if model.sheet_freeze_panel_open() {
+    children.push(sheet_freeze_panel(model))
+  }
+  @views.container(
+    @views.row(children, spacing=8.0, align=@views.CrossAlign::Start),
+    height=92.0,
+    background=@core.Color::rgba(r=0.97, g=0.98, b=0.99),
+    padding=4.0,
+  )
+}
+
+///|
 fn sheet_rail(model : Model) -> @moui.View[Msg] {
   let names = model.sheet_names()
   let has_sheet = model.sheet_state.workbook is Some(_)
@@ -10481,6 +11573,7 @@ fn draw_sheet_canvas(
         viewport,
         frame,
         resize_hover=model.sheet_state.resize_hover,
+        selected_chart=model.sheet_state.selected_chart,
       )
     }
     None => ()
@@ -10556,6 +11649,13 @@ fn sheet_in_place_editor(
   if model.sheet_state.workbook is None {
     return None
   }
+  let sheet = match model.sheet_state.workbook {
+    Some(workbook) =>
+      workbook.sheet_at(model.sheet_state.active_sheet) catch {
+        _ => return None
+      }
+    None => return None
+  }
   let metrics = match sheet_metrics(model.sheet_state) {
     Some(metrics) => metrics
     None => return None
@@ -10567,9 +11667,10 @@ fn sheet_in_place_editor(
     scroll_y=model.sheet_state.scroll_y,
     zoom=model.sheet_state.zoom,
   )
-  let rect = @sheet_renderer.cell_rect_with(
+  let rect = @sheet_renderer.cell_rect_frozen(
     metrics,
     viewport,
+    sheet,
     model.sheet_state.selected_row,
     model.sheet_state.selected_col,
   )
@@ -10631,15 +11732,25 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
   } else {
     "范围 " + address + " · " + size
   }
+  let charts = model.sheet_charts()
+  let diagnostics = model.sheet_chart_diagnostic_count()
+  let m3_summary = "图表 " +
+    charts.length().to_string() +
+    (if diagnostics > 0 { " / 诊断 " + diagnostics.to_string() } else { "" }) +
+    " · 条件格式 " +
+    model.sheet_conditional_formats().length().to_string() +
+    " · " +
+    model.sheet_freeze_panes().label()
   let items : Array[String] = [
     "MoSheet · \{sheet_name} (\{(active + 1).to_string()}/\{names.length().to_string()})",
     selection_label,
-    model.sheet_recalc_message(),
+    m3_summary,
     if model.is_dirty() {
       "未保存"
     } else {
       "已保存"
     },
+    model.sheet_recalc_message(),
     "撤销 \{model.undo_length().to_string()} / 重做 \{model.redo_length().to_string()}",
     "缩放 \{(model.sheet_zoom() * 100.0).to_int().to_string()}%",
     if model.sheet_has_system_clipboard() {
@@ -10667,23 +11778,44 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
   let canvas_width = (width - 180.0).max(480.0)
-  let canvas_height = (height - 46.0 - 50.0 - 44.0 - 44.0 - 32.0).max(300.0)
+  let panel_height = if model.sheet_cf_panel_open() ||
+    model.sheet_freeze_panel_open() {
+    92.0
+  } else {
+    0.0
+  }
+  let canvas_height = (height -
+  46.0 -
+  50.0 -
+  44.0 -
+  44.0 -
+  44.0 -
+  panel_height -
+  32.0).max(300.0)
   @views.container(
-    @views.column(
-      [
+    {
+      let children : Array[@moui.View[Msg]] = [
         title_bar(model, width),
         sheet_toolbar(model, width),
         formula_bar(model, width),
         sheet_format_bar(model, width),
+        sheet_m3_bar(model, width),
+      ]
+      if panel_height > 0.0 {
+        children.push(sheet_m3_panel(model))
+      }
+      children.push(
         @views.expanded(
           sheet_workspace(model, canvas_width, canvas_height),
           weight=1.0,
         ),
-        sheet_status_line(model, width),
-      ],
-      spacing=0.0,
-      align=@views.CrossAlign::Stretch,
-    ).frame(width~, height~),
+      )
+      children.push(sheet_status_line(model, width))
+      @views.column(children, spacing=0.0, align=@views.CrossAlign::Stretch).frame(
+        width~,
+        height~,
+      )
+    },
     width~,
     height~,
     background=@core.Color::rgba(r=0.95, g=0.96, b=0.98),
