@@ -39,6 +39,50 @@ pub fn MoDoc::replace_run_text(
 }
 
 ///|
+pub fn MoDoc::replace_cell_run_text(
+  self : MoDoc,
+  table_index : Int32,
+  row : Int32,
+  column : Int32,
+  run_index : Int32,
+  text : String,
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = table_index
+  let _ = row
+  let _ = column
+  let _ = run_index
+  let _ = text
+  raise EditFailed(wasm_gc_native_only("DOCX table cell editing"))
+}
+
+///|
+pub fn MoDoc::format_cell_run(
+  self : MoDoc,
+  table_index : Int32,
+  row : Int32,
+  column : Int32,
+  run_index : Int32,
+  bold? : Bool,
+  italic? : Bool,
+  underline? : Bool,
+  font_size_pt? : Double,
+  color? : MoDocColor,
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = table_index
+  let _ = row
+  let _ = column
+  let _ = run_index
+  let _ = bold
+  let _ = italic
+  let _ = underline
+  let _ = font_size_pt
+  let _ = color
+  raise EditFailed(wasm_gc_native_only("DOCX table cell formatting"))
+}
+
+///|
 pub fn MoDoc::format_run(
   self : MoDoc,
   paragraph_index : Int32,

@@ -124,9 +124,10 @@ pub fn MoDoc::demo() -> MoDoc {
   }
   {
     paragraphs_data: paragraphs,
+    tables_data: [],
     pages_data: [first_page, second_page],
     unsupported_data: [
-      "wasm-gc 预览：DOCX I/O、段落编辑与实际 pagelayout 分页均需要 native 构建。",
+      "wasm-gc 预览：DOCX I/O、表格编辑、PDF 导出与实际 pagelayout 分页均需要 native 构建。",
     ],
   }
 }
