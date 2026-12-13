@@ -1,12 +1,13 @@
-# MoOffice 架构（MoSlide M2 + MoSheet M1 + MoWrite M1）
+# MoOffice 架构（MoSlide M2 + MoSheet M2 + MoWrite M1）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0/M1/M2、MoSheet M0/M1 与 MoWrite M0 已合并到 `main`；MoSlide M2 由
-PR #5 合并，MoSheet M1 由 PR #6 合并，当前工作基线为
-`cd1bc2de64b44f58e952de258e07b6ca61803803`。当前分支
-`wzzc-dev/mooffice-mowrite-m1` 在 MoWrite M0 上增加 **MoWrite M1**：全篇分页、
-多 run 富文本、run/段落格式写回、段落插入/删除/对齐与保存重开。MoSlide 与
-MoSheet 行为保持不变，且不带参数启动仍默认加载 MoSlide。
+MoSlide M0/M1/M2、MoSheet M0/M1 与 MoWrite M0/M1 已合并到 `main`；MoSlide
+M2 由 PR #5 合并，MoSheet M1 由 PR #6 合并，MoWrite M1 由 PR #7 合并到
+`95a8ea093b12890d7a09af90917ebcec990853de`，因此不再有活跃的
+`wzzc-dev/mooffice-mowrite-m1` 分支。当前工作基线为 `main@95a8ea09`。当前
+分支 `wzzc-dev/mooffice-sheet-m2` 交付 **MoSheet M2**：公式依赖重算/错误、
+数字格式与工作表生命周期。MoSlide M0/M1/M2、MoSheet M0/M1 与 MoWrite M0/M1
+行为保持不变，且不带参数启动仍默认加载 MoSlide。
 
 ## 分层
 
@@ -34,6 +35,7 @@ tools/screenshot_m1/       MoSlide M1 截图状态
 tools/screenshot_moslide_m2/ MoSlide M2 截图状态
 tools/screenshot_sheet_m0/ MoSheet M0 截图状态
 tools/screenshot_sheet_m1/ MoSheet M1 截图状态
+tools/screenshot_sheet_m2/ MoSheet M2 截图状态（公式/格式/工作表）
 tools/screenshot_mowrite_m0/ MoWrite M0 截图状态
 tools/screenshot_mowrite_m1/ MoWrite M1 截图状态
 tools/pdf_export_demo/      native PDF 证据导出 CLI
@@ -61,16 +63,23 @@ MoOffice-owned DTO。`MoImage` 同时携带原始 media bytes、MIME、OPC part 
 
 `@xlsx` / `@mbtexcel` 类型同样只存在于 `engines/xlsx`。MoSheet 公开
 `MoWorkbook`、`MoSheet`、`MoCell`、`MoCellAddress`、`MoCellKind`、
-`MoCellValue`、`MoCellStyle`、`MoStyleEdit`、`MoXlsxError`，以及
+`MoCellValue`、`MoCellStyle`、`MoStyleEdit`、`MoNumberFormat`、
+`MoCalcError`、`MoUsedRange`、`MoRecalcInfo`、`MoXlsxError`，以及
 `load` / `save` / `set_cell_value` / `set_range` / `clear_range` /
-`set_style_range` / `set_row_height` / `set_col_width` 等操作。`MoCellValue`
+`set_style_range` / `set_number_format_range` / `recalculate_all` /
+`recalculate_with_limit` / `add_sheet` / `rename_sheet` / `delete_sheet` /
+`set_row_height` / `set_col_width` 等操作。`MoCellValue`
 显式区分空白、字符串、数值、布尔与公式；`MoCellStyle` 暴露 bold、italic、
 font_size_pt、font_color_hex、fill_hex、align、font_family、has_border、
-number_format 与原始 style_id。`MoSheet` 用稀疏 `Map[String, MoCell]` 保存
-cell，并用以 1 为起点的 `Map[Int32, Double]` 保存显式行高（pt）与列宽
-（Excel 字符单位），同时携带 workbook 默认真值与只读 merged_ranges。app 的
-`SheetState` 只持有这些 DTO、active sheet、anchor/active cell、clipboard、zoom、
-dirty、编辑 drafts、resize 状态与历史，不接触 `@xlsx.Style`。
+number_format、语义 `number_format_kind` 与原始 style_id。`MoCell` 分开保存
+raw/formula、新鲜 `display`、格式化 `formatted_display`、XLSX cached
+`cached_display` 与 `MoCalcError?`；`MoSheet` 用稀疏
+`Map[String, MoCell]` 保存 cell，带 workbook 顺序 `index`、稀疏
+`used_range`，并用以 1 为起点的 `Map[Int32, Double]` 保存显式行高（pt）与
+列宽（Excel 字符单位），同时携带 workbook 默认真值与只读 merged_ranges。
+app 的 `SheetState` 只持有这些 DTO、active sheet、anchor/active cell、
+clipboard、zoom、dirty、编辑 drafts、resize 状态与历史，不接触
+`@xlsx.Style`。
 
 `@docx` / `@pagelayout` 类型只存在于 `engines/docx`。MoWrite 公开 `MoDoc`、
 `MoDocParagraph`、`MoDocRun`、`MoDocRunFormat`、`MoDocAlign`、`MoDocPage`、
@@ -130,7 +139,7 @@ MoSlide M2 新增命令面：
 仍使用 plain-text overlay。`CommitTextAndNewParagraph` 在一次 undo 快照内提交
 当前 run 并插入新段落，`Backspace` 只在当前 run 内删除，不跨段合并。
 
-MoSheet M1 的命令面：
+MoSheet M1/M2 的命令面：
 
 - 加载：`LoadSheetDemo` / `LoadSheetBytes`；CLI 字节由 `Model::new` 按
   `.xlsx` / `.xlsm` 扩展名路由到 MoSheet。
@@ -142,6 +151,12 @@ MoSheet M1 的命令面：
   `CancelCellEdit` / `FormulaDraftChanged` / `CommitFormula`。
 - 剪贴板与格式：`SheetCopy` / `SheetCut` / `SheetPaste` /
   `SheetFormat(MoStyleEdit)`。
+- 数字格式：`SheetSetNumberFormat(MoNumberFormat)` /
+  `SheetNumberFormatExpanded(Bool)`；格式命令作用于当前规范化矩形范围。
+- 工作表管理：`SheetAddSheet` / `SheetDeleteSheet` / `StartSheetRename` /
+  `SheetRenameDraftChanged(String)` / `CommitSheetRename` /
+  `CancelSheetRename`；`SelectSheet` 通过 `set_active_sheet` 持久化，但切换
+  本身不 push undo。
 - 行列尺寸：`SheetSetRowHeight` / `SheetSetColWidth`；拖动过程只更新当前
   preview 状态，pointer Up 才 push 一次 undo snapshot。
 - 历史与保存：`Undo` / `Redo` / `Save`，均按当前 `DocKind` 分发。
@@ -461,6 +476,140 @@ draft。保存走 mbtexcel `write`，CLI 文档写回来源路径，demo 写
 M1 样式子集、显式行列尺寸与 merged range 在 mbtexcel 能保留的范围内恢复；
 未知 XLSX part 仍受上游 OOXML 模型限制，不声明完整 Excel fidelity。
 
+## MoSheet M2 公式依赖、缓存与重算边界
+
+### 打开、依赖与新鲜求值
+
+`MoWorkbook::load` 仍只通过 public `rows()` / `columns()` 构造实际使用的 cell，
+不会 materialize 1,048,576 × 16,384 的空格。公式 cell 同时保留 raw
+`"=..."`、formula 文本、XLSX cached text 和可选的 `MoCalcError`；DTO 构造时
+若 formula 未变则复用上一份 `display`，否则先用 cached text 作为临时回退，随后
+`make_workbook` 调用 `recalculate_all()` 做统一新鲜求值。这样 load 不需要对
+每个公式做一次无界预求值，重算预算集中在有上限的 recalc pass。
+
+`recalculate_with_limit(limit)` 遍历每个 sheet 的 sparse cells，只对
+`kind=Formula` 的 cell 调用 `evaluate_formula`：
+
+1. `calc_cell_typed(sheet, reference)` 是值的来源。实测支持同表链式引用
+   （`A3=SUM(A1:A2)`、`B1=A3*2`）、绝对引用（`$A$3`）与基础跨表引用
+   （`'计算'!A3+1`、`'计算'!$A$3+2`）。跨表引用使用 mbtexcel 的 sheet name
+   解析；中文表名按 OOXML 惯例加单引号。
+2. `calc_cell_value(sheet, reference)` 只用于数值格式后的显示文本；当上游
+   不返回格式化文本时回退到 typed value 的 `to_string`。
+3. 上游 `CellValue::Error(code)` 通过 `calc_error_for_code` 映射为
+   `MoCalcError { code, message, cycle }`。`#CALC!` 是 mbtexcel 的循环/计算
+   信号，DTO 映射为可读 `#CYCLE!` 并设 `cycle=true`；`#DIV/0!`、`#REF!`、
+   `#NAME?`、`#VALUE!`、`#NUM!`、`#N/A` 都带中文 message。结构/解析异常
+   映射为 `#ERROR!`。错误 cell 仍是 `MoCellKind::Formula`，所以公式栏仍能
+   显示和编辑原始公式。
+4. 当前 M2 没有独立依赖图；任何内容/公式编辑走
+   `refresh_sheet` + `recalculate_all()` 的**全工作簿、仅使用范围**重算。
+   这是正确性优先实现：同表链式与跨表依赖都会立即更新，代价是每次编辑最多
+   扫描已使用公式而不是整张表。M2 不承诺上游未验证函数、3D 引用或外部工作簿
+   链接。
+
+### cached value 与显示值
+
+`MoCell` 把五类文本分开：
+
+- `raw`：用户输入文本；公式 cell 为带 `=` 的原始公式。
+- `formula`：去掉前导 `=` 的公式文本，供公式栏/编辑草稿使用。
+- `display`：新鲜、未格式化的计算值或错误 code。
+- `formatted_display`：应用 number format 后的网格文本；非公式数值来自
+  `get_cell_value`，公式数值来自 `calc_cell_value`。
+- `cached_display`：XLSX 中已有的 cached value，只作诊断与临时回退。
+
+新鲜求值永远覆盖缓存：fixture `汇总!E2='计算'!A1+100` 的 cached 是 `999`，
+load 后 `display/formatted_display` 是 `102`，而 `cached_display` 仍是
+`Some("999")`。网格只读 `formatted_display`；公式栏、cell 编辑框和草稿只读
+`raw`/`formula`，不会把“1,234.50”当成用户值再写回。
+
+保存前 `sync_formula_caches` 对每个公式再做一次新鲜求值，并调用
+`Worksheet::set_cell_formula(reference, formula, value=display_or_error)` 写回
+cached value；随后 `@mbtexcel.write` 序列化。重新打开仍会 fresh recalc，因此
+formula 与 cached value 同时 round-trip，旧缓存不会重新变成显示值。保存/重开
+以及 undo/redo 都以完整 workbook bytes 快照为边界；undo 后的 load 会重新刷新
+所有显示值，不会保留脏缓存。
+
+### 数字格式映射
+
+UI 只看到 `MoNumberFormat`，映射集中在 `engines/xlsx/style_with_number_format`：
+
+| DTO | 上游写入 | 显示示例 |
+| --- | --- | --- |
+| `General` | custom code `General` | `1234.5` |
+| `Fixed2` | builtin id `2` | `1234.50` |
+| `Percent2` | builtin id `10` | `12.34%` |
+| `CurrencyYen` | custom `"¥"#,##0.00` | `¥1,234.50` |
+| `CurrencyDollar` | custom `"$"#,##0.00` | `$1,234.50` |
+| `Builtin(id)` | builtin id passthrough | 上游定义 |
+| `Custom(code)` | custom code passthrough | 上游定义 |
+
+`set_number_format_range` 先对范围内每个 cell 读取当前 style id，用
+`workbook.get_style(id)` 重建**完整** `@xlsx.Style`，再只替换 number format；
+同一旧 style id 在一个 range 命令内通过 cache 复用新 style id。因此 M1 的
+bold/italic/font_size/font_color/fill/align/border/font family 等未编辑组件
+随 struct copy 保留。写入后用 `refresh_sheet` + `recalculate_all` 刷新
+`formatted_display`。
+
+格式只应用到普通数值 cell 和求值为数值的公式 cell；text、bool、空白和公式
+错误值不会被格式化，错误 cell 继续显示 `#DIV/0!`/`#CYCLE!` 等原 code。空
+cell 可以接收 number format（作为后续输入的格式），但不会因此变成可见文本。
+工具栏比较范围内 `number_format_kind`（与 M1 一样最多检查 1024 个 cell），
+混合时显示“混合”，应用后统一。每次应用是一个 undo snapshot；撤销恢复原
+格式与显示文本，重做重新应用。
+
+M2 的 UI 只承诺上述五类格式；`Builtin`/`Custom` DTO 为读取既有 XLSX 的
+passthrough 保留，不提供任意 custom format 编辑器。公式栏与编辑框始终显示
+原始值/公式，网格才显示格式化文本。
+
+### 工作表生命周期与公式引用边界
+
+`MoSheet` 带 workbook 顺序 `index` 与稀疏 `used_range`。所有生命周期命令都
+先在 app 层 `workbook.save()` 取字节快照，成功后 push 一个 undo snapshot：
+
+- **新增**：`add_sheet(name)` 校验空名、31 字符上限、非法字符
+  `: \ / ? * [ ]` 与首尾单引号，再检查大小写精确重名；通过
+  `Workbook::add_sheet` 插入，`set_active_sheet` 选中新表，最后
+  `rebuild_workbook()` 重新构造全部 DTO 并重算。`add_sheet_default()` 从
+  `Sheet{sheet_count+1}` 开始，冲突时递增，保证 `Sheet2`/`Sheet4` 等默认名
+  唯一。
+- **重命名**：同样校验名称；同名是 no-op。若
+  `sheet_name_in_formulas(old_name)` 发现任何公式引用该表（扫描未加引号的
+  `name!`、quoted `'name'!` 与公式字符串），命令**明确拒绝**并返回可读
+  “仍有公式引用”错误。M2 没有公式引用重写 API，因此宁可不改，也不静默产生
+  `#REF!`。未被引用的表通过 `Workbook::set_sheet_name` 更新并 rebuild。
+- **删除**：只剩一个 sheet 时明确拒绝；否则 `Workbook::delete_sheet`。
+  active index 规则为：删除 active 之前的表则前移一位；删除 active 本身则
+  选择原位置的下一表（若已是最后一表则选前一表）；删除 active 之后的表保持
+  不变。随后 `set_active_sheet` 并 rebuild。所有 DTO 与显示缓存随 rebuild +
+  recalc 失效。
+- **切换**：`SelectSheet` 调用 `workbook.set_active_sheet(index)` 以持久化
+  active 表，只更新 selection/viewport，不 push undo。
+
+保存/重开后名称、顺序、active sheet 和数据都由 mbtexcel 模型恢复。引用保护
+是 M2 的明确边界：允许安全重命名；若被引用则拒绝而不是部分更新引用。
+
+### 重算性能上限
+
+`mo_recalc_formula_limit = 4096` 是每个 recalc pass 的硬上限。
+`recalculate_with_limit(limit)` 逐 formula cell 计数，`evaluated_count`
+达到上限后仍继续统计 `formula_count`，但不再求值，改把剩余公式写成
+`#LIMIT!` 并设 `limit_hit=true`；返回的 `MoRecalcInfo` 同时记录
+`cycle_count`/`error_count`。状态栏显示
+`重算 evaluated/formula 个公式（达到上限 4096）`，失败公式不会静默为空。
+
+性能边界：
+
+- 只遍历 `MoSheet.cells` 的 sparse map 与实际使用的行列，不为空格建对象；
+  `used_range` 也只从现有 cell 计算。
+- load 与 refresh 不额外做无界公式预求值；新鲜求值集中在有上限的 recalc。
+- 重算同步执行；4096 上限用于为异常/对抗性工作簿提供最坏情况边界，不声称
+  对超大工作簿做后台或增量重算。
+- 因 Map 遍历顺序不是公式依赖顺序，超过上限时具体哪些公式得到 `#LIMIT!`
+  不保证；正常使用范围在上限内时结果完整。依赖图的细粒度失效是后续里程碑，
+  不是 M2 已承诺能力。
+
 ## wasm-gc seam
 
 `moonbitlang/mbtexcel@0.4.1`、DOCX 依赖链与 `pagelayout/pdf` 都不提供本轮可
@@ -476,7 +625,10 @@ M1 样式子集、显式行列尺寸与 merged range 在 mbtexcel 能保留的�
 - stub 的 `load`/`save`/`set_cell`/`replace_paragraph_text` /
   `replace_run_text`/`format_run`/`set_paragraph_alignment` /
   `insert_paragraph_after`/`delete_paragraph`/`export_pdf` 明确返回
-  native-only 错误；不假装 I/O 或 PDF 成功。
+  native-only 错误；不假装 I/O 或 PDF 成功。`xlsx_stub` 同步 M2 的
+  `MoNumberFormat`/`MoCalcError`/`MoUsedRange`/`MoRecalcInfo` 形状、
+  数字格式与工作表预览命令，但 `recalculate_all` 不求值真实公式，
+  `load`/`save` 仍报 native-only。
 - web scaffold 因此继续 `moon check --target wasm-gc` 编译，但 Web 不具备
   XLSX/DOCX 往返与 PDF 导出能力，README 明确记录。
 
@@ -505,24 +657,30 @@ bytes 但显示诊断，不渲染假图。所有这些降级在 UI/README 可见
 
 ## English Summary
 
-MoWrite M1 keeps the same MoUI shell and engine boundary. `engines/docx` is
-the only package importing `@docx2html` / `@pagelayout`; it exposes
-MoOffice-owned page, paragraph, run, alignment, and run-format DTOs. Loading
-keeps the full sequence of text runs plus bold/italic/underline/size/family/
-color and paragraph alignment, then `pagelayout.docx.render_docx` produces all
-pages with page numbers, sizes, text/rect/image/line-break items, and source
-paragraph/run mapping. `editors/mowrite` uses the DTOs for fit/zoom/scroll,
-hit testing, page rail navigation, per-run glyph painting, selection, and the
-inspector. Text edits replace only the target run through
-`plan_run_text_replacement` + `splice_docx`; bold/italic/underline/color use
-`plan_docx_format`, while size and alignment use byte-preserving XML patches
-for `w:sz`/`w:szCs` and `w:jc`. Paragraph insertion/deletion use upstream
-plans, and an injected unknown ZIP part is asserted byte-identical after save.
-Every edit reloads and repaginates, so page caches cannot go stale; one user
-operation pushes one snapshot into a bounded 50-step history. Native tests
-cover 3-page loading, page navigation, mixed-run rendering, middle-run edits,
-paragraph boundaries, alignment, save/reopen, and MoSlide/MoSheet/MoWrite
-regressions. Known limits are run-level editing only, no cross-run range
-formatting or paragraph merge, no table/image/header/footer editing, a
-documented format subset rather than full OOXML fidelity, and native-only DOCX
-I/O under wasm-gc.
+MoSheet M2 keeps `engines/xlsx` as the only package importing
+`@mbtexcel`/`@xlsx`; app/editors consume MoOffice DTOs only. Sparse cell maps
+mean load and recalc visit actual used cells rather than the 1M×16K sheet.
+Formula cells separate raw/formula text, fresh unformatted display, formatted
+display, XLSX cached value, and `MoCalcError`. Loading seeds displays from the
+previous DTO or cache, then a bounded 4096-formula recalc pass evaluates
+chained, absolute, and basic quoted cross-sheet references with mbtexcel.
+Fresh evaluation always wins over cached values; errors map to readable
+codes/messages, upstream `#CALC!` becomes `#CYCLE!` with `cycle=true`, and
+formulas beyond the cap display `#LIMIT!`. Saving writes fresh cached values
+beside the original formulas, so save/reopen round-trips both.
+
+Number formats are a DTO enum mapped to builtin 2/10 or `"¥"#,##0.00` /
+`"$"#,##0.00`; the engine rebuilds the complete upstream style and changes
+only the number format, preserving M1 font/fill/alignment/border properties.
+Only numeric values and numeric formula results are formatted; the grid reads
+`formatted_display` while the formula bar and edit drafts read raw input.
+Sheet add/rename/delete/switch commands validate names, keep unique defaults,
+preserve one undo snapshot per mutation, select an adjacent sheet on delete,
+protect the last sheet, persist the active sheet, and round-trip names/order/
+data. Renaming a sheet still referenced by a formula is rejected rather than
+silently breaking references. Sheet switching is not undoable. Known limits
+are no relative-reference translation on formula copy, no 3D/external links
+or 300+ function expansion, a five-format numeric-only subset, rename
+protection for referenced sheets, the 4096-formula cap, and native-only XLSX
+I/O under wasm-gc. MoSlide M0/M1/M2, MoSheet M0/M1, and MoWrite M0/M1 behavior
+remain regression-covered by the 125-test eight-package native gate.

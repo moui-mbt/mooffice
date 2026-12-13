@@ -9,14 +9,17 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0/M1/M2、MoSheet M0/M1 与 MoWrite M0 均已合并到 `main`；MoSlide M2
-由 PR #5 合并，MoSheet M1 由 PR #6 合并到 `main`，merge commit 为
-`cd1bc2de64b44f58e952de258e07b6ca61803803`，不再有活跃的
-`wzzc-dev/mooffice-sheet-m1` 分支。当前基线为 `main@cd1bc2de`，本 PR 的分支
-**`wzzc-dev/mooffice-mowrite-m1`** 在单一 MoUI 壳中交付 **MoWrite M1**：
-全篇分页浏览（fixture 为 3 页）、多 run 富文本、run/段落格式写回、段落插入/
-删除与左/中/右对齐，以及保存/重开 round-trip；MoSlide M0/M1/M2、MoSheet
-M0/M1 与 MoWrite M0 行为保持不变。不带参数启动仍默认 MoSlide。
+MoSlide M0/M1/M2、MoSheet M0/M1 与 MoWrite M0/M1 均已合并到 `main`。
+MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge commit
+为 `cd1bc2de64b44f58e952de258e07b6ca61803803`；**MoWrite M1 已通过 PR #7
+合并到 `main`**，merge commit 为
+`95a8ea093b12890d7a09af90917ebcec990853de`，不再有活跃的
+`wzzc-dev/mooffice-mowrite-m1` 分支。当前基线为
+`main@95a8ea093b12890d7a09af90917ebcec990853de`。本 PR 的分支
+**`wzzc-dev/mooffice-sheet-m2`** 在单一 MoUI 壳中交付 **MoSheet M2**：
+公式依赖重算与可读错误、General/两位小数/百分比/货币数字格式、工作表新增/
+重命名/删除/切换及保存重开；MoSlide M0/M1/M2、MoSheet M0/M1 与 MoWrite
+M0/M1 行为保持不变。不带参数启动仍默认 MoSlide。
 
 ```text
 MoSlide M0  已合并：PPTX 打开、真实渲染、标题编辑、保存重开
@@ -25,7 +28,8 @@ MoSlide M2  已合并（PR #5）：真实 PNG/JPEG、多 run 富文本、run 检
 MoSheet M0  已合并：XLSX 打开、虚拟网格、单元格/公式栏编辑、保存重开
 MoSheet M1  已合并（PR #6）：范围选择、复制粘贴、行列尺寸、基础格式、保存重开
 MoWrite M0  已合并（PR #4）：DOCX 打开、真实页面、段落编辑、splice 保存重开
-MoWrite M1  本 PR：全篇分页、页面导航、多 run 富文本、段落插入/删除/对齐、round-trip
+MoWrite M1  已合并（PR #7，95a8ea09）：全篇分页、多 run 富文本、段落编辑、round-trip
+MoSheet M2  本 PR：公式重算/错误、数字格式、工作表管理、round-trip
 ```
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
@@ -69,6 +73,18 @@ MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlid
 格式工具栏、名称框/状态栏范围与“剪贴板 仅应用内”（offscreen 无窗口剪贴板上
 下文）。截图由 `tools/screenshot_sheet_m1/` 通过公开 `Msg`/`update` 路径构造，
 不使用占位图。
+
+![MoSheet M2](docs/images/mosheet-m2.png)
+
+上图为真实 offscreen Skia 渲染的 MoSheet M2：加载程序化 fixture
+`fixtures/mooffice-sheet.xlsx`，切到 `计算` sheet（`2/3`），在 `D5` anchor
+后用 Shift+方向键扩展到 `A3:D5`（`3×4`），活动单元格落回公式格 `A3`。
+公式栏显示原始公式 `=SUM(A1:A2)`，网格同时显示新鲜计算值 `5`；`B1=A3*2`
+与跨表 `汇总!B2='计算'!A3+1` 参与同一重算。网格可见 General、`1234.50`、
+`12.34%`、`¥1,234.50`、`$1,234.50` 等数字格式结果，底部 3 个工作表标签
+`M1 证据 / 计算 / 汇总` 与当前表状态、`重算 16/16 个公式 · 循环 1`、
+`使用范围 A1:E7`、范围选择和 M1 的粗体/`#E2EFDA` 填充同时可见。截图由
+`tools/screenshot_sheet_m2/` 通过公开 `Msg`/`update` 路径构造，不使用占位图。
 
 ### MoSlide M2
 
@@ -181,7 +197,62 @@ MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlid
 - 段落/页面数学与 canvas paint 在 `editors/mowrite/`，DOCX 适配与 splice 在
   `engines/docx/`；`pagelayout` 的 glyph run 只用于绘制与命中映射，不伪造排版。
 
-### MoSheet M1
+### MoSheet M2
+
+- **打开即重算**：`engines/xlsx/` 在 load 时遍历所有 sheet 的**实际使用
+  cell**，对每个公式调用 mbtexcel 的新鲜求值并填充 `display` /
+  `formatted_display`；sparse map 不会为 1,048,576 × 16,384 的空 cell 建
+  对象。XLSX 里的 cached value 只保存在 `cached_display` 作诊断/回退，新结果
+  可用时网格绝不继续显示旧缓存。fixture 的 `汇总!E2` cached `999`、fresh
+  `102` 就是回归用例。
+- **依赖与跨表**：实测支持同表链式引用（`A3=SUM(A1:A2)`、`B1=A3*2`）、绝对
+  引用（`$A$3`）与基础跨表引用（含中文表名的 quoted 形式
+  `'计算'!A3+1`、`'计算'!$A$3+2`）。编辑任一被依赖 cell 后，当前实现重算
+  所有使用中的公式；跨表依赖因此立即更新。M2 不承诺 3D 引用、外部工作簿
+  链接或上游未验证的函数。
+- **错误与循环**：上游 typed 求值返回的 `#DIV/0!`、`#REF!`、`#NAME?`、
+  `#VALUE!`、`#NUM!`、`#N/A` 会映射成 `MoCalcError` 的 code + 可读中文
+  message；解析/结构错误映射为 `#ERROR!`。上游以 `#CALC!` 报告循环时，
+  DTO 暴露 `cycle=true` 且网格显示 `#CYCLE!`，不会无限循环；fixture 的
+  `D4=D4+1` 覆盖该路径。错误 cell 仍是公式 cell，公式栏仍可编辑原始公式。
+- **重算上限**：`recalculate_all()` 只遍历 sparse 使用范围，并在
+  **4096 个公式** 后停止；超出上限的公式显示 `#LIMIT!`，状态栏显示
+  `重算 n/m 个公式（达到上限 4096）`。测试通过公开
+  `recalculate_with_limit(limit)` 用 3 个公式/limit 2 验证只求值 2 个、剩余
+  1 个 `#LIMIT!`，不伪造结果也不卡死。
+- **保存缓存**：保存前 `sync_formula_caches` 把当前新鲜结果写回
+  `set_cell_formula(..., value=...)`；重新打开仍会重新求值，同时 cached value
+  与 formula 文本都能 round-trip。公式栏、编辑框和草稿始终使用 raw
+  value/formula；网格只消费 `formatted_display`，不会把格式化文本当输入值。
+- **数字格式**：工具栏下拉提供 General、`0.00` 两位小数、`0.00%` 百分比、
+  `¥` 货币与 `$` 货币（`¥`/`$` 通过可用 custom code
+  `"¥"#,##0.00` / `"$"#,##0.00` 实现，两位小数内置格式为 id 2、百分比为
+  id 10）。命令作用于当前矩形范围；范围混合时显示“混合”，应用后统一。
+- **格式语义**：`MoNumberFormat`、`number_format_kind`、
+  `formatted_display` 与 `MoStyleEdit::NumberFormat` 都是 MoOffice-owned
+  DTO，UI 不接触 `@xlsx.Style`。只格式化普通数值和数值型公式结果；文本、
+  布尔、空白与公式错误值保持原显示。样式修改通过原始 style id 重建完整
+  upstream `Style` 后只替换 number format，因此 M1 的粗体/斜体/字号/字体色/
+  填充/对齐/边框等未编辑属性保留；保存/重开与 undo/redo 均覆盖。
+- **工作表管理**：底部标签可切换工作表；`＋ 新增` 生成唯一的 `SheetN`
+  默认名（如 `Sheet4`），也支持显式命名；`改名` 在当前表中打开内联输入，
+  空名、重名、非法字符 `: \ / ? * [ ]`、首尾单引号或超过 31 字符都会被拒绝
+  并显示可读错误。删除当前表后 active sheet 切到相邻表；只剩一个表时删除
+  命令明确拒绝。新增、重命名、删除各 push 一个 undo 快照，标签切换本身不进
+  history；active sheet 通过 `set_active_sheet` 持久化，保存/重开保持名称、
+  顺序、活动表和数据。
+- **引用边界**：若仍有公式引用待重命名的工作表，M2 **拒绝重命名**并在状态栏
+  提示“仍有公式引用”，不会静默制造 `#REF!`。未被任何公式引用的表可以安全
+  重命名。该限制在 UI 与 README 可见。
+- **不做的范围**：M2 不扩展 mbtexcel 的 300+ 函数集合、不做公式复制时的相对
+  引用平移、不实现 3D/外部引用、图表、透视表、条件格式、数据验证、冻结窗格、
+  图片/批注、打印或原生文件对话框。上述限制不会用静态缓存或空白静默伪装。
+
+### MoSheet M1（回归保留）
+
+以下是 M1 已合并行为基线；M2 在其上把公式 raw fallback 替换为新鲜重算/可读
+错误，并增加数字格式与工作表管理。M1 的范围、剪贴板、行列尺寸与基础格式
+测试继续作为回归门禁。
 
 - 可从 CLI 参数打开 `.xlsx` / `.xlsm`，也可加载内置演示或程序化 fixture
   `fixtures/mooffice-sheet.xlsx`；原生平台入口读取文件字节并注入 app，app 按
@@ -263,9 +334,15 @@ platform entrypoint -> app -> editors/moslide -> engines/pptx -> moonbitlang/ppt
   pages、font substitutions）。layout 与 render 共用一个 `FontRegistry`。
 - `engines/xlsx/` 是唯一 import `moonbitlang/mbtexcel@0.4.1` 的包，公开
   MoOffice-owned DTO：`MoWorkbook`、`MoSheet`、`MoCell`、`MoCellAddress`、
-  `MoCellKind`、`MoCellStyle`，以及 `load` / `save` / `set_cell` 操作。
+  `MoCellKind`、`MoCellStyle`、`MoNumberFormat`、`MoCalcError`、
+  `MoUsedRange`、`MoRecalcInfo`，以及 `load` / `save` / `set_cell` /
+  `set_number_format_range` / `recalculate_all` / `add_sheet` /
+  `rename_sheet` / `delete_sheet` 等操作。公式的 raw、formula、新鲜
+  `display`、格式化 `formatted_display` 与 `cached_display` 分开保存，
+  `@xlsx.Style` 不越过 engine 边界。
 - `editors/mosheet/` 只消费 DTO，实现虚拟网格 viewport、命中测试、可见范围、
-  header/gridline/selection 绘制与滚动/缩放数学。
+  header/gridline/selection 绘制与滚动/缩放数学；网格文本读取
+  `formatted_display`，公式栏/编辑草稿读取 raw formula/value。
 - `engines/docx/` 只消费 `docx2html` / `pagelayout`，公开 `MoDoc`、
   `MoDocParagraph`、`MoDocRun`、`MoDocPage`、`MoDocPageItem`、`MoDocxError`
   与 `load` / `save` / `replace_paragraph_text`；splice 只替换单 run 文本，
@@ -359,10 +436,16 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon run tools/docx_fixture --target native
 段落对齐/字号/颜色差异，以及矩形/线条/旋转等回归 shape。
 `fixtures/mooffice-demo.xlsx` 含两个 sheet、CJK 文本、数字、布尔、`=SUM(...)`
 公式与带填充/粗体的 header row；生成器在 `tools/xlsx_fixture/`。
-`fixtures/mooffice-sheet.xlsx` 是 MoSheet M1 专用 fixture：粗体/深蓝填充/居中
-中文表头，数值列、`=SUM(...)` 公式列、文本/布尔混合区，30/24/28/34 pt 行高，
-18/11/13/15 字符列宽，`A10:C10` 合并标题，以及含空值的 2×3 复制源
-`B7:D8`；同一生成器在 `tools/xlsx_fixture/`。
+`fixtures/mooffice-sheet.xlsx` 同时覆盖 MoSheet M1 与 M2：`M1 证据` sheet
+保留粗体/深蓝填充/居中中文表头、数值列、`=SUM(...)` 公式列、文本/布尔混合区、
+30/24/28/34 pt 行高、18/11/13/15 字符列宽、`A10:C10` 合并标题和含空值的
+2×3 复制源 `B7:D8`；`计算` sheet 有同表链式 `A3=SUM(A1:A2)`、`B1=A3*2`、
+绝对引用 `C1=$A$3+10`，General/`0.00`/`0.00%`/`¥`/`$` 五类数字格式，以及
+`E2EFDA` 填充+粗体 style；`汇总` sheet 有 quoted 跨表公式
+`B2='计算'!A3+1`、绝对跨表 `B3='计算'!$A$3+2`、除零 `B4=1/0`、非法引用
+`B5='不存在'!A1`、循环 `D4=D4+1`，以及 cached `999`/fresh `102` 的
+`E2='计算'!A1+100`。同一生成器在 `tools/xlsx_fixture/`，fixture 不是
+截图占位数据。
 `fixtures/mooffice-demo.docx` 是 MoWrite M1 专用 fixture：含 CJK 标题、14 个
 正文段落和两个真实 OOXML `<w:br w:type="page"/>`，由 `pagelayout` 断言精确
 生成 3 页；一个正文段含粗体/斜体/下划线三个不同格式 run（字号 16/14/12 pt，
@@ -392,12 +475,23 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
   --target native
 ```
 
-native 测试门禁结果为 **112 passed / 0 failed**。MoWrite M1 新增覆盖包括：
+native 测试门禁结果为 **125 passed / 0 failed**。MoSheet M2 新增覆盖包括：
+三 sheet fixture、同表链式/绝对/quoted 跨表公式、cached `999` 被 fresh `102`
+替换、编辑依赖 cell 后链式与跨表结果立即更新、undo/redo 恢复公式与显示值、
+除零/非法引用/解析错误、`D4=D4+1` 循环检测与 `cycle=true`、4096 公式重算
+上限（3 公式/limit 2 只求值 2 个并显示 `#LIMIT!`；4100 公式 load 只求值
+4096 个并将其余 4 个标记为 `#LIMIT!`）、保存写回 fresh cached
+value 且重开后 formula/cached 一致、General/两位小数/百分比/`¥`/`$` 格式及
+混合范围、只格式化数值/数值公式而不碰文本/布尔/错误、完整 style 重建保留 M1
+粗体与填充、格式保存/重开与 undo/redo、工作表唯一默认名与重名/空名/非法字符/
+31 字符校验、新增/重命名/删除各一快照、切换不进历史、删除后相邻 active sheet、
+最后一页保护、名称/顺序/活动表保存重开、以及被公式引用的表拒绝重命名。
+MoWrite M1 新增覆盖包括：
 DOCX load 精确 3 页且每页非空、页码/页面尺寸/文本/矩形/换行、页面切换与
 PageUp/PageDown、画布段落+run 命中、多 run 逐 run 渲染（16/14/12 pt）、
 中间 run 编辑+格式+对齐保存/重开后 run 数与格式保持、段落插入/删除（首段/
 末段/唯一段边界）、单步 undo/redo、CJK 文本与段落顺序 round-trip，以及 50 步
-历史上限。MoSheet M1 新增覆盖包括：
+历史上限。MoSheet M1 回归覆盖包括：
 范围拖动/Shift 扩展/地址规范化、active cell、2×3 含空值/字符串/数值/布尔/
 公式的复制剪切粘贴、同尺寸目标填满与越界裁剪、系统 TSV bridge 的往返、
 bold/italic/字号/字体色/填充色/对齐及混合范围、行列尺寸拖拽/clamp/单步
@@ -523,6 +617,30 @@ moui agent screenshot --project . --app tools/screenshot_sheet_m1 \
 产物 SHA-256 为
 `38d7d56041d1907915f2f697d0147165a804c557044df69633e3e516e55dbcfb`。
 
+MoSheet M2：
+
+```sh
+moui agent screenshot --project . --app tools/screenshot_sheet_m2 \
+  --out docs/images/mosheet-m2.png --json
+```
+
+本机复用已校验的 Skia release/stub、同工具链 stub 与本地 `libvulkan.so` 链接
+别名，offscreen 路径成功生成 `docs/images/mosheet-m2.png`（2160×1440，
+`renderer=skia`，`diagnostics=[]`），重复运行 SHA-256 相同。截图 app 通过公开
+`Msg`/`update` 加载 `fixtures/mooffice-sheet.xlsx`，切到 `计算`、在 `D5`
+anchor 后用两个 `Shift+ArrowUp` 和三个 `Shift+ArrowLeft` 扩展到 `A3:D5`，
+再缩放到 120%。OCR 确认 `fx A3:D5`、原始公式 `=SUM(A1:A2)`、显示值 `5`、
+`1,234.50`、`12.34%`、`¥`/`$` 格式结果、三个工作表标签（`计算 2/3`）、
+`重算 16/16 个公式 · 循环 1`、`使用范围 A1:E7` 与 `缩放 120%`；像素检查确认
+`#E2EFDA` 11280 px 与 selection/range 蓝 `#CCE6FF` 44746 px /
+`#DFECFC` 65952 px。原始 JSON 见
+[`docs/evidence/mosheet-m2-screenshot-skia.json`](docs/evidence/mosheet-m2-screenshot-skia.json)，
+尺寸/哈希/OCR/像素检查见
+[`docs/evidence/mosheet-m2-screenshot-checks.txt`](docs/evidence/mosheet-m2-screenshot-checks.txt)，
+交付证据见 [`docs/evidence/mosheet-m2.json`](docs/evidence/mosheet-m2.json)。
+产物 SHA-256 为
+`3c8c9ef714b913e402cfa8a0a02cc8bbfce7bc93ad469334846d561b9e9ae27d`。
+
 ### 往返验证
 
 - adapter/app 测试加载 checked-in demo，断言 slide 1 的 PNG 与 slide 2 的 JPEG
@@ -589,6 +707,23 @@ moui agent screenshot --project . --app tools/screenshot_sheet_m1 \
   同一 50 步历史内可见，且不会悄悄清掉目标 cell 的已有样式。
 - undo/redo 测试先在非标题 CJK cell 上修改，再撤销回 `CJK 测试`、重做回
   `CJK 已编辑`；保存始终序列化当前回退/重做后的文档状态。
+- MoSheet M2 fixture 测试断言三个 sheet 与使用范围，`计算!A3=SUM(A1:A2)`、
+  `B1=A3*2`、`C1=$A$3+10`、`汇总!B2='计算'!A3+1` 与
+  `C2='计算'!$A$3+2` 分别显示 5/10/15/6/7；`汇总!E2` 的 cached `999`
+  被 fresh `102` 替换，`cached_display` 仍保留 999 仅作诊断。
+- 编辑 `计算!A1` 2→7 后 A3/B1/跨表 B2 变为 10/20/11；undo 恢复 2/5/10/6，
+  redo 恢复 7/10/20/11；保存写回 fresh cached value，重开后 formula 文本
+  `'计算'!A3+1` 与 cached `11` 同时保留。循环 `D4=D4+1` 显示 `#CYCLE!`，
+  除零/非法引用显示可读错误；3 公式/limit 2 的公开重算测试断言 2 个求值、
+  1 个 `#LIMIT!`。
+- 数字格式测试断言 `0.00`→`1234.50`、`0.00%`→`12.34%`、
+  `¥`/`$`→带千分位货币、文本/布尔/错误不被格式化；D1:E2 混合范围显示
+  “混合”，应用后统一。格式修改通过原 style id 重建完整 upstream style，
+  M1 粗体与 `E2EFDA` 填充保存/重开后仍在，undo/redo 恢复混合/统一状态。
+- 工作表生命周期测试断言新增 `Sheet4`、重命名 `归档`、重名/空名/`a/b`/
+  32 字符拒绝、切换不进历史、删除后 active 切到相邻表、最后一页删除拒绝；
+  保存重开后名称/顺序/活动表保持。引用 `计算` 的跨表公式存在时重命名被拒绝，
+  公式仍显示 6，不静默改写成 `#REF!`。
 - MoSlide 回归测试在 MoSheet 会话后切回幻灯片，选择并编辑 shape，断言选择、
   文本命令与 dirty 状态仍正常。
 
@@ -625,7 +760,7 @@ full-fidelity XLSX 编辑。
   段落的 glyph run 不高亮、不伪造归属。上游 `DocxError` 会转成可读状态栏错误，
   不吞掉；未知 ZIP part 的保留有注入 part 的逐字节测试，但不声明完整 DOCX
   fidelity。
-- MoSheet M1 只支持单个矩形范围；不实现多范围选择、行列批量 resize、行列
+- MoSheet（M1/M2）只支持单个矩形范围；不实现多范围选择、行列批量 resize、行列
   插入删除、freeze panes、自动列宽、条件格式、图表/pivot table、合并单元格
   编辑或完整格式对话框。`A10:C10` 等 merged ranges 只在 DTO 中保留为只读
   元数据并随上游保存；M1 不提供 merge/unmerge 编辑，命中和绘制仍按普通 cell
@@ -634,17 +769,26 @@ full-fidelity XLSX 编辑。
   cell 原有格式。系统 TSV 优先用于跨应用文本粘贴，进程内 typed 矩阵用于保真
   空值/数值/布尔/公式；仅 Linux native 入口接入了真实系统剪贴板，macOS、
   Windows、wasm-gc 与 offscreen 截图上下文明确显示“仅应用内剪贴板”。
-- M1 只承诺 bold/italic/font_size/font_color/fill_color/horizontal_align 的
-  保存回开。样式编辑通过原始 style id 重建完整上游 `@xlsx.Style`，尽量保留
-  边框、数字格式、字体族、垂直对齐等未编辑字段；上游无法保留的未知部分不声明
-  完整 Excel fidelity。
+- M1 的六个基础属性 bold/italic/font_size/font_color/fill_color/
+  horizontal_align 继续保证保存回开；M2 额外承诺 General、`0.00`、`0.00%`、
+  `¥`、`$` 五类 number format 的显示与保存回开，不提供任意自定义格式对话框。
+  样式编辑通过原始 style id 重建完整上游 `@xlsx.Style`，尽量保留边框、数字
+  格式、字体族、垂直对齐等未编辑字段；上游无法保留的未知部分不声明完整 Excel
+  fidelity。
 - 行高存 pt（app clamp 12–375 pt），列宽存 Excel 字符单位（app clamp
   2.5–62.5 字符）；网格换算为 `pt * 4/3 * zoom` 与 `chars * 8 * zoom` 像素，
   再 clamp 到 16–500 px / 20–500 px。单列/单行拖动各算一个 undo 步骤。
-- 公式显示依赖 mbtexcel 的 `calc_cell_typed`；不支持的公式显示 raw formula，
-  不实现独立公式引擎。保存保留公式字符串，但计算缓存能力受上游限制。
+- M2 只使用 mbtexcel 已验证的公式函数；不支持函数、解析失败或非法参数会显示
+  可读 `#ERROR!`/`#NAME?`/`#VALUE!` 等错误，不静默空白，也不实现独立公式引擎。
+  重算只遍历 sparse 使用范围，并在 4096 个公式后显示 `#LIMIT!`；cached value
+  仅作回退/诊断，fresh 求值优先。公式复制仍保持 M1 的**原样文本**，不做相对
+  引用平移；也不支持 3D 引用、外部工作簿链接或 300+ 函数扩展。
+- 若仍有公式引用待重命名的工作表，M2 明确拒绝重命名并提示“仍有公式引用”；
+  不会自动改写公式，也不会静默产生 `#REF!`。未被公式引用的表可安全重命名。
 - `wasm-gc` 构建对 XLSX、DOCX 与 PDF 都使用同形 stub；XLSX/DOCX 打开、保存、
   编辑及 PDF 导出均明确报 native-only，Web 不是本轮可往返的交付目标。
+  `engines/xlsx_stub/` 同步 M2 DTO 形状和预览数据，但公式重算、数字格式与
+  工作表命令在 wasm-gc 下不会伪装成真实 XLSX I/O。
 - 不提供原生文件对话框；只支持 CLI path、内置 demo 与工作区切换。
 - 未知 XLSX part 只在上游 mbtexcel 保存能保留的范围内保留；不是完整 OOXML
   round-trip 保证。
@@ -668,24 +812,36 @@ Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测�
 ## English Summary
 
 MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1/M2, MoSheet
-M0/M1, and MoWrite M0 are merged at baseline `cd1bc2de`; this
-`wzzc-dev/mooffice-mowrite-m1` PR adds **MoWrite M1** in the same shell.
-MoWrite M1 paginates the whole DOCX through `pagelayout`, keeps the full
-per-paragraph run sequence with bold/italic/underline/size/color and
-paragraph alignment, and exposes MoOffice-owned page/paragraph/run DTOs with
-source addresses. The editor renders every page, navigates pages from the rail
-and PageUp/PageDown, hit-tests paragraphs and runs, and edits only the target
-run through source-pinned splices. Bold/italic/underline/color use
-`plan_docx_format`; size and alignment use byte-preserving `w:sz`/`w:szCs` and
-`w:jc` patches. Paragraph insertion/deletion use upstream plans, one user
-operation pushes one snapshot into a bounded 50-step history, and each edit
-reloads/repaginates so pages cannot go stale. An injected unknown ZIP part is
-asserted byte-identical after save. Native tests pass 112/112 across the
-eight-package gate; the 2160×1440 offscreen Skia screenshot is a real render
-with `renderer=skia`, `diagnostics=[]`, and SHA-256
-`6b7109b3c618e295539831be8e840c6c6762e06da64ce171a75705cf5f5987a4`.
-Remaining limits are run-level editing only, no cross-run range formatting,
-no paragraph merge/numbering, no table/image/header/footer editing, the
-documented format subset, and native-only DOCX I/O under wasm-gc. MoSlide M2,
-MoSheet M1, and MoWrite M0 behavior remain regression-covered. The PR is open
-for owner review and must not be merged by the worker.
+M0/M1, and MoWrite M0/M1 are merged; MoWrite M1 was merged by PR #7 at
+`95a8ea093b12890d7a09af90917ebcec990853de`, so there is no active
+`wzzc-dev/mooffice-mowrite-m1` branch. The current baseline is
+`main@95a8ea09`, and the default startup remains MoSlide. This
+`wzzc-dev/mooffice-sheet-m2` PR delivers **MoSheet M2** in the same shell.
+
+MoSheet M2 evaluates all used formula cells on load and after edits using
+mbtexcel, with sparse used-range traversal and a public 4096-formula cap.
+Chained same-sheet formulas, absolute references, and basic quoted cross-sheet
+references are live; fresh results always override stale cached values, while
+the cache is retained only as fallback/diagnostics. Errors map to readable
+codes/messages, `#CYCLE!` is detected without infinite loops, and `#LIMIT!`
+marks formulas beyond the cap. Saving writes fresh cached values next to the
+original formulas, so formula and value round-trip together. The toolbar adds
+General, `0.00`, `0.00%`, `¥` and `$` number formats over the current range,
+labels mixed ranges, formats only numeric values/results, and preserves the
+complete rebuilt M1 style. Sheet tabs support add, inline rename, delete and
+switch with unique default names, readable validation, one undo snapshot per
+add/rename/delete, last-sheet protection, persisted active sheet, and
+save/reopen order/names/data. Renaming a sheet still referenced by a formula
+is rejected with a readable message rather than silently breaking references.
+
+The eight-package native headless gate passes 125/125 tests, `moon check
+--deny-warn`, wasm-gc check, and `moon fmt --check` pass, and the real
+2160×1440 offscreen Skia capture has `renderer=skia`, `diagnostics=[]`,
+SHA-256 `3c8c9ef714b913e402cfa8a0a02cc8bbfce7bc93ad469334846d561b9e9ae27d`,
+and evidence in `docs/evidence/mosheet-m2.json`. Known limits are no
+relative-reference translation when copying formulas, no 3D/external links or
+300+ function expansion, numeric-only formatting of a five-format subset,
+rename rejection when referenced sheets are involved, the 4096-formula cap,
+and native-only XLSX I/O under wasm-gc. MoSlide M0/M1/M2, MoSheet M0/M1 and
+MoWrite M0/M1 behavior remain regression-covered. The PR is open for owner
+review and must not be merged by the worker.
