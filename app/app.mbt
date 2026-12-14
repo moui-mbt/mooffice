@@ -148,6 +148,7 @@ priv struct SheetState {
   comment_author_draft : String
   comment_text_draft : String
   comment_draft_ref : String
+  m5 : SheetM5State
 }
 
 ///|
@@ -385,6 +386,31 @@ pub(all) enum Msg {
   SheetAddComment
   SheetReplaceComment
   SheetDeleteComment
+  SheetToggleFindPanel(Bool)
+  SheetFindQueryChanged(String)
+  SheetReplaceDraftChanged(String)
+  SheetToggleFindMatchCase
+  SheetToggleFindWholeCell
+  SheetToggleFindIncludeFormulas
+  SheetToggleFindScope
+  SheetFindNext
+  SheetFindPrevious
+  SheetReplaceCurrent
+  SheetReplaceAll
+  SheetToggleSortPanel(Bool)
+  SheetSortPickerExpanded(Bool)
+  SheetSortKeyChanged(Int32)
+  SheetToggleSortHeader
+  SheetSortAscending
+  SheetSortDescending
+  SheetApplySort
+  SheetToggleFilterPanel(Bool)
+  SheetFilterPickerExpanded(Bool)
+  SheetFilterColumnChanged(Int32)
+  SheetToggleFilterValue(String)
+  SheetSelectAllFilterValues
+  SheetApplyFilter
+  SheetClearFilter
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
   SelectWriteRun(Int32, Int32)
@@ -612,6 +638,7 @@ fn empty_sheet_state() -> SheetState {
     comment_author_draft: "wzzc-dev",
     comment_text_draft: "",
     comment_draft_ref: "",
+    m5: empty_sheet_m5_state(),
   }
 }
 
@@ -5199,11 +5226,18 @@ fn Model::keyboard(self : Model, key : CanvasKeyInput) -> Model {
 ///|
 fn Model::switch_document(self : Model, kind : DocKind) -> Model {
   let self = match self.kind {
-    MoSheet =>
+    MoSheet => {
+      let committed = commit_formula_if_dirty(
+        commit_cell_edit(self.sheet_state),
+      )
       {
         ..self,
-        sheet_state: commit_formula_if_dirty(commit_cell_edit(self.sheet_state)),
+        sheet_state: {
+          ..committed,
+          m5: sheet_m5_after_workbook_change(committed.m5),
+        },
       }
+    }
     MoWrite =>
       { ..self, write_state: commit_all_write_edits_state(self.write_state), }
     MoSlide => self
@@ -7317,6 +7351,12 @@ fn select_sheet_state_target(
   }
   let clamped_row = @sheet_renderer.clamp_i32(row, 1, sheet.row_count)
   let clamped_col = @sheet_renderer.clamp_i32(col, 1, sheet.col_count)
+  let clamped_row = sheet_m5_visible_row(
+    committed.m5,
+    clamped_row,
+    sheet.row_count,
+    1,
+  )
   let merged = sheet.merge_at(clamped_row, clamped_col)
   let anchor_row = if extend_range {
     @sheet_renderer.clamp_i32(committed.anchor_row, 1, sheet.row_count)
@@ -7391,7 +7431,14 @@ fn move_sheet_selection(
     sheet.row_count,
     sheet.col_count,
   )
-  select_sheet_state_target(state, moved.row, moved.col, extend_range)
+  let direction = if delta_row < 0 { -1 } else if delta_row > 0 { 1 } else { 1 }
+  let visible_row = sheet_m5_visible_row(
+    state.m5,
+    moved.row,
+    sheet.row_count,
+    direction,
+  )
+  select_sheet_state_target(state, visible_row, moved.col, extend_range)
 }
 
 ///|
@@ -7536,6 +7583,7 @@ fn apply_cell_edit(
     redo: [],
     status,
     error: None,
+    m5: sheet_m5_after_workbook_change(state.m5),
   }
   refresh_m4_panel_drafts(refresh_formula_draft(next))
 }
@@ -7673,6 +7721,7 @@ fn Model::select_sheet(self : Model, index : Int32) -> Model {
     drag_select: false,
     resize: None,
     resize_hover: None,
+    m5: sheet_m5_after_workbook_change(state.m5),
     status: "已切换到工作表 " + sheet.name,
     error: None,
   }
@@ -8116,6 +8165,9 @@ fn Model::sheet_keyboard(self : Model, key : CanvasKeyInput) -> Model {
   if command && (key.key == "y" || key.key == "Y") {
     return self.redo_sheet()
   }
+  if command && (key.key == "f" || key.key == "F") {
+    return self.sheet_m5_toggle_find_panel(true)
+  }
   if state.edit_open {
     if key.key == "Escape" {
       return {
@@ -8278,6 +8330,7 @@ fn Model::undo_sheet(self : Model) -> Model {
         redo: push_bounded(self.sheet_state.redo, current),
         status: "已撤销（未保存）",
         error: None,
+        m5: sheet_m5_after_workbook_change(self.sheet_state.m5),
       }
       {
         ..self,
@@ -8364,6 +8417,7 @@ fn Model::redo_sheet(self : Model) -> Model {
         redo: stack,
         status: "已重做（未保存）",
         error: None,
+        m5: sheet_m5_after_workbook_change(self.sheet_state.m5),
       }
       {
         ..self,
@@ -12071,6 +12125,165 @@ pub fn update_with_save(
     SheetAddComment => model.sheet_add_comment()
     SheetReplaceComment => model.sheet_replace_comment()
     SheetDeleteComment => model.sheet_delete_comment()
+    SheetToggleFindPanel(open) => model.sheet_m5_toggle_find_panel(open)
+    SheetFindQueryChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: {
+            ..model.sheet_state.m5,
+            find_query: text,
+            find_results: [],
+            find_count: 0,
+            find_status: if text == "" {
+              "请输入查找内容"
+            } else {
+              "查找内容已更新；点击下一处开始"
+            },
+          },
+          status: "查找内容已更新",
+          error: None,
+        },
+      }
+    SheetReplaceDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: { ..model.sheet_state.m5, find_replacement: text, },
+        },
+      }
+    SheetToggleFindMatchCase =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: {
+            ..model.sheet_state.m5,
+            find_match_case: !model.sheet_state.m5.find_match_case,
+          },
+          status: "查找匹配大小写已切换",
+          error: None,
+        },
+      }
+    SheetToggleFindWholeCell =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: {
+            ..model.sheet_state.m5,
+            find_whole_cell: !model.sheet_state.m5.find_whole_cell,
+          },
+          status: "查找整格匹配已切换",
+          error: None,
+        },
+      }
+    SheetToggleFindIncludeFormulas =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: {
+            ..model.sheet_state.m5,
+            find_include_formulas: !model.sheet_state.m5.find_include_formulas,
+          },
+          status: "查找公式文本开关已切换",
+          error: None,
+        },
+      }
+    SheetToggleFindScope =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: {
+            ..model.sheet_state.m5,
+            find_scope_selection: !model.sheet_state.m5.find_scope_selection,
+          },
+          status: if !model.sheet_state.m5.find_scope_selection {
+            "查找范围：当前选区"
+          } else {
+            "查找范围：当前表 used range"
+          },
+          error: None,
+        },
+      }
+    SheetFindNext => model.sheet_m5_find_next(true)
+    SheetFindPrevious => model.sheet_m5_find_next(false)
+    SheetReplaceCurrent => model.sheet_m5_replace_current()
+    SheetReplaceAll => model.sheet_m5_replace_all()
+    SheetToggleSortPanel(open) => model.sheet_m5_toggle_sort_panel(open)
+    SheetSortPickerExpanded(open) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: { ..model.sheet_state.m5, sort_picker_open: open, },
+        },
+      }
+    SheetSortKeyChanged(column) => model.sheet_m5_select_sort_key(column)
+    SheetToggleSortHeader =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: {
+            ..model.sheet_state.m5,
+            sort_has_header: !model.sheet_state.m5.sort_has_header,
+          },
+          status: "排序表头开关已切换",
+          error: None,
+        },
+      }
+    SheetSortAscending =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: { ..model.sheet_state.m5, sort_ascending: true, },
+          status: "排序方向：升序",
+          error: None,
+        },
+      }
+    SheetSortDescending =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: { ..model.sheet_state.m5, sort_ascending: false, },
+          status: "排序方向：降序",
+          error: None,
+        },
+      }
+    SheetApplySort => model.sheet_m5_sort(model.sheet_state.m5.sort_ascending)
+    SheetToggleFilterPanel(open) => model.sheet_m5_toggle_filter_panel(open)
+    SheetFilterPickerExpanded(open) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          m5: { ..model.sheet_state.m5, filter_picker_open: open, },
+        },
+      }
+    SheetFilterColumnChanged(column) =>
+      model.sheet_m5_select_filter_column(column)
+    SheetToggleFilterValue(value) => model.sheet_m5_toggle_filter_value(value)
+    SheetSelectAllFilterValues => model.sheet_m5_select_all_filter_values()
+    SheetApplyFilter => model.sheet_m5_apply_filter()
+    SheetClearFilter => model.sheet_m5_clear_filter()
     SelectWritePage(index) => model.select_write_page(index)
     SelectWriteParagraph(index) => model.select_write_paragraph(index)
     SelectWriteCell(table_index, row, column) =>
@@ -15207,6 +15420,8 @@ fn draw_sheet_canvas(
         frame,
         resize_hover=model.sheet_state.resize_hover,
         selected_chart=model.sheet_state.selected_chart,
+        hidden_rows=model.sheet_state.m5.filter_state.hidden_rows,
+        find_hits=sheet_m5_find_addresses(model.sheet_state.m5),
       )
     }
     None => ()
@@ -15395,6 +15610,7 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     selection_label,
     m3_summary,
     model.sheet_m4_summary(),
+    model.sheet_m5_summary(),
     selected_validation + " · " + selected_comment,
     if model.is_dirty() {
       "未保存"
@@ -15441,6 +15657,19 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   } else {
     0.0
   }
+  let m5_panel_height = if model.sheet_m5_find_open() ||
+    model.sheet_m5_sort_open() ||
+    model.sheet_m5_filter_open() {
+    if model.sheet_m5_find_open() &&
+      model.sheet_m5_sort_open() &&
+      model.sheet_m5_filter_open() {
+      132.0
+    } else {
+      44.0
+    }
+  } else {
+    0.0
+  }
   let canvas_height = (height -
   46.0 -
   50.0 -
@@ -15448,7 +15677,9 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   44.0 -
   44.0 -
   44.0 -
+  44.0 -
   panel_height -
+  m5_panel_height -
   32.0).max(300.0)
   @views.container(
     {
@@ -15459,9 +15690,13 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
         sheet_format_bar(model, width),
         sheet_m3_bar(model, width),
         sheet_m4_bar(model, width),
+        sheet_m5_bar(model, width),
       ]
       if panel_height > 0.0 {
         children.push(sheet_m3_panel(model))
+      }
+      if m5_panel_height > 0.0 {
+        children.push(sheet_m5_panel(model))
       }
       children.push(
         @views.expanded(

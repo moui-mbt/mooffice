@@ -136,6 +136,23 @@ pub fn Model::sheet_has_system_clipboard(Self) -> Bool
 pub fn Model::sheet_is_editing(Self) -> Bool
 pub fn Model::sheet_m4_diagnostics(Self) -> Array[String]
 pub fn Model::sheet_m4_summary(Self) -> String
+pub fn Model::sheet_m5_diagnostic(Self) -> String?
+pub fn Model::sheet_m5_filter_allowed(Self) -> Array[String]
+pub fn Model::sheet_m5_filter_open(Self) -> Bool
+pub fn Model::sheet_m5_filter_state(Self) -> @mooffice_xlsx.MoFilterState
+pub fn Model::sheet_m5_filter_status(Self) -> String
+pub fn Model::sheet_m5_filter_values(Self) -> Array[@mooffice_xlsx.MoFilterValue]
+pub fn Model::sheet_m5_find_count(Self) -> Int32
+pub fn Model::sheet_m5_find_index(Self) -> Int32
+pub fn Model::sheet_m5_find_open(Self) -> Bool
+pub fn Model::sheet_m5_find_results(Self) -> Array[@mooffice_xlsx.MoFindResult]
+pub fn Model::sheet_m5_find_status(Self) -> String
+pub fn Model::sheet_m5_replace_count(Self) -> Int32
+pub fn Model::sheet_m5_row_hidden(Self, Int32) -> Bool
+pub fn Model::sheet_m5_sort_key_col(Self) -> Int32
+pub fn Model::sheet_m5_sort_open(Self) -> Bool
+pub fn Model::sheet_m5_sort_status(Self) -> String
+pub fn Model::sheet_m5_summary(Self) -> String
 pub fn Model::sheet_merge_count(Self) -> Int32
 pub fn Model::sheet_merged_cells(Self) -> Array[@mooffice_xlsx.MoMergedRange]
 pub fn Model::sheet_names(Self) -> Array[String]
@@ -290,6 +307,31 @@ pub(all) enum Msg {
   SheetAddComment
   SheetReplaceComment
   SheetDeleteComment
+  SheetToggleFindPanel(Bool)
+  SheetFindQueryChanged(String)
+  SheetReplaceDraftChanged(String)
+  SheetToggleFindMatchCase
+  SheetToggleFindWholeCell
+  SheetToggleFindIncludeFormulas
+  SheetToggleFindScope
+  SheetFindNext
+  SheetFindPrevious
+  SheetReplaceCurrent
+  SheetReplaceAll
+  SheetToggleSortPanel(Bool)
+  SheetSortPickerExpanded(Bool)
+  SheetSortKeyChanged(Int32)
+  SheetToggleSortHeader
+  SheetSortAscending
+  SheetSortDescending
+  SheetApplySort
+  SheetToggleFilterPanel(Bool)
+  SheetFilterPickerExpanded(Bool)
+  SheetFilterColumnChanged(Int32)
+  SheetToggleFilterValue(String)
+  SheetSelectAllFilterValues
+  SheetApplyFilter
+  SheetClearFilter
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
   SelectWriteRun(Int32, Int32)
