@@ -1237,10 +1237,10 @@ fn sheet_m5_option_button(
 }
 
 ///|
-fn sheet_m5_find_row(model : Model) -> @moui.View[Msg] {
+fn sheet_m5_find_row(model : Model, width : Double) -> @moui.View[Msg] {
   let m5 = model.sheet_state.m5
   let find_width = 176.0
-  @views.row(
+  @views.wrap(
     [
       @views.text(
         "查找",
@@ -1299,22 +1299,27 @@ fn sheet_m5_find_row(model : Model) -> @moui.View[Msg] {
       action_button("上一处", SheetFindPrevious, 58.0),
       action_button("替换当前", SheetReplaceCurrent, 70.0),
       action_button("全部替换", SheetReplaceAll, 70.0),
-      @views.text(
-        m5.find_status +
-        (if m5.find_count > 0 {
-          " · " + m5.find_count.to_string() + " 处"
-        } else {
-          ""
-        }),
-        role=@views.TextRole::Caption,
-        width=330.0,
-        height=26.0,
-        align=@core.TextAlign::TextStart,
-        ellipsis=true,
-      ).foreground(@core.Color::rgba(r=0.28, g=0.38, b=0.50)),
+      if width >= 1400.0 {
+        @views.text(
+          m5.find_status +
+          (if m5.find_count > 0 {
+            " · " + m5.find_count.to_string() + " 处"
+          } else {
+            ""
+          }),
+          role=@views.TextRole::Caption,
+          width=330.0,
+          height=26.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(ui_text_muted())
+      } else {
+        @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
+      },
     ],
     spacing=4.0,
-    align=@views.CrossAlign::Center,
+    row_spacing=4.0,
+    width=(width - 16.0).max(200.0),
   )
 }
 
@@ -1356,12 +1361,12 @@ fn sheet_m5_sort_key_picker(model : Model) -> @moui.View[Msg] {
 }
 
 ///|
-fn sheet_m5_sort_row(model : Model) -> @moui.View[Msg] {
+fn sheet_m5_sort_row(model : Model, width : Double) -> @moui.View[Msg] {
   let m5 = model.sheet_state.m5
   let key_label = @xlsx_engine.MoCellAddress::new(1, m5.sort_key_col)
     .ref_name()
     .replace_all(old="1", new="")
-  @views.row(
+  @views.wrap(
     [
       @views.text(
         "排序",
@@ -1394,18 +1399,23 @@ fn sheet_m5_sort_row(model : Model) -> @moui.View[Msg] {
       ),
       sheet_m5_sort_key_picker(model),
       action_button("按列 " + key_label + " 排序", SheetApplySort, 104.0),
-      @views.text(
-        m5.sort_status +
-        " · 数值→文本→布尔→空白（升序），空白降序在前，同值保持原序",
-        role=@views.TextRole::Caption,
-        width=520.0,
-        height=26.0,
-        align=@core.TextAlign::TextStart,
-        ellipsis=true,
-      ).foreground(@core.Color::rgba(r=0.42, g=0.34, b=0.20)),
+      if width >= 1400.0 {
+        @views.text(
+          m5.sort_status +
+          " · 数值→文本→布尔→空白（升序），空白降序在前，同值保持原序",
+          role=@views.TextRole::Caption,
+          width=520.0,
+          height=26.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(ui_text_muted())
+      } else {
+        @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
+      },
     ],
     spacing=4.0,
-    align=@views.CrossAlign::Center,
+    row_spacing=4.0,
+    width=(width - 16.0).max(200.0),
   )
 }
 
@@ -1446,7 +1456,7 @@ fn sheet_m5_filter_picker(model : Model) -> @moui.View[Msg] {
 }
 
 ///|
-fn sheet_m5_filter_row(model : Model) -> @moui.View[Msg] {
+fn sheet_m5_filter_row(model : Model, width : Double) -> @moui.View[Msg] {
   let m5 = model.sheet_state.m5
   let children : Array[@moui.View[Msg]] = [
     @views.text(
@@ -1460,21 +1470,25 @@ fn sheet_m5_filter_row(model : Model) -> @moui.View[Msg] {
     action_button("全选", SheetSelectAllFilterValues, 48.0),
     action_button("应用", SheetApplyFilter, 48.0),
     action_button("清除筛选", SheetClearFilter, 72.0),
-    @views.text(
-      m5.filter_status +
-      (if m5.filter_state.active {
-        " · 状态=进行中 · 隐藏 " +
-        m5.filter_state.hidden_rows.length().to_string() +
-        " 行"
-      } else {
-        " · 状态=未应用"
-      }),
-      role=@views.TextRole::Caption,
-      width=250.0,
-      height=26.0,
-      align=@core.TextAlign::TextStart,
-      ellipsis=true,
-    ).foreground(@core.Color::rgba(r=0.20, g=0.42, b=0.36)),
+    if width >= 1000.0 {
+      @views.text(
+        m5.filter_status +
+        (if m5.filter_state.active {
+          " · 状态=进行中 · 隐藏 " +
+          m5.filter_state.hidden_rows.length().to_string() +
+          " 行"
+        } else {
+          " · 状态=未应用"
+        }),
+        role=@views.TextRole::Caption,
+        width=250.0,
+        height=26.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ).foreground(ui_text_muted())
+    } else {
+      @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
+    },
   ]
   for value in m5.filter_values {
     let allowed = m5.filter_allowed.contains(value.display_text)
@@ -1487,7 +1501,12 @@ fn sheet_m5_filter_row(model : Model) -> @moui.View[Msg] {
       ),
     )
   }
-  @views.row(children, spacing=4.0, align=@views.CrossAlign::Center)
+  @views.wrap(
+    children,
+    spacing=4.0,
+    row_spacing=4.0,
+    width=(width - 16.0).max(200.0),
+  )
 }
 
 ///|
@@ -1498,12 +1517,12 @@ fn sheet_m5_bar(model : Model, width : Double) -> @moui.View[Msg] {
     @views.row(
       [
         @views.text(
-          "M5",
+          "查找视图",
           role=@views.TextRole::Overline,
-          width=28.0,
+          width=52.0,
           height=26.0,
           align=@core.TextAlign::TextStart,
-        ).foreground(@core.Color::rgba(r=0.36, g=0.24, b=0.54)),
+        ).foreground(ui_text_muted()),
         action_button(
           if m5.find_open {
             "收起查找"
@@ -1534,41 +1553,48 @@ fn sheet_m5_bar(model : Model, width : Double) -> @moui.View[Msg] {
           68.0,
           enabled=has_sheet,
         ),
-        @views.text(
-          model.sheet_m5_summary(),
-          role=@views.TextRole::Caption,
-          width=if width > 980.0 { width - 520.0 } else { 240.0 },
-          height=26.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.32, g=0.34, b=0.48)),
+        if width >= 1000.0 {
+          @views.text(
+            model.sheet_m5_summary(),
+            role=@views.TextRole::Caption,
+            width=(width - 560.0).max(160.0),
+            height=26.0,
+            align=@core.TextAlign::TextStart,
+            ellipsis=true,
+          ).foreground(ui_text_muted())
+        } else {
+          @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
+        },
       ],
       spacing=4.0,
       align=@views.CrossAlign::Center,
     ),
     width~,
-    height=44.0,
-    background=@core.Color::rgba(r=0.94, g=0.93, b=1.0),
-    padding=6.0,
+    height=ui_secondary_toolbar_height(),
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
+    padding=4.0,
   )
 }
 
 ///|
-fn sheet_m5_panel(model : Model) -> @moui.View[Msg] {
+fn sheet_m5_panel(model : Model, width : Double) -> @moui.View[Msg] {
   let m5 = model.sheet_state.m5
   let children : Array[@moui.View[Msg]] = []
   if m5.find_open {
-    children.push(sheet_m5_find_row(model))
+    children.push(sheet_m5_find_row(model, width))
   }
   if m5.sort_open {
-    children.push(sheet_m5_sort_row(model))
+    children.push(sheet_m5_sort_row(model, width))
   }
   if m5.filter_open {
-    children.push(sheet_m5_filter_row(model))
+    children.push(sheet_m5_filter_row(model, width))
   }
   @views.container(
     @views.column(children, spacing=3.0, align=@views.CrossAlign::Stretch),
-    background=@core.Color::rgba(r=0.97, g=0.96, b=1.0),
+    width~,
+    background=ui_surface(),
+    border=Some(ui_border_style()),
     padding=4.0,
   )
 }
