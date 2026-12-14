@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "milestone": "MoWrite M5",
+  "branch": "wzzc-dev/mooffice-mowrite-m5",
+  "baseline": "main@3420797e",
+  "renderer": "skia",
+  "diagnostics": [],
+  "test_count": 324,
+  "tests_passed": 324,
+  "tests_failed": 0,
+  "test_command": "MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export -p moui-mbt/mooffice_xlsx -p moui-mbt/mooffice_docx -p moui-mbt/mooffice/editors/moslide -p moui-mbt/mooffice/editors/mosheet -p moui-mbt/mooffice/editors/mowrite -p moui-mbt/mooffice/app --target native",
+  "checks": [
+    "native moon check --deny-warn and wasm-gc moon check --deny-warn pass; moon fmt --check passes",
+    "the four Skia captures reproduce renderer=skia and capture diagnostics=[]; raw capture envelopes are in mowrite-m5-screenshot-skia.json",
+    "the screenshots and semantics checks show the real find panel, cross-page table hit, replacement count, full CJK stats, page controls, and 720x480 compact status",
+    "moui agent inspect separately emits one known Skia text-layout warning for the stats and narrow modes; this is recorded in mowrite-m5-screenshot-checks.txt and is not hidden as capture success"
+  ],
+  "screenshots": [
+    {
+      "mode": "find",
+      "path": "docs/images/mowrite-m5-find-1440x900.png",
+      "logical_size": "1440x900",
+      "width": 2880,
+      "height": 1800,
+      "scale": 2,
+      "renderer": "skia",
+      "diagnostics": [],
+      "sha256": "26967256774a45424f98118cd551f99b698f4fd5b31079326b183f575858dec8"
+    },
+    {
+      "mode": "replace",
+      "path": "docs/images/mowrite-m5-replace-1280x800.png",
+      "logical_size": "1280x800",
+      "width": 2560,
+      "height": 1600,
+      "scale": 2,
+      "renderer": "skia",
+      "diagnostics": [],
+      "sha256": "f5779f3c33bb3c639835134c81bbfab6d8a9493dec30782c861f9009259e1767"
+    },
+    {
+      "mode": "stats",
+      "path": "docs/images/mowrite-m5-stats-1280x800.png",
+      "logical_size": "1280x800",
+      "width": 2560,
+      "height": 1600,
+      "scale": 2,
+      "renderer": "skia",
+      "diagnostics": [],
+      "sha256": "008b9d53793ac68ee6165a2627419371576c048328f80e4673c58b5fe8023ff7"
+    },
+    {
+      "mode": "narrow",
+      "path": "docs/images/mowrite-m5-narrow-720x480.png",
+      "logical_size": "720x480",
+      "width": 1440,
+      "height": 960,
+      "scale": 2,
+      "renderer": "skia",
+      "diagnostics": [],
+      "sha256": "bb85de19933052bfc59ce982baf1098228388cff3d59a8600f016cf569130f2c"
+    }
+  ],
+  "fixture": {
+    "path": "fixtures/mooffice-mowrite-m5.docx",
+    "bytes": 5052,
+    "sha256": "c3ae300ebde9aa0361835911ab48773d688943f414cdb75b2c34144608584382",
+    "pages": 3,
+    "stats": {
+      "characters": 445,
+      "cjk_characters": 220,
+      "unicode_scalars": 445,
+      "words": 245,
+      "paragraphs": 25,
+      "tables": 1,
+      "pages": 3
+    },
+    "content": "real three-page DOCX with English/CJK body text, mixed-format runs, emoji, repeated search terms in body and table cells, case/substring/whole-word cases, six M3 header/footer stories, A4 portrait setup, two explicit page breaks, and a retained 4x4 CJK table"
+  },
+  "api_spike": [
+    "MoDocParagraph.plain_text and per-run MoDocRun.text provide the stable search source; paragraph/run/cell addresses come from the mutation-safe annotated DTO.",
+    "replace_run_text performs a source-pinned w:t splice that preserves non-target run properties, table XML, header/footer parts, explicit page breaks, the single w:sectPr, and other ZIP parts.",
+    "cross-page hit pages are resolved from the actual rendered MoDocPageItem::Text paragraph/run mapping; a paragraph's first page is the explicit fallback when its first affected run is not yet laid out.",
+    "all offsets are Unicode-scalar indexes from String.to_array(); no UTF-8 byte slicing is used for CJK or emoji.",
+    "replacement reopens through the existing DOCX engine and can be searched again after save/reopen; no second DOCX writer or fake search index is used."
+  ],
+  "round_trip_assertions": [
+    "Find next/previous starts after the selected paragraph/run, walks paragraph/run/table-row/cell order, and wraps at both ends; body and table hits for MoOffice share one ordered list and the table hit carries tbl[1]/tr[2]/tc[1].",
+    "Cross-page navigation maps the table hit to page 2 and the replacement target to page 3; page index, paragraph/cell selection, scroll offset, and the visible run-range highlight stay synchronized without undo.",
+    "Case-sensitive lowercase mooffice finds two occurrences while case-insensitive find includes both cases; cat has four substring hits and two ASCII whole-word hits; CJK whole-word equals substring matching because CJK has no space boundary; one emoji is one scalar hit.",
+    "Replace current on a mixed-run hit preserves the first affected run's bold/italic format, writes the replacement, saves, reopens, and finds the new text again.",
+    "Replace all uses one app-level undo snapshot and preserves the table, six header/footer stories, explicit page breaks, A4 page setup, and all non-target content; the replacement count matches the filtered hit count.",
+    "A stale/failed hit or a replacement attempted during a pending edit returns a readable error and leaves the original document intact; no half splice is published.",
+    "Current and replace-all commands each add exactly one undo step; 55 replacements keep at most 50 snapshots; repeated/no-op and no-match replacements do not grow history.",
+    "Stats count body and table-cell text, exclude header/footer and invisible XML fields, use Unicode scalars, CJK Han ranges 3400-4DBF/4E00-9FFF/F900-FAFF/20000-2EBEF, one word unit per Han and contiguous ASCII word runs; the fixture reports 445/220/245/25/1/3.",
+    "Editing or replacing text updates stats immediately; save/reopen returns the same characters, Han, words, paragraphs, tables, and pages.",
+    "Page jump accepts 1..N, rejects invalid/out-of-range input without mutation, and cross-page find auto-syncs the page and selection; the existing pending-edit policy is preserved.",
+    "The 324-test eight-package native gate covers MoSlide M0-M5, MoSheet M0-M5, and MoWrite M0-M5, including MoSlide default startup and three-tab switching."
+  ],
+  "screenshot_command": "MOWRITE_M5_SHOT=<find|replace|stats|narrow> MOUI_SKIA_SKIA_INCLUDE=... MOUI_SKIA_SKIA_LIB_DIR=... MOUI_SKIA_STUB_LIB=... moui agent screenshot --project . --app tools/screenshot_mowrite_m5 --out docs/images/mowrite-m5-<mode>.png --width <1440|1280|720> --height <900|800|480> --scale 2 --json",
+  "evidence_files": [
+    "docs/evidence/mowrite-m5.json",
+    "docs/evidence/mowrite-m5-screenshot-skia.json",
+    "docs/evidence/mowrite-m5-screenshot-checks.txt",
+    "docs/images/mowrite-m5-find-1440x900.png",
+    "docs/images/mowrite-m5-replace-1280x800.png",
+    "docs/images/mowrite-m5-stats-1280x800.png",
+    "docs/images/mowrite-m5-narrow-720x480.png"
+  ],
+  "inspect_note": {
+    "find": "diagnostics=[]",
+    "replace": "diagnostics=[]",
+    "stats": "one renderer.unsupported_command warning: Skia text layout unavailable; skipped text run",
+    "narrow": "one renderer.unsupported_command warning: Skia text layout unavailable; skipped text run",
+    "scope": "moui agent inspect is a separate headless inspection path; the screenshot capture envelopes themselves report diagnostics=[]"
+  },
+  "wasm_gc": {
+    "check": "moon check --target wasm-gc --deny-warn",
+    "status": "passed",
+    "note": "engines/docx_stub keeps the same find/stats DTO/API shape for read-only preview; DOCX replacement and save explicitly return native-only errors."
+  },
+  "limits": [
+    "no regex, cross-document search, native file dialog, collaboration, comments, revisions, or tracked changes",
+    "headers/footers, formulas, text boxes, and invisible XML fields are outside body search scope; tables are included by default and can be excluded",
+    "whole-word uses ASCII boundaries; CJK without a space boundary is explicitly substring matching",
+    "cross-run replacement keeps the first affected run format and clears later covered run text while retaining their containers",
+    "highlighting is run-granularity rather than an exact character-range paint",
+    "DOCX replacement/save are native-only under wasm-gc; read-only search/stats remain same-shaped in the stub",
+    "no full OOXML/Unicode case-folding or rich-text fidelity guarantee beyond the tested fixture paths"
+  ]
+}
