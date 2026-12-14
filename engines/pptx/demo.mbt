@@ -306,7 +306,44 @@ fn demo_base_presentation() -> @presentation.Presentation raise MoOfficeError {
     .with_shape(@slide.AutoShape(rule))
     .with_shape(@slide.AutoShape(rotated))
     .with_shape(@slide.Picture(jpeg_picture))
+    .with_animations(
+      @slide.Timeline::new()
+      .on_click(
+        @slide.AnimEffect::Entrance(@slide.VisualEffect::Fade),
+        2,
+        duration_ms=500,
+      )
+      .with_previous(
+        @slide.AnimEffect::Entrance(
+          @slide.VisualEffect::FlyIn(@slide.AnimDirection::Right),
+        ),
+        3,
+        duration_ms=800,
+      )
+      .with_previous(
+        @slide.AnimEffect::Entrance(
+          @slide.VisualEffect::Wipe(@slide.AnimDirection::Up),
+        ),
+        4,
+        duration_ms=700,
+      )
+      .after_previous(
+        @slide.AnimEffect::Entrance(@slide.VisualEffect::Appear),
+        5,
+        duration_ms=300,
+      ),
+    )
+    .with_transition(
+      @slide.Transition::wipe(@slide.TransitionSide::Up).with_speed(
+        @slide.TransitionSpeed::Fast,
+      ),
+    )
   prs.update_slide_mut(1, slide_one) catch {
+    error => raise BuildFailed(error.to_string())
+  }
+  prs.set_notes_mut(
+    1, "第二页备注：Fade、FlyIn、Wipe 同组入场。\nAfter Previous 自动进入最后一步。",
+  ) catch {
     error => raise BuildFailed(error.to_string())
   }
   prs
@@ -389,7 +426,13 @@ fn demo_presentation() -> @presentation.Presentation raise MoOfficeError {
   let slide_zero = prs.slides()[0] catch {
       error => raise BuildFailed(error.to_string())
     }
-  let slide_zero = slide_zero.with_shape(@slide.GraphicFrame(table_frame))
+  let slide_zero = slide_zero
+    .with_shape(@slide.GraphicFrame(table_frame))
+    .with_transition(
+      @slide.Transition::push(@slide.TransitionSide::Left).with_speed(
+        @slide.TransitionSpeed::Medium,
+      ),
+    )
   let timeline = @slide.Timeline::new()
     .on_click(
       @slide.AnimEffect::Entrance(@slide.VisualEffect::Fade),
@@ -531,19 +574,15 @@ fn demo_presentation() -> @presentation.Presentation raise MoOfficeError {
   prs.update_slide_mut(2, bar_slide) catch {
     error => raise BuildFailed(error.to_string())
   }
-  prs.set_notes_mut(
-    2, "开场先讲月度对比。\n第二段：强调收入与成本差距。",
-  ) catch {
-    error => raise BuildFailed(error.to_string())
-  }
   prs
 }
 
 ///|
 /// The built-in five-slide demo. Slides 1-2 preserve the M0/M1/M2 title and
 /// rich-text/PNG/JPEG regressions; slides 3-5 carry real bar/line/pie chart
-/// parts with embedded workbooks. The bar slide also has a fade transition and
-/// two speaker-note paragraphs.
+/// parts with embedded workbooks. Slide 2 has the M5 entrance animations,
+/// Wipe transition and two speaker-note paragraphs; slide 3 keeps the bar
+/// chart and Fade transition with an empty notes story.
 pub fn demo_bytes() -> FixedArray[Byte] raise MoOfficeError {
   let prs = demo_presentation()
   prs.save() catch {

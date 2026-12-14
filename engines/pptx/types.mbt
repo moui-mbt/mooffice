@@ -335,6 +335,7 @@ pub(all) struct MoAnimation {
   effect : MoAnimEffect
   start : MoAnimStart
   duration_ms : Int32
+  delay_ms : Int32
   paragraph : Int32?
   diagnostic : String?
 }

@@ -245,6 +245,7 @@ fn typed_timeline_animations(
       effect,
       start: map_typed_anim_start(step.start),
       duration_ms: step.duration_ms,
+      delay_ms: 0,
       paragraph: step.paragraph,
       diagnostic,
     })
@@ -318,6 +319,15 @@ fn anim_duration_from_par(par : @xml.XmlElement) -> Int32 {
     }
   }
   duration
+}
+
+///|
+fn anim_delay_from_par(par : @xml.XmlElement) -> Int32 {
+  match xml_attr(par, "delay") {
+    Some("indefinite") => 0
+    Some(value) => @string.parse_int(value) catch { _ => 0 }
+    None => 0
+  }
 }
 
 ///|
@@ -518,6 +528,7 @@ fn timing_animations(timing : @xml.XmlElement) -> (Array[MoAnimation], String?) 
       effect,
       start: anim_start_from_par(ctn),
       duration_ms: anim_duration_from_par(par),
+      delay_ms: anim_delay_from_par(par),
       paragraph: animation_paragraph_from_par(ctn),
       diagnostic,
     })
@@ -1083,6 +1094,7 @@ pub fn PptxDocument::add_animation(
     effect,
     start,
     duration_ms,
+    delay_ms: 0,
     paragraph,
     diagnostic: None,
   })
