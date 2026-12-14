@@ -1,0 +1,83 @@
+MoSlide M5 screenshot checks
+
+- Artifact: docs/images/moslide-m5.png
+- Size: 2160x1440 sRGBA (real offscreen Skia render, 1080x720 logical at 2x)
+- Renderer: skia
+- MoUI diagnostics: []
+- SHA-256: 9bc3a1e89085cac690d788b130e3e93b69c14a0171ad1bb1ad1143475b608cb9
+- Raw MoUI JSON: docs/evidence/moslide-m5-screenshot-skia.json
+- Capture seed only uses public Msg/update: StartPresentation(from_start=true),
+  PresentationTick(65000) for a stable elapsed label, PresentationSeek(1, 0,
+  0.5) to page 2 / click cue 0 at half cue progress, and
+  PresentationToggleNotes. No screenshot-only draw calls or document edits.
+
+Layout / chrome checks
+
+- The model is active on slide index 1 (page 2/5) with the Fade/FlyIn/Wipe
+  click group running and notes_visible=true. The capture shows only the
+  presentation header, slide canvas, notes panel and presentation controls.
+  There is no editor toolbar, thumbnail rail, inspector, ruler or shape
+  selection/handle overlay.
+- Exact editor selection accent #0D7AC7 has 0 pixels. The full-image black
+  letterbox #000000 has 826531 pixels. The slide page is a real 4:3 paint
+  surface, not a stretched editor canvas.
+- Header OCR finds `MoSlide`, the page counter numbers `2 / 5`, timer `01:05`
+  and `Step 1/2`. The bottom controls OCR finds the Space/arrow/Home/End/
+  Shift+Home/End/B/N/F/Esc hint line.
+- Notes panel OCR (chi_sim+eng, psm 6) finds `Fade, FlyIn, Wipe` and
+  `After Previous`, and the source fixture's page-2 notes are non-empty. Page
+  3 has no notes, covered by the empty-state test in
+  editors/moslide/presentation_test.mbt.
+
+Typed animation pixel checks (full image coordinates)
+
+- Title shape #2 is an On Click Fade with duration 500 ms. At cue elapsed
+  400 ms its expected opacity is 0.8. Exact color #4C7294 is the 0.8 blend of
+  fixture navy #1F4E7A over the white slide: 10194 pixels in a 557x62 box at
+  x=117..673, y=224..285. That is the real `M0 vertical spike` title text,
+  not a fully revealed static shape.
+- Body shape #3 is a With Previous FlyIn Right with duration 800 ms. At cue
+  elapsed 400 ms its opacity is 0.5 and its frame is shifted by
+  0.22*width*(1-0.5) = 83.8 px. Exact color #8FA6BC (the 0.5 navy/white
+  blend) has 2703 pixels in a 238x40 box at x=197..434, y=383..422. The
+  body frame origin is x=107, matching the measured +84 px FlyIn Right
+  translation (plus glyph left bearing).
+- Card shape #4 is a With Previous Wipe Up with duration 700 ms. At cue
+  elapsed 400 ms the reveal is 400/700 = 0.571. Exact card fill #E2EFF5 has
+  69608 pixels in a 452x154 box at x=917..1368, y=391..544. The full card
+  frame is about 457x274 px, so only the top 57% is revealed, as a Wipe Up
+  should paint.
+- Shape #5 is After Previous Appear in cue 1. Its orange fill #E87E44 has 0
+  exact pixels at cue 0, proving the later step has not started and is not
+  painted early.
+- The mid-cue Fade/FlyIn/Wipe results are also asserted with non-empty paint
+  command checks in editors/moslide/presentation_renderer_test.mbt.
+
+Fixture / DTO checks
+
+- fixtures/mooffice-demo.pptx is regenerated from engines/pptx/demo.mbt and
+  has 5 slides. Page 2 carries real notes and four real typed entrance
+  animations: Fade #2 On Click 500 ms, FlyIn Right #3 With Previous 800 ms,
+  Wipe Up #4 With Previous 700 ms, and Appear #5 After Previous 300 ms, plus
+  a Wipe Up Fast slide transition. Page 3 has an empty notes story.
+- The same fixture retains the M3 bar/line/pie charts, Fade/Push/Wipe
+  transitions and the M4 real 3x3 table with a merged cell; MoSlide M0-M4
+  tests continue to pass against it.
+- The renderer consumes only MoOffice MoSlide/MoShape/MoTable/MoChart/
+  MoAnimation/MoTransition/MoNotes DTOs. Presentation state never enters
+  undo, dirty, document content or static PDF export.
+
+Successful capture command
+
+```sh
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+MOUI_SKIA_STUB_MODE=build LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+  moui agent screenshot --project "$PWD" --app tools/screenshot_moslide_m5 \
+    --out docs/images/moslide-m5.png --width 1080 --height 720 --json
+```
+
+The command returned ok=true, renderer=skia, width=2160, height=1440 and
+diagnostics=[]. This is a real offscreen Skia render, not a mock image; CI
+does not run it because the GitHub runner does not install the full
+Skia/Vulkan link toolchain.

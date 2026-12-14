@@ -1,5 +1,53 @@
 # MoOffice screenshot evidence
 
+## MoSlide M5 result
+
+- Artifact: `docs/images/moslide-m5.png`
+- Format: PNG, 2160×1440, 8-bit RGBA, sRGB
+- Renderer reported by MoUI: `skia`
+- MoUI diagnostics: `[]`
+- SHA-256: `9bc3a1e89085cac690d788b130e3e93b69c14a0171ad1bb1ad1143475b608cb9`
+- The screenshot app is `tools/screenshot_moslide_m5`. It seeds only through
+  public `Msg`/`update`: `StartPresentation(true)`, one real
+  `PresentationTick(65000)`, `PresentationSeek(1, 0, 0.5)` at page 2's
+  Fade/FlyIn/Wipe click cue, and `PresentationToggleNotes`. No screenshot-only
+  draw calls, document edits, or fake animation frames are used.
+- The capture shows a chrome-free presentation slide, the real page-2 CJK
+  content, header page counter `2 / 5`, elapsed timer `01:05`, `Step 1/2`,
+  notes-open/fullscreen status, a real notes panel from `MoNotes`, and the
+  bottom shortcut hint. There is no editor toolbar, thumbnail rail, inspector,
+  ruler, or shape handle. Exact editor selection accent `#0D7AC7` has 0
+  pixels.
+- Mid-cue typed animation checks: title `#2` is the 500 ms On Click Fade and
+  appears as the 80% navy/white blend `#4C7294` (10194 px, 557×62 box at
+  x=117..673, y=224..285). Body `#3` is the 800 ms FlyIn Right and appears as
+  the 50% blend `#8FA6BC` (2703 px, 238×40 box at x=197..434, y=383..422),
+  shifted right by about 84 px. Card `#4` is the 700 ms Wipe Up and its
+  `#E2EFF5` fill covers a 452×154 box at x=917..1368, y=391..544, about 57%
+  of the full ~457×274 px frame. The later After Previous Appear target `#5`
+  (`#E87E44`) has 0 exact pixels, so it is not painted early.
+- Fixture checks: page 2 has a non-empty real notes story, page 3 has no
+  notes, and the same `fixtures/mooffice-demo.pptx` retains M3 chart/notes/
+  transition content and the M4 real 3×3 table with a merged cell. Raw JSON
+  is in `docs/evidence/moslide-m5-screenshot-skia.json`; size, SHA-256, OCR,
+  pixel and command details are in
+  `docs/evidence/moslide-m5-screenshot-checks.txt`.
+
+Successful capture command:
+
+```sh
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+MOUI_SKIA_STUB_MODE=build LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+  moui agent screenshot --project "$PWD" --app tools/screenshot_moslide_m5 \
+    --out docs/images/moslide-m5.png --width 1080 --height 720 --json
+```
+
+The command returned `ok: true`, `renderer: skia`, `width: 2160`,
+`height: 1440`, and `diagnostics: []`. This is a real offscreen Skia render,
+not a mocked image; CI does not run it because the GitHub runner does not
+install the full Skia/Vulkan toolchain.
+
 ## MoWrite M0 result
 
 - Artifact: `docs/images/mowrite-m0.png`

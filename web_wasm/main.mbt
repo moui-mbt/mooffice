@@ -1,14 +1,26 @@
 ///|
 #export_name("_start")
 pub fn start() -> Unit {
+  let timer = @web.web_timer_source()
+  let window_controls = @services.WindowControlSource::new()
   let runtime = @runtime.new_program_with_dimensions(
-    program=@app.program(),
+    program=@app.program_with_file(
+      initial_path="",
+      initial_bytes=None,
+      save=(_path, _bytes) => Err("Web 宿主未配置文件写入器"),
+      timer=Some(timer),
+      window_controls=Some(window_controls),
+    ),
     width=1200.0,
     height=760.0,
   )
   @apphost.run_app("MoOffice", runtime)
   .render_all(@webgpu_adapter.from_env())
-  .backend(@web.entry())
+  .backend(
+    @web.entry(
+      options=@web.WebAppOptions::new(window_controls=Some(window_controls)),
+    ),
+  )
   .run()
 }
 

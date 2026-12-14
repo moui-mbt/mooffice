@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "tool": "agent.screenshot",
+  "toolVersion": "0.10.7",
+  "project": {
+    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-moslide-m5",
+    "module": "moui-mbt/mooffice",
+    "app": "tools/screenshot_moslide_m5"
+  },
+  "artifact": {
+    "path": "/home/chuang/orca/workspaces/mooffice/mooffice-moslide-m5/docs/images/moslide-m5.png",
+    "width": 2160,
+    "height": 1440,
+    "renderer": "skia",
+    "scheme": "light"
+  },
+  "diagnostics": []
+}

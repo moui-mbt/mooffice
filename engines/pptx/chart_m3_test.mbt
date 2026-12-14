@@ -474,16 +474,20 @@ test "notes map through relationships and survive edit save reopen" {
   let document = @mooffice_pptx.PptxDocument::demo() catch {
     error => fail("demo failed: " + error.to_string())
   }
-  let bar_slide = document.slide_at(2) catch { _ => fail("bar slide missing") }
+  let notes_slide = document.slide_at(1) catch {
+    _ => fail("notes slide missing")
+  }
   inspect(
-    bar_slide.notes.paragraphs ==
+    notes_slide.notes.paragraphs ==
     [
-      "开场先讲月度对比。", "第二段：强调收入与成本差距。",
+      "第二页备注：Fade、FlyIn、Wipe 同组入场。", "After Previous 自动进入最后一步。",
     ],
     content="true",
   )
   let title_slide = document.slide_at(0) catch { _ => fail("title missing") }
   inspect(title_slide.notes.paragraphs.length(), content="0")
+  let bar_slide = document.slide_at(2) catch { _ => fail("bar slide missing") }
+  inspect(bar_slide.notes.paragraphs.length(), content="0")
 
   let edited = document.set_notes(3, "第一段\n第二段\n第三段") catch {
     error => fail("set notes failed: " + error.to_string())
@@ -498,10 +502,14 @@ test "notes map through relationships and survive edit save reopen" {
     line_slide.notes.paragraphs == ["第一段", "第二段", "第三段"],
     content="true",
   )
+  let reopened_notes = reopened.slide_at(1) catch {
+    error => fail("notes slide missing: " + error.to_string())
+  }
+  inspect(reopened_notes.notes.paragraphs.length(), content="2")
   let reopened_bar = reopened.slide_at(2) catch {
     error => fail("bar slide missing: " + error.to_string())
   }
-  inspect(reopened_bar.notes.paragraphs.length(), content="2")
+  inspect(reopened_bar.notes.paragraphs.length(), content="0")
 }
 
 ///|

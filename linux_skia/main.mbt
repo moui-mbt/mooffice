@@ -55,12 +55,16 @@ fn main {
   let initial_path = if args.length() > 1 { args[1] } else { "" }
   let initial_bytes = read_initial_bytes(initial_path)
   let clipboard = linux_clipboard_bridge()
+  let timer = @platform_host.linux_timer_source()
+  let window_controls = @services.WindowControlSource::new()
   let runtime = @runtime.new_program_with_dimensions(
     program=@app.program_with_file(
       initial_path~,
       initial_bytes~,
       save=write_saved_bytes,
       clipboard=Some(clipboard),
+      timer=Some(timer),
+      window_controls=Some(window_controls),
     ),
     width=1200.0,
     height=760.0,
@@ -69,6 +73,12 @@ fn main {
   .render_all(
     @render_skia.from_env(platform=@render_skia.NativeGpuPlatform::Linux),
   )
-  .backend(@platform_host.entry())
+  .backend(
+    @platform_host.entry(
+      options=@platform_host.LinuxHostAppOptions::new(
+        window_controls=Some(window_controls),
+      ),
+    ),
+  )
   .run()
 }

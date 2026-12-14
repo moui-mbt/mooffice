@@ -2,6 +2,7 @@ import {
   "wzzc-dev/moui/runtime",
   "wzzc-dev/moui/apphost",
   "wzzc-dev/moui/backend/linux" @platform_host,
+  "wzzc-dev/moui/services",
   "wzzc-dev/moui_skia_renderer" @render_skia,
   "moui-mbt/mooffice/app",
   "wzzc-dev/window/linux" @window_linux,

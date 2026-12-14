@@ -1332,15 +1332,15 @@ test "transition set undo redo and save reopen preserve typed state" {
 
 ///|
 test "notes edit switch commit undo redo and save reopen preserve paragraphs" {
-  let base = @app.update(@app.Model::new(), @app.SelectSlide(2))
+  let base = @app.update(@app.Model::new(), @app.SelectSlide(1))
   let base_slide = match base.current_slide() {
     Some(slide) => slide
-    None => fail("bar slide missing")
+    None => fail("notes slide missing")
   }
   inspect(
     base_slide.notes.paragraphs ==
     [
-      "开场先讲月度对比。", "第二段：强调收入与成本差距。",
+      "第二页备注：Fade、FlyIn、Wipe 同组入场。", "After Previous 自动进入最后一步。",
     ],
     content="true",
   )
@@ -1375,7 +1375,7 @@ test "notes edit switch commit undo redo and save reopen preserve paragraphs" {
     @app.update(base, @app.NotesDraftChanged("切换前提交")),
     @app.SelectSlide(3),
   )
-  let switched_back = @app.update(switching, @app.SelectSlide(2))
+  let switched_back = @app.update(switching, @app.SelectSlide(1))
   let switched_slide = match switched_back.current_slide() {
     Some(slide) => slide
     None => fail("slide missing after switching back")
@@ -1392,7 +1392,7 @@ test "notes edit switch commit undo redo and save reopen preserve paragraphs" {
   let reopened = @engine.PptxDocument::load(bytes) catch {
     error => fail("reopen failed: " + error.to_string())
   }
-  let reopened_slide = reopened.slide_at(2) catch {
+  let reopened_slide = reopened.slide_at(1) catch {
     error => fail("reopened slide missing: " + error.to_string())
   }
   inspect(

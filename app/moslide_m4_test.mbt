@@ -538,24 +538,24 @@ test "M4 animation add remove order duration and save reopen stay typed" {
 
 ///|
 test "M4 animation write preserves M3 transition and notes in the same slide" {
-  let model = @app.update(@app.Model::new(), @app.SelectSlide(2))
-  let selected = click_shape(model, 2, 2)
+  let model = @app.update(@app.Model::new(), @app.SelectSlide(1))
+  let selected = click_shape(model, 1, 2)
   let added = @app.update(selected, @app.AddAnimation)
   let slide = match added.current_slide() {
     Some(slide) => slide
-    None => fail("chart slide missing")
+    None => fail("animated slide missing")
   }
-  inspect(slide.animations.length(), content="1")
+  inspect(slide.animations.length(), content="5")
   inspect(slide.transition is Some(_), content="true")
   inspect(slide.notes.paragraphs.length(), content="2")
   let reopened = m4_test_reopen(added)
-  let reopened_slide = reopened.slide_at(2) catch {
+  let reopened_slide = reopened.slide_at(1) catch {
     error => fail(error.to_string())
   }
-  inspect(reopened_slide.animations.length(), content="1")
+  inspect(reopened_slide.animations.length(), content="5")
   inspect(reopened_slide.transition is Some(_), content="true")
   inspect(reopened_slide.notes.paragraphs.length(), content="2")
-  inspect(reopened_slide.animations[0].target_shape_id == 2, content="true")
+  inspect(reopened_slide.animations[4].target_shape_id == 2, content="true")
 }
 
 ///|
@@ -607,7 +607,7 @@ test "M4 animation preview advances steps, does not touch undo, and exits" {
     content=before.animations.length().to_string(),
   )
 
-  let second_slide = @app.update(model, @app.SelectSlide(1))
+  let second_slide = @app.update(model, @app.SelectSlide(3))
   let no_animation = @app.update(second_slide, @app.StartAnimationPreview)
   inspect(no_animation.animation_preview_active(), content="false")
   match no_animation.error_value() {

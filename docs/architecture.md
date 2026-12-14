@@ -1,26 +1,23 @@
-# MoOffice 架构（MoSlide M4 + MoSheet M4 + MoWrite M4）
+# MoOffice 架构（MoSlide M5 + MoSheet M4 + MoWrite M4）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3/M4 与 MoWrite M0/M1/M2/M3 已
-合并到 `main`。MoWrite M2 由 PR #9 合并到
-`6103c919eac7e6664a33f50e5a68084a0f5fe46f`，MoSlide M3 由 PR #10 合并到
-`1d9842f2126de8ee20461a6f54f887f6d65a5b10`，MoSheet M3 由 PR #11 合并到
-`5a479bad7391ea39a170b155ed0f153f688a5692`，MoWrite M3 由 PR #12 合并到
-`bb9e0df85ed00df87f365a4d04c56859bd7c6385`，MoSlide M4 由 PR #13 合并到
-`ea0d20113da4bfa6303729ff744cec73da9d7575`，MoSheet M4 由 PR #14 合并到
-`86bde2592346da9e69c868804798ba07fcdc1a55`。当前工作基线为
-`main@86bde259`。当前分支 `wzzc-dev/mooffice-mowrite-m4` 交付
-**MoWrite M4**：真实 DOCX `w:tbl` 结构编辑（行列增删、列宽/行高、矩形
-合并/拆分）、单元格底纹/边框/对齐、目标表格 XML splice、50 步 undo/redo、
-fixture/截图/测试与 native PDF round-trip。MoSlide M0/M1/M2/M3/M4、
-MoSheet M0/M1/M2/M3/M4 与 MoWrite M0/M1/M2/M3 行为保持不变，且不带参数
-启动仍默认加载 MoSlide。
+MoSlide M0-M4、MoSheet M0-M4 与 MoWrite M0-M4 已合并到 `main`：
+MoWrite M4 由 PR #15 合并到
+`8c6da1de4171310c2a698e21734568daff221d99`，MoSheet M4 由 PR #14 合并到
+`86bde2592346da9e69c868804798ba07fcdc1a55`，MoSlide M4 由 PR #13 合并到
+`ea0d20113da4bfa6303729ff744cec73da9d7575`，MoWrite M3 由 PR #12 合并到
+`bb9e0df85ed00df87f365a4d04c56859bd7c6385`。当前工作基线为
+`main@8c6da1de`。当前分支 `wzzc-dev/mooffice-moslide-m5` 交付
+**MoSlide M5**：DTO-only presentation 状态机、全窗口无编辑器演示、真实
+MoUI timer 驱动的 typed 入场/切换、键盘/黑屏/备注/页码/计时、native
+fullscreen 请求与窗口内降级、fixture/截图/测试。MoSlide M0-M4、MoSheet
+M0-M4 与 MoWrite M0-M4 行为保持不变，且不带参数启动仍默认加载 MoSlide。
 
 ## 分层
 
 ```text
 app/                       共享 TEA model/update/view；只依赖 MoOffice DTO
-editors/moslide/           幻灯片自绘 renderer、table DTO 绘制、命中测试、handle、缩略图
+editors/moslide/           幻灯片自绘 renderer、table DTO 绘制、presentation 状态机、命中测试、handle、缩略图
 editors/mosheet/           虚拟表格 metrics/viewport、范围命中、grid paint、resize、M3 DTO overlay
 editors/mowrite/           DOCX 页面 viewport、文本/表格 cell 命中、纸张/文字/表格/图片绘制
 engines/pptx/              pptx/chart/notes 适配器；拥有 MoOffice DTO、table/timing、图表/媒体解析与编辑/保存
@@ -42,6 +39,7 @@ tools/screenshot_m1/       MoSlide M1 截图状态
 tools/screenshot_moslide_m2/ MoSlide M2 截图状态
 tools/screenshot_moslide_m3/ MoSlide M3 图表/切换/备注截图状态
 tools/screenshot_moslide_m4/ MoSlide M4 表格/动画/预览截图状态
+tools/screenshot_moslide_m5/ MoSlide M5 演示/动画/备注截图状态
 tools/screenshot_sheet_m0/ MoSheet M0 截图状态
 tools/screenshot_sheet_m1/ MoSheet M1 截图状态
 tools/screenshot_sheet_m2/ MoSheet M2 截图状态（公式/格式/工作表）
@@ -73,14 +71,18 @@ platform entrypoint -> app -> editors/moslide -> engines/pptx -> moonbitlang/ppt
 `app`、`editors` 或平台入口的 model/view 代码中。适配器公开
 `PptxDocument`、`MoSlide`、`MoShape`、`MoFrame`、`MoParagraph`、`MoRun`、
 `MoRunFormat`、`MoImage`、`MoChart`、`MoTable`、`MoTableCell`、
-`MoAnimation`、`MoTransition`、`MoNotes`、
+`MoAnimation`（含 delay_ms）、`MoTransition`、`MoNotes`、
 `MoInsertKind` 等 MoOffice-owned DTO。`MoImage` 同时携带原始 media bytes、
 MIME、OPC part 名、像素尺寸、矩形 crop 和可读诊断；`MoChart` 携带
 kind/title/categories/series/frame/诊断，renderer 只消费这些字段，不重新打开
 PPTX 或 chart XML。`MoTable` 携带 rows/cols、row_heights/col_widths（EMU）、
 cell 文本/段数/grid_span/row_span/merge/covered、fill/border 与 `MoFrame`；
 `MoAnimation` 携带 target shape id、effect、start、duration、paragraph 与
-step order。app/editors 只消费这些 DTO，不接触 table/timing XML。
+delay、step order。`editors/moslide/presentation.mbt` 另以
+`MoPresentationCue` / `MoPresentationState` 表达 cue 分组、transition
+进度、elapsed、step、black/notes/fullscreen 与 diagnostic；它们只是
+paint/UI 状态，不是文档 DTO，也不进入 undo、dirty、保存或 PDF。
+app/editors 只消费这些 DTO，不接触 table/timing XML。
 
 `@pagelayout_pptx` / `@pagelayout_pdf` 类型只存在于 `engines/pdf_export`。
 该包只接收当前内存 PPTX bytes，返回 `MoPdfResult`（PDF bytes、页数、字体替换
@@ -1728,6 +1730,134 @@ path、selection 与 undo/redo 历史互不影响。M3/M4 工具栏与折叠面�
 - web scaffold 因此继续 `moon check --target wasm-gc` 编译，但 Web 不具备
   XLSX/DOCX 往返与 PDF 导出能力，README 明确记录。
 
+## MoSlide M5 presentation 状态机
+
+### DTO-only 状态与文档/undo 隔离
+
+`editors/moslide/presentation.mbt` 只 import MoOffice DTO。`MoPresentationCue`
+把一个 click/auto step 的 `Array[MoAnimation]`、start、delay/duration 聚合；
+`MoPresentationState` 保存 active、start/current slide、current_step/
+step_count、target/effect、transition kind/direction/progress、elapsed_ms、
+notes_visible、black_screen、fullscreen_requested、last_tick_ms、
+diagnostic，以及运行时只用于重绘的 cue 索引、running start/duration、
+step_progress、transition from/to/start/duration 和 After Previous 自动
+起始时间。app 的 `presentation` 字段、`presentation_return_slide`、
+`presentation_return_shape` 与 `window_controls` 是 Model 的 workspace/UI
+字段，不是 `PptxDocument`、`MoSlide` 或 `MoShape` 的一部分。
+
+进入演示只发 app `Msg`：`StartPresentation(from_start)` 先
+`commit_pending_edits()` 提交 pending 文本，再恢复进入前的 undo/redo
+快照和 selected run/table cell，因此提交不会新增 undo 记录、不会丢 redo，
+也不会让演示状态进入 dirty。`ExitPresentation` 清空 presentation，
+恢复 `presentation_return_slide` 与 `presentation_return_shape`；文档
+内容、dirty、undo/redo 与编辑选择均不变。presentation 的 tick、前进/
+回退、黑屏、备注和 fullscreen 开关都不调用任何 `PptxDocument` mutation。
+
+### 入场 step 排序
+
+`presentation_cues(slide)` 顺序扫描 `slide.animations`（已按 step order
+排序）：
+
+- `OnClick`：新开一个 cue，保存该 animation；它是下一次用户前进才开始的
+  step。
+- `WithPrevious`：加入前一个 cue 的 animations，和前一 step 同组同时
+  出现；若它是第一个 animation，则降级为新 click cue，仍需一次前进。
+- `AfterPrevious`：新开一个 cue，并在上一 cue 完成后由时钟自动启动。
+
+一个 cue 的 `duration_ms` 是组内每个 animation `delay_ms + duration_ms`
+的最大值；单个 target 的可见进度按自己的 delay/duration 计算。因此同组
+Fade/FlyIn/Wipe 可以有不同的真实时长，而 step 要等最长 target 完成。
+`With Previous`/`After Previous` 的先后顺序不改变 z-order；未动画 shape
+在第一次绘制 slide 时直接可见。
+
+### 时钟驱动与 progress
+
+平台入口把 `@services.TimerSource` 注入 `program_with_file`；只有
+presentation active 时 `presentation_subscriptions` 注册 16 ms
+`@core.Subscription::timer`/`animation_tick`，其 `Frame.delta_ms` 映射为
+`PresentationTick`。`MoPresentationState::tick` 先把 delta clamp 到非负并
+累加 `elapsed_ms`/`last_tick_ms`，再按以下顺序处理：
+
+1. 若 transition_active，按
+   `(elapsed - transition_start)/transition_duration` 计算 progress；
+   未满时只更新 progress，满时完成 transition。
+2. 若 running，按
+   `(elapsed - running_start)/running_duration` 计算 step progress；
+   未满时只更新 progress，满时完成当前 cue。
+3. 若刚完成 cue 后面是 After Previous，记录 auto cue 与 auto start；
+   `elapsed >= auto_start` 时启动该 cue。
+4. 若新页第一个 cue 是 After Previous，可在无用户输入时自动开始；第一个
+   On Click cue 继续等待用户。
+
+`renderer.mbt` 的 `draw_present_slide` 只用这些 progress：
+Fade `push_opacity`，FlyIn 方向位移 + opacity（`preview_offset` 使用
+0.22×target frame 的位移），Wipe 方向 `push_clip`，Appear 在 step 完成/
+可见后瞬时绘制。动画 target 的 frame 先按 slide DTO 与画布 scale 计算，
+再被 slide clip 裁剪；不画到画布外。未知 `Unsupported` effect 在演示中
+瞬时出现并保留诊断，不修改 XML，也不删除 timeline。
+
+### 切换、先后顺序与快速连按
+
+翻页时 `presentation_begin_transition` 读取目标 slide 的 typed
+`MoTransition`：Fade 交叉淡化，Push 按 Left/Right/Up/Down 平移旧/新页，
+Wipe 按方向裁剪进入；NoTransition/Unsupported 直接切换。duration 由
+typed speed 映射为 Slow=900 ms、Medium=600 ms、Fast=300 ms；缺方向时
+按 Left 播放并在 diagnostic 中记录。`advance` 在当前页最后 step 后开始
+下一页 transition；`back` 在当前页 step 0 时以上一页最后状态开始反向
+transition。进入演示本身**不播放** transition，只有翻页播放；transition
+完成前新页的入场 cue 不启动，完成后新页第一个 On Click cue 等待下一次
+输入，After Previous 才由时钟启动。此顺序在 app/editor 测试中固定。
+
+快速连续输入采用确定性“立即完成旧过渡/旧 cue，再开始新动作”：
+`advance` 遇到 transition_active 时立即 `presentation_finish_transition`；
+遇到 running cue 时立即 `presentation_complete_cue`，不在同一次 keypress
+里再启动下一 cue。`back` 同理。状态机保证任意时刻最多一个 transition
+（最多两页在 transition 期间）或一个 running cue，不会留下两个 slide 同时
+残留。快速连按、反向切换和 transition 后入场顺序均有测试覆盖。
+
+### fullscreen 与窗口内降级
+
+MoUI 0.10.7 提供真实 `@services.WindowControlSource`
+（`set_capabilities`、`can_toggle_fullscreen`、`set_fullscreen`、`drain`），
+Linux/macOS/Windows/Web 入口以 `window_controls` 注入。进入演示时若
+`can_toggle_fullscreen()` 为 true，app 发 `set_fullscreen(true)` 并记录
+`fullscreen_requested`；F 切换请求，Esc/退出时发 `set_fullscreen(false)`
+恢复窗口状态。无宿主控制或能力不足时，app 不调用窗口 API，状态
+`fullscreen_requested=false`，头部/按钮/README 显示“窗口内演示”并禁用 F，
+不会伪造全屏。演示仍是全窗口无编辑器布局，核心播放不依赖 native
+fullscreen。
+
+### PDF、错误与 wasm-gc 隔离
+
+`ExportPdf` 不读取 `MoPresentationState`，静态 PDF 仍从当前内存文档
+序列化，因此动画/切换/黑屏/备注/计时不会改变页数、bytes 或文档 dirty。
+空 deck 时 `MoPresentationState::start` 返回 active state + 可读
+diagnostic，UI 显示“演示为空：没有可播放的幻灯片”，不崩溃；首/末页
+边界返回可读“已在第一页/最后一页”诊断。wasm-gc 使用同形 presentation
+状态、view 与 DTO renderer；`web_wasm` 接 `web_timer_source` 与 web
+WindowControlSource，PDF 保持 native-only stub，不伪装 native I/O。
+
+### 证据与限制
+
+fixture `fixtures/mooffice-demo.pptx` 的第 2 页（index 1）有真实 On Click
+Fade、With Previous FlyIn Right、With Previous Wipe Up、After Previous
+Appear 和非空备注，第 3 页（index 2）无备注；第 1 页保留 table/chart/
+Push 切换。`tools/screenshot_moslide_m5/` 只经公开 `Msg` 进入演示、tick
+到 `01:05`、seek 到第 2 页 click cue 的 50% 和打开备注，生成
+`docs/images/moslide-m5.png`；raw JSON、尺寸、SHA-256、OCR 与像素证据在
+`docs/evidence/moslide-m5-*`。`presentation_test.mbt` 覆盖 cue 排序/auto、
+真实毫秒进度、回退跨页、Home/End、seek、快速连按、黑屏/备注/空 deck/
+unsupported；`presentation_renderer_test.mbt` 覆盖 letterbox、mid-cue
+Fade/FlyIn/Wipe、无 chrome、Fade/Push/Wipe 和延迟 After Previous；
+`app/moslide_m5_test.mbt` 覆盖进入/退出恢复、F5/Shift+F5、编辑器快捷键
+隔离、计时、native fullscreen 请求/恢复与 PDF 隔离。
+
+已知限制：不实现投影仪多屏/演示者窗口、视频/音频、路径动画、退出/强调/
+动作触发器、SmartArt 动画、真实 PowerPoint 级缓动或原生文件对话框；
+切换 duration 由 typed speed 映射，不支持自定义 timing/easing；未知
+effect 保留原 XML、演示中瞬时出现并显示 diagnostic；无 native
+fullscreen 时只做窗口内演示。上述降级在 UI/README 可见。
+
 ## MoSlide M3/M4 保留行为与边界
 
 MoSlide M0/M1 的选择、移动/缩放、原位文本、格式、shape/slide 增删排序、50 步
@@ -1908,6 +2038,30 @@ as false), and classic plain-text comments only, with no nested/cross-sheet
 merge, replies/threads/rich text/images/author management, or complete Excel
 fidelity.
 
+MoSlide M5 adds a DTO-only `MoPresentationState` in `editors/moslide` and
+reuses the existing slide/shape/text/image/table/chart renderer for a
+full-window, chrome-free presentation. Public app `Msg`s enter from the first
+or current slide, forward F5/Shift+F5, and route every presentation key away
+from editor commands. Entry commits pending text but restores the prior
+undo/redo snapshot, so it creates no undo record; exit restores the original
+slide/shape selection and leaves document bytes, dirty, and history unchanged.
+`presentation_cues` groups On Click, With Previous, and After Previous into
+real cue order, `@services.TimerSource` drives 16 ms ticks, and per-target
+progress uses each `MoAnimation` delay/duration for Fade, directional FlyIn,
+directional Wipe, and Appear. Slide changes use typed Fade/Push/Wipe with
+speed-mapped durations; a slide transition completes before new-page entrance
+cues start. Rapid input deterministically finalizes the old transition/cue
+before starting the next, so no two slides remain after a transition. The
+presentation header shows page/total, elapsed time, step, notes and
+fullscreen state; N shows real `MoNotes` text or “本页无备注”, B toggles a
+black screen, and Esc exits. `WindowControlSource` requests real native
+fullscreen when the host supports it and otherwise reports windowed
+presentation with the F control disabled. Presentation state never reaches
+PDF, dirty, undo, or OOXML. Known limits are basic entrance/transition effects
+only (no path/audio/video/trigger/exit-emphasis/SmartArt or PowerPoint easing),
+speed-mapped transition durations, instant fallback for unsupported effects
+with a diagnostic, and windowed fallback when native fullscreen is absent.
+
 MoSheet M3 keeps `engines/xlsx` as the only package importing `@mbtexcel`,
 `@mbtexcel/inspect`, or upstream `@xlsx` types. Charts stay in
 `MoSheet.charts`, never in cell values. `Worksheet::charts()` supplies the
@@ -1983,6 +2137,6 @@ export is verified by `pdfinfo`, `pdfimages`, `pdftotext`, and `pdftoppm`,
 while the wasm-gc stub reports native-only. The M2 baseline kept merged-cell
 geometry read-only and had no row/column/merge/width editing; M4 supersedes
 those limits for the fixture-covered rectangular paths while image editing and
-full DOCX/PDF fidelity stay out of scope. MoSlide M0/M1/M2/M3/M4, MoSheet
-M0/M1/M2/M3/M4, and MoWrite M0/M1/M2/M3/M4 remain regression-covered by the
-256-test eight-package native gate.
+full DOCX/PDF fidelity stay out of scope. MoSlide M0/M1/M2/M3/M4/M5,
+MoSheet M0/M1/M2/M3/M4, and MoWrite
+M0/M1/M2/M3/M4 remain regression-covered by the eight-package native gate.

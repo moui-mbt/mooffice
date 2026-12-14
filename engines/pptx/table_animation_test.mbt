@@ -88,6 +88,7 @@ test "demo maps Fade FlyIn and Wipe animations from captured p:timing" {
   inspect(fade.effect is @mooffice_pptx.Fade, content="true")
   inspect(fade.start is @mooffice_pptx.OnClick, content="true")
   inspect(fade.duration_ms, content="600")
+  inspect(fade.delay_ms, content="0")
   let fly = slide.animations[1]
   inspect(fly.target_shape_id, content="9")
   match fly.effect {
