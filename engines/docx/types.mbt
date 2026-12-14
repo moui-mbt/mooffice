@@ -201,6 +201,11 @@ pub(all) struct MoDocBorder {
 }
 
 ///|
+pub fn MoDocBorder::new(width_pt : Double, color : MoDocColor) -> MoDocBorder {
+  { width_pt: width_pt.clamp(min=0.25, max=12.0), color, }
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct MoDocCellBorders {
   top : MoDocBorder?
@@ -215,11 +220,137 @@ pub fn MoDocCellBorders::none() -> MoDocCellBorders {
 }
 
 ///|
+pub fn MoDocCellBorders::is_empty(self : MoDocCellBorders) -> Bool {
+  self.top is None &&
+  self.bottom is None &&
+  self.left is None &&
+  self.right is None
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoDocBorderChoice {
+  Keep
+  Clear
+  Set(MoDocBorder)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoDocCellBorderUpdate {
+  top : MoDocBorderChoice
+  bottom : MoDocBorderChoice
+  left : MoDocBorderChoice
+  right : MoDocBorderChoice
+}
+
+///|
+pub fn MoDocCellBorderUpdate::keep() -> MoDocCellBorderUpdate {
+  { top: Keep, bottom: Keep, left: Keep, right: Keep, }
+}
+
+///|
+pub fn MoDocCellBorderUpdate::all(
+  choice : MoDocBorderChoice,
+) -> MoDocCellBorderUpdate {
+  { top: choice, bottom: choice, left: choice, right: choice, }
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) enum MoDocVMerge {
   NotMerged
   MergeStart
   MergeContinue
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoDocVerticalAlign {
+  Top
+  Center
+  Bottom
+  Unknown
+}
+
+///|
+pub fn MoDocVerticalAlign::label(self : MoDocVerticalAlign) -> String {
+  match self {
+    Top => "顶部"
+    Center => "居中"
+    Bottom => "底部"
+    Unknown => "默认"
+  }
+}
+
+///|
+pub fn MoDocVerticalAlign::from_ooxml(value : String?) -> MoDocVerticalAlign {
+  match value {
+    Some("top") => Top
+    Some("center") => Center
+    Some("bottom") => Bottom
+    _ => Unknown
+  }
+}
+
+///|
+pub fn MoDocVerticalAlign::to_ooxml(self : MoDocVerticalAlign) -> String? {
+  match self {
+    Top => Some("top")
+    Center => Some("center")
+    Bottom => Some("bottom")
+    Unknown => None
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoDocHeightRule {
+  Auto
+  AtLeast
+  Exact
+}
+
+///|
+pub fn MoDocHeightRule::label(self : MoDocHeightRule) -> String {
+  match self {
+    Auto => "自动"
+    AtLeast => "至少"
+    Exact => "固定"
+  }
+}
+
+///|
+pub fn MoDocHeightRule::from_ooxml(value : String?) -> MoDocHeightRule {
+  match value {
+    Some("atLeast") => AtLeast
+    Some("exact") => Exact
+    _ => Auto
+  }
+}
+
+///|
+pub fn MoDocHeightRule::to_ooxml(self : MoDocHeightRule) -> String {
+  match self {
+    Auto => "auto"
+    AtLeast => "atLeast"
+    Exact => "exact"
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoDocMergeContentPolicy {
+  KeepOrigin
+  AppendText
+}
+
+///|
+pub fn MoDocMergeContentPolicy::label(self : MoDocMergeContentPolicy) -> String {
+  match self {
+    KeepOrigin => "仅保留左上单元格文本"
+    AppendText => "保留左上，并把其他非空文本追加为段落"
+  }
 }
 
 ///|
@@ -240,11 +371,19 @@ pub(all) struct MoDocTableCell {
   column : Int32
   address : String
   grid_span : Int32
+  row_span : Int32
   vmerge : MoDocVMerge
-  /// Merged cells are read-only in M2: geometry is shown, editing is refused.
+  /// True for a vMerge continuation cell covered by a merge origin.
+  covered : Bool
+  /// The origin of a vertical merge; equal to row/column for non-covered cells.
+  origin_row : Int32
+  origin_col : Int32
+  /// True when this cell's origin spans more than one grid column or row.
   merged : Bool
   borders : MoDocCellBorders
   shading : MoDocColor?
+  horizontal_alignment : MoDocAlign
+  vertical_alignment : MoDocVerticalAlign
   /// One-based page number for the cell's first laid-out text, when mapped.
   page_index : Int32?
   /// Page-local rectangle derived from `pagelayout` table geometry.
@@ -255,13 +394,102 @@ pub(all) struct MoDocTableCell {
 }
 
 ///|
+pub fn MoDocTableCell::span_area(self : MoDocTableCell) -> Int32 {
+  self.grid_span.max(1) * self.row_span.max(1)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoDocTableRow {
+  index : Int32
+  address : String
+  height_pt : Double?
+  height_rule : MoDocHeightRule
+  is_header : Bool
+  cells : Array[MoDocTableCell]
+  editable : Bool
+  diagnostics : Array[String]
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct MoDocTable {
   index : Int32
+  /// Stable DTO id; currently equal to `address` (`tbl[n]`).
+  id : String
   address : String
   rows : Int32
   columns : Int32
+  grid_widths_pt : Array[Double]
+  row_items : Array[MoDocTableRow]
   cells : Array[MoDocTableCell]
+  has_merged_cells : Bool
+  merged_cell_count : Int32
+  nested_table_count : Int32
+  editable : Bool
+  diagnostics : Array[String]
+}
+
+///|
+pub fn MoDocTable::row_at(self : MoDocTable, index : Int32) -> MoDocTableRow? {
+  if index < 0 || index >= self.row_items.length() {
+    None
+  } else {
+    Some(self.row_items[index])
+  }
+}
+
+///|
+/// Resolve a covered vMerge continuation cell to its origin.
+pub fn MoDocTable::origin_cell_at(
+  self : MoDocTable,
+  row : Int32,
+  column : Int32,
+) -> MoDocTableCell? {
+  let mut exact : MoDocTableCell? = None
+  for cell in self.cells {
+    if cell.row == row && cell.column == column {
+      exact = Some(cell)
+      break
+    }
+  }
+  match exact {
+    Some(cell) if cell.covered => {
+      let mut found : MoDocTableCell? = None
+      for candidate in self.cells {
+        if candidate.row == cell.origin_row &&
+          candidate.column == cell.origin_col &&
+          !candidate.covered {
+          found = Some(candidate)
+          break
+        }
+      }
+      found
+    }
+    value => value
+  }
+}
+
+///|
+pub fn MoDocTable::row_height_pt(self : MoDocTable, index : Int32) -> Double? {
+  match self.row_at(index) {
+    Some(row) => row.height_pt
+    None => None
+  }
+}
+
+///|
+pub fn MoDocTable::grid_width_pt(self : MoDocTable, column : Int32) -> Double? {
+  self.grid_widths_pt.get(column.to_int())
+}
+
+///|
+pub fn MoDocTable::total_width_pt(self : MoDocTable) -> Double {
+  let mut total = 0.0
+  for width in self.grid_widths_pt {
+    total = total + width
+  }
+  total
 }
 
 ///|
@@ -606,6 +834,16 @@ pub fn MoDoc::table_at(self : MoDoc, index : Int32) -> MoDocTable? {
   } else {
     Some(self.tables_data[index])
   }
+}
+
+///|
+pub fn MoDoc::table_by_id(self : MoDoc, id : String) -> MoDocTable? {
+  for table in self.tables_data {
+    if table.id == id {
+      return Some(table)
+    }
+  }
+  None
 }
 
 ///|

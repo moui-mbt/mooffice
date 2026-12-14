@@ -10,6 +10,8 @@ pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError
 
 pub fn demo_m3_bytes() -> FixedArray[Byte] raise MoDocxError
 
+pub fn demo_m4_bytes() -> FixedArray[Byte] raise MoDocxError
+
 pub fn pdf_available() -> Bool
 
 pub fn pdf_unavailable_reason() -> String?
@@ -36,8 +38,11 @@ pub fn MoDoc::cell_at(Self, Int32, Int32, Int32) -> MoDocTableCell?
 pub fn MoDoc::cell_for_paragraph(Self, Int32) -> MoDocTableCell?
 pub fn MoDoc::delete_page_break(Self, Int32, Int32) -> Self raise MoDocxError
 pub fn MoDoc::delete_paragraph(Self, Int32) -> Self raise MoDocxError
+pub fn MoDoc::delete_table_column(Self, String, Int32) -> Self raise MoDocxError
+pub fn MoDoc::delete_table_row(Self, String, Int32) -> Self raise MoDocxError
 pub fn MoDoc::demo() -> Self
 pub fn MoDoc::demo_m3() -> Self
+pub fn MoDoc::demo_m4() -> Self
 pub fn MoDoc::edit_header_footer(Self, MoHeaderFooterKind, MoHeaderFooterVariant, Array[String]) -> Self raise MoDocxError
 pub fn MoDoc::editable(Self) -> Bool
 pub fn MoDoc::export_pdf(Self) -> MoDocPdfResult raise MoDocxError
@@ -50,7 +55,10 @@ pub fn MoDoc::header_footer(Self, MoHeaderFooterKind, MoHeaderFooterVariant) -> 
 pub fn MoDoc::header_footers(Self) -> Array[MoHeaderFooter]
 pub fn MoDoc::insert_page_break_after(Self, Int32) -> Self raise MoDocxError
 pub fn MoDoc::insert_paragraph_after(Self, Int32, String) -> Self raise MoDocxError
+pub fn MoDoc::insert_table_column(Self, String, Int32, Bool) -> Self raise MoDocxError
+pub fn MoDoc::insert_table_row(Self, String, Int32, Bool) -> Self raise MoDocxError
 pub fn MoDoc::load(FixedArray[Byte]) -> Self raise MoDocxError
+pub fn MoDoc::merge_table_cells(Self, String, Int32, Int32, Int32, Int32, MoDocMergeContentPolicy) -> Self raise MoDocxError
 pub fn MoDoc::page_at(Self, Int32) -> MoDocPage?
 pub fn MoDoc::page_break_at(Self, Int32) -> MoPageBreak?
 pub fn MoDoc::page_break_count(Self) -> Int32
@@ -68,7 +76,15 @@ pub fn MoDoc::replace_run_text(Self, Int32, Int32, String) -> Self raise MoDocxE
 pub fn MoDoc::save(Self) -> FixedArray[Byte] raise MoDocxError
 pub fn MoDoc::set_page_setup(Self, MoPageSetup) -> Self raise MoDocxError
 pub fn MoDoc::set_paragraph_alignment(Self, Int32, MoDocAlign) -> Self raise MoDocxError
+pub fn MoDoc::set_table_cell_borders(Self, String, Int32, Int32, MoDocCellBorderUpdate) -> Self raise MoDocxError
+pub fn MoDoc::set_table_cell_horizontal_alignment(Self, String, Int32, Int32, MoDocAlign) -> Self raise MoDocxError
+pub fn MoDoc::set_table_cell_shading(Self, String, Int32, Int32, MoDocColor?) -> Self raise MoDocxError
+pub fn MoDoc::set_table_cell_vertical_alignment(Self, String, Int32, Int32, MoDocVerticalAlign) -> Self raise MoDocxError
+pub fn MoDoc::set_table_column_width(Self, String, Int32, Double) -> Self raise MoDocxError
+pub fn MoDoc::set_table_row_height(Self, String, Int32, Double, MoDocHeightRule) -> Self raise MoDocxError
+pub fn MoDoc::split_table_cell(Self, String, Int32, Int32) -> Self raise MoDocxError
 pub fn MoDoc::table_at(Self, Int32) -> MoDocTable?
+pub fn MoDoc::table_by_id(Self, String) -> MoDocTable?
 pub fn MoDoc::table_count(Self) -> Int32
 pub fn MoDoc::tables(Self) -> Array[MoDocTable]
 pub fn MoDoc::unsupported(Self) -> Array[String]
@@ -89,6 +105,24 @@ pub(all) struct MoDocBorder {
   width_pt : Double
   color : MoDocColor
 }
+pub fn MoDocBorder::new(Double, MoDocColor) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoDocBorderChoice {
+  Keep
+  Clear
+  Set(MoDocBorder)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocCellBorderUpdate {
+  top : MoDocBorderChoice
+  bottom : MoDocBorderChoice
+  left : MoDocBorderChoice
+  right : MoDocBorderChoice
+}
+pub fn MoDocCellBorderUpdate::all(MoDocBorderChoice) -> Self
+pub fn MoDocCellBorderUpdate::keep() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoDocCellBorders {
@@ -97,6 +131,7 @@ pub(all) struct MoDocCellBorders {
   left : MoDocBorder?
   right : MoDocBorder?
 }
+pub fn MoDocCellBorders::is_empty(Self) -> Bool
 pub fn MoDocCellBorders::none() -> Self
 
 #derive(Eq, @debug.Debug)
@@ -116,6 +151,16 @@ pub(all) struct MoDocColor {
 pub fn MoDocColor::from_hex(String) -> Self?
 pub fn MoDocColor::new(Int32, Int32, Int32) -> Self
 pub fn MoDocColor::to_hex(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoDocHeightRule {
+  Auto
+  AtLeast
+  Exact
+}
+pub fn MoDocHeightRule::from_ooxml(String?) -> Self
+pub fn MoDocHeightRule::label(Self) -> String
+pub fn MoDocHeightRule::to_ooxml(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoDocImageItem {
@@ -139,6 +184,13 @@ pub(all) struct MoDocLineBreakItem {
   baseline_pt : Double
   width_pt : Double
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoDocMergeContentPolicy {
+  KeepOrigin
+  AppendText
+}
+pub fn MoDocMergeContentPolicy::label(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoDocPage {
@@ -211,11 +263,24 @@ pub fn MoDocRunFormat::empty() -> Self
 #derive(Eq, @debug.Debug)
 pub(all) struct MoDocTable {
   index : Int32
+  id : String
   address : String
   rows : Int32
   columns : Int32
+  grid_widths_pt : Array[Double]
+  row_items : Array[MoDocTableRow]
   cells : Array[MoDocTableCell]
+  has_merged_cells : Bool
+  merged_cell_count : Int32
+  nested_table_count : Int32
+  editable : Bool
+  diagnostics : Array[String]
 }
+pub fn MoDocTable::grid_width_pt(Self, Int32) -> Double?
+pub fn MoDocTable::origin_cell_at(Self, Int32, Int32) -> MoDocTableCell?
+pub fn MoDocTable::row_at(Self, Int32) -> MoDocTableRow?
+pub fn MoDocTable::row_height_pt(Self, Int32) -> Double?
+pub fn MoDocTable::total_width_pt(Self) -> Double
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoDocTableCell {
@@ -224,16 +289,23 @@ pub(all) struct MoDocTableCell {
   column : Int32
   address : String
   grid_span : Int32
+  row_span : Int32
   vmerge : MoDocVMerge
+  covered : Bool
+  origin_row : Int32
+  origin_col : Int32
   merged : Bool
   borders : MoDocCellBorders
   shading : MoDocColor?
+  horizontal_alignment : MoDocAlign
+  vertical_alignment : MoDocVerticalAlign
   page_index : Int32?
   rect : MoDocCellRect
   paragraph_indexes : Array[Int32]
   editable : Bool
   unsupported_reason : String?
 }
+pub fn MoDocTableCell::span_area(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoDocTableItem {
@@ -242,6 +314,18 @@ pub(all) struct MoDocTableItem {
   rows : Int32
   columns : Int32
   cells : Array[MoDocTableCell]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoDocTableRow {
+  index : Int32
+  address : String
+  height_pt : Double?
+  height_rule : MoDocHeightRule
+  is_header : Bool
+  cells : Array[MoDocTableCell]
+  editable : Bool
+  diagnostics : Array[String]
 }
 
 #derive(Eq, @debug.Debug)
@@ -274,6 +358,17 @@ pub(all) enum MoDocVMerge {
   MergeStart
   MergeContinue
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoDocVerticalAlign {
+  Top
+  Center
+  Bottom
+  Unknown
+}
+pub fn MoDocVerticalAlign::from_ooxml(String?) -> Self
+pub fn MoDocVerticalAlign::label(Self) -> String
+pub fn MoDocVerticalAlign::to_ooxml(Self) -> String?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoHeaderFooter {

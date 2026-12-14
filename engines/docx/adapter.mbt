@@ -539,7 +539,54 @@ fn populate_tables(
         }
       _ => ()
     }
-    result.push({ ..table, cells, })
+    for index, cell in cells {
+      if cell.covered {
+        let mut origin_rect = cell.rect
+        let mut origin_page = cell.page_index
+        for candidate in cells {
+          if candidate.row == cell.origin_row &&
+            candidate.column == cell.origin_col &&
+            !candidate.covered {
+            origin_rect = candidate.rect
+            origin_page = candidate.page_index
+            break
+          }
+        }
+        cells[index] = { ..cell, rect: origin_rect, page_index: origin_page, }
+      } else if cell.row_span > 1 {
+        match layout {
+          Some(value) =>
+            if cell.row >= 0 && cell.row + cell.row_span <= value.rows.length() {
+              let mut height = 0.0
+              for offset in 0..<cell.row_span {
+                height = height +
+                  value.rows[(cell.row + offset).to_int()].height_pt
+              }
+              cells[index] = { ..cell, rect: { ..cell.rect, h_pt: height, }, }
+            }
+          None => ()
+        }
+      }
+    }
+    let grid_widths_pt = if table.grid_widths_pt.length() == table.columns {
+      table.grid_widths_pt
+    } else {
+      match layout {
+        Some(value) if value.columns.length() > 0 => value.columns.copy()
+        _ => table.grid_widths_pt
+      }
+    }
+    let row_items : Array[MoDocTableRow] = []
+    for row in table.row_items {
+      let row_cells : Array[MoDocTableCell] = []
+      for cell in cells {
+        if cell.row == row.index {
+          row_cells.push(cell)
+        }
+      }
+      row_items.push({ ..row, cells: row_cells, })
+    }
+    result.push({ ..table, cells, grid_widths_pt, row_items, })
   }
   result
 }
@@ -751,14 +798,9 @@ fn collect_document(
                     } else {
                       NotMerged
                     }
-                    let editable = !merged &&
-                      !cell_unsupported &&
+                    let editable = !cell_unsupported &&
                       paragraph_indexes.length() > 0
-                    let reason = if merged {
-                      Some(
-                        "合并单元格仅只读几何；M2 不编辑合并/拆分 cell",
-                      )
-                    } else if cell_unsupported {
+                    let reason = if cell_unsupported {
                       Some(
                         "单元格含嵌套表格、图片等非段落内容",
                       )
@@ -778,10 +820,16 @@ fn collect_document(
                       column: grid_column,
                       address,
                       grid_span: span,
+                      row_span: row_span_value,
                       vmerge,
+                      covered: false,
+                      origin_row: row_index,
+                      origin_col: grid_column,
                       merged,
                       borders: MoDocCellBorders::none(),
                       shading: None,
+                      horizontal_alignment: Unknown,
+                      vertical_alignment: Unknown,
                       page_index: None,
                       rect: { x_pt: 0.0, y_pt: 0.0, w_pt: 0.0, h_pt: 0.0, },
                       paragraph_indexes,
@@ -801,12 +849,26 @@ fn collect_document(
             _ => ()
           }
         }
+        let mut merged_cells = 0
+        for cell in cells {
+          if cell.merged {
+            merged_cells = merged_cells + 1
+          }
+        }
         tables.push({
           index: table_index,
+          id: table_address,
           address: table_address,
           rows: row_count,
           columns: column_count,
+          grid_widths_pt: Array::make(column_count, 72.0),
+          row_items: [],
           cells,
+          has_merged_cells: cells.any(fn(cell) { cell.merged }),
+          merged_cell_count: merged_cells,
+          nested_table_count: 0,
+          editable: false,
+          diagnostics: [],
         })
       }
       @document.Hyperlink(..) =>
@@ -1385,6 +1447,12 @@ fn make_document(
       "表格几何数量不匹配：DOCX 有 \{tables.length()} 个表格，pagelayout 返回 \{layouts.length()} 个 TableBlock",
     )
   }
+  let content_width_pt = parsed.section.page_width_pt -
+    parsed.section.margin_left_pt -
+    parsed.section.margin_right_pt
+  let tables = enrich_tables_from_story(
+    annotated, bytes, tables, content_width_pt, unsupported,
+  )
   let tables = populate_tables(tables, layouts, base_pages)
   let pages = attach_table_items(base_pages, tables)
   {

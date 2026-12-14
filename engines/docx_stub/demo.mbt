@@ -154,6 +154,16 @@ pub fn demo_m3_bytes() -> FixedArray[Byte] raise MoDocxError {
 }
 
 ///|
+pub fn MoDoc::demo_m4() -> MoDoc {
+  MoDoc::demo()
+}
+
+///|
+pub fn demo_m4_bytes() -> FixedArray[Byte] raise MoDocxError {
+  MoDoc::demo_m4().save()
+}
+
+///|
 pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError {
   let doc = MoDoc::demo()
   doc.save()
