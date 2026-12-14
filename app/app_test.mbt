@@ -3620,3 +3620,223 @@ test "MoSheet M3 conditional format history is bounded at 50 commands" {
   inspect(current.undo_length(), content="50")
   inspect(current.sheet_conditional_formats().length(), content="59")
 }
+
+///|
+#cfg(target="native")
+test "MoWrite M3 header/footer edit commits and round-trips with undo" {
+  let model = @app.update(@app.Model::new(), @app.LoadWriteM3Demo)
+  inspect(model.document_kind() == @app.MoWrite, content="true")
+  inspect(model.write_page_count() >= 3, content="true")
+  let default_header = match
+    model.write_header_footer(@docx_engine.Header, @docx_engine.Default) {
+    Some(value) => value
+    None => fail("default header missing")
+  }
+  inspect(default_header.present, content="true")
+  inspect(default_header.plain_text(), content="MoOffice 机密")
+  inspect(model.write_page_setup().paper == @docx_engine.A4, content="true")
+  inspect(model.write_page_break_count(), content="2")
+
+  let opened = @app.update(model, @app.ToggleWriteHeaderFooter)
+  inspect(opened.write_header_footer_panel_open(), content="true")
+  let started = @app.update(opened, @app.StartWriteHeaderFooterEdit)
+  inspect(started.write_header_footer_is_editing(), content="true")
+  inspect(started.write_header_footer_draft(), content="MoOffice 机密")
+  let typed = @app.update(
+    started,
+    @app.WriteHeaderFooterDraftChanged("MoOffice 机密 · M3 已编辑"),
+  )
+  let committed = @app.update(typed, @app.CommitWriteHeaderFooter)
+  inspect(committed.write_header_footer_is_editing(), content="false")
+  let edited_header = match
+    committed.write_header_footer(@docx_engine.Header, @docx_engine.Default) {
+    Some(value) => value
+    None => fail("edited header missing")
+  }
+  inspect(edited_header.plain_text(), content="MoOffice 机密 · M3 已编辑")
+  inspect(committed.undo_length(), content="1")
+  inspect(committed.is_dirty(), content="true")
+
+  let undone = @app.update(committed, @app.Undo)
+  let undone_header = match
+    undone.write_header_footer(@docx_engine.Header, @docx_engine.Default) {
+    Some(value) => value
+    None => fail("undone header missing")
+  }
+  inspect(undone_header.plain_text(), content="MoOffice 机密")
+  let redone = @app.update(undone, @app.Redo)
+  let redone_header = match
+    redone.write_header_footer(@docx_engine.Header, @docx_engine.Default) {
+    Some(value) => value
+    None => fail("redone header missing")
+  }
+  inspect(redone_header.plain_text(), content="MoOffice 机密 · M3 已编辑")
+
+  let (saved, bytes) = save_model_bytes(redone)
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @app.Model::new(
+    initial_path="fixtures/mooffice-mowrite-m3.docx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+  )
+  let reopened_header = match
+    reopened.write_header_footer(@docx_engine.Header, @docx_engine.Default) {
+    Some(value) => value
+    None => fail("reopened header missing")
+  }
+  inspect(
+    reopened_header.plain_text(),
+    content="MoOffice 机密 · M3 已编辑",
+  )
+  inspect(reopened.write_page_break_count(), content="2")
+  let first_header = match
+    reopened.write_header_footer(@docx_engine.Header, @docx_engine.First) {
+    Some(value) => value
+    None => fail("first header missing")
+  }
+  inspect(first_header.plain_text(), content="MoOffice 首页机密")
+  let even_footer = match
+    reopened.write_header_footer(@docx_engine.Footer, @docx_engine.Even) {
+    Some(value) => value
+    None => fail("even footer missing")
+  }
+  inspect(even_footer.plain_text(), content="偶数页内部文档")
+}
+
+///|
+#cfg(target="native")
+test "MoWrite M3 page break insert delete undo and reopen keep count" {
+  let model = @app.update(@app.Model::new(), @app.LoadWriteM3Demo)
+  let before_pages = model.write_page_count()
+  inspect(model.write_page_break_count(), content="2")
+  let inserted = @app.update(model, @app.InsertWritePageBreak)
+  inspect(inserted.write_page_break_count(), content="3")
+  inspect(inserted.write_page_count() >= before_pages, content="true")
+  inspect(inserted.undo_length(), content="1")
+  inspect(inserted.is_dirty(), content="true")
+  inspect(inserted.write_selected_page_break() is Some(_), content="true")
+
+  let undone = @app.update(inserted, @app.Undo)
+  inspect(undone.write_page_break_count(), content="2")
+  let redone = @app.update(undone, @app.Redo)
+  inspect(redone.write_page_break_count(), content="3")
+  let deleted = @app.update(redone, @app.DeleteWritePageBreak)
+  inspect(deleted.write_page_break_count(), content="2")
+  let delete_undone = @app.update(deleted, @app.Undo)
+  inspect(delete_undone.write_page_break_count(), content="3")
+
+  let (saved, bytes) = save_model_bytes(delete_undone)
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @app.Model::new(
+    initial_path="fixtures/mooffice-mowrite-m3.docx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+  )
+  inspect(reopened.write_page_break_count(), content="3")
+  let reopened_pages = reopened.write_page_count()
+  let selected_break = @app.update(reopened, @app.SelectWritePageBreak(0))
+  inspect(selected_break.write_selected_page_break() == Some(0), content="true")
+  let final_delete = @app.update(selected_break, @app.DeleteWritePageBreak)
+  inspect(final_delete.write_page_break_count(), content="2")
+  inspect(final_delete.write_page_count() <= reopened_pages, content="true")
+}
+
+///|
+#cfg(target="native")
+test "MoWrite M3 page setup Letter landscape margins undo and reopen" {
+  let model = @app.update(@app.Model::new(), @app.LoadWriteM3Demo)
+  let setup = model.write_page_setup()
+  inspect(setup.paper == @docx_engine.A4, content="true")
+  inspect((setup.margin_top_pt - 72.0).abs() < 0.01, content="true")
+
+  let opened = @app.update(model, @app.ToggleWritePageSetup)
+  inspect(opened.write_page_setup_panel_open(), content="true")
+  let letter = @app.update(opened, @app.WriteSetPaper(@docx_engine.Letter))
+  let letter_setup = letter.write_page_setup()
+  inspect(letter_setup.paper == @docx_engine.Letter, content="true")
+  inspect(letter_setup.orientation == @docx_engine.Portrait, content="true")
+  inspect((letter_setup.page_width_pt - 612.0).abs() < 0.01, content="true")
+  inspect((letter_setup.page_height_pt - 792.0).abs() < 0.01, content="true")
+  inspect(letter.undo_length(), content="1")
+  let landscape = @app.update(
+    letter,
+    @app.WriteSetOrientation(@docx_engine.Landscape),
+  )
+  let landscape_setup = landscape.write_page_setup()
+  inspect(landscape_setup.orientation == @docx_engine.Landscape, content="true")
+  inspect((landscape_setup.page_width_pt - 792.0).abs() < 0.01, content="true")
+  inspect((landscape_setup.page_height_pt - 612.0).abs() < 0.01, content="true")
+  inspect(landscape.undo_length(), content="2")
+
+  let invalid = @app.update(
+    @app.update(
+      landscape,
+      @app.WritePageSetupDraftChanged(@app.WriteSetupTop, "abc"),
+    ),
+    @app.WriteApplyPageSetup,
+  )
+  inspect(
+    invalid.write_page_setup().paper == @docx_engine.Letter,
+    content="true",
+  )
+  inspect(invalid.undo_length(), content="2")
+  match invalid.write_error() {
+    Some(message) =>
+      inspect(message.contains("不是合法数字"), content="true")
+    None => fail("invalid margin should be rejected")
+  }
+
+  let mut drafted = landscape
+  drafted = @app.update(
+    drafted,
+    @app.WritePageSetupDraftChanged(@app.WriteSetupTop, "60"),
+  )
+  drafted = @app.update(
+    drafted,
+    @app.WritePageSetupDraftChanged(@app.WriteSetupRight, "48"),
+  )
+  drafted = @app.update(
+    drafted,
+    @app.WritePageSetupDraftChanged(@app.WriteSetupBottom, "60"),
+  )
+  drafted = @app.update(
+    drafted,
+    @app.WritePageSetupDraftChanged(@app.WriteSetupLeft, "48"),
+  )
+  drafted = @app.update(
+    drafted,
+    @app.WritePageSetupDraftChanged(@app.WriteSetupHeader, "24"),
+  )
+  drafted = @app.update(
+    drafted,
+    @app.WritePageSetupDraftChanged(@app.WriteSetupFooter, "24"),
+  )
+  let applied = @app.update(drafted, @app.WriteApplyPageSetup)
+  let applied_setup = applied.write_page_setup()
+  inspect((applied_setup.margin_top_pt - 60.0).abs() < 0.01, content="true")
+  inspect((applied_setup.margin_left_pt - 48.0).abs() < 0.01, content="true")
+  inspect((applied_setup.header_pt - 24.0).abs() < 0.01, content="true")
+  inspect(applied.undo_length(), content="3")
+
+  let undone = @app.update(applied, @app.Undo)
+  inspect(
+    (undone.write_page_setup().margin_top_pt - 72.0).abs() < 0.01,
+    content="true",
+  )
+  let redone = @app.update(undone, @app.Redo)
+  inspect(
+    (redone.write_page_setup().margin_top_pt - 60.0).abs() < 0.01,
+    content="true",
+  )
+
+  let (saved, bytes) = save_model_bytes(redone)
+  inspect(saved.is_dirty(), content="false")
+  let reopened = @app.Model::new(
+    initial_path="fixtures/mooffice-mowrite-m3.docx",
+    initial_bytes=Some(Bytes::from_array(bytes)),
+  )
+  let reopened_setup = reopened.write_page_setup()
+  inspect(reopened_setup.paper == @docx_engine.Letter, content="true")
+  inspect(reopened_setup.orientation == @docx_engine.Landscape, content="true")
+  inspect((reopened_setup.page_width_pt - 792.0).abs() < 0.01, content="true")
+  inspect((reopened_setup.margin_right_pt - 48.0).abs() < 0.01, content="true")
+  inspect((reopened_setup.footer_pt - 24.0).abs() < 0.01, content="true")
+}

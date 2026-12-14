@@ -182,6 +182,36 @@ priv struct WriteState {
   pdf_error : String?
   undo : Array[FixedArray[Byte]]
   redo : Array[FixedArray[Byte]]
+  m3_panel : WriteM3Panel
+  hf_kind : @docx_engine.MoHeaderFooterKind
+  hf_variant : @docx_engine.MoHeaderFooterVariant
+  hf_editing : Bool
+  hf_draft : String
+  setup_top_draft : String
+  setup_right_draft : String
+  setup_bottom_draft : String
+  setup_left_draft : String
+  setup_header_draft : String
+  setup_footer_draft : String
+  selected_page_break : Int32?
+}
+
+///|
+#derive(Eq)
+priv enum WriteM3Panel {
+  WriteM3Closed
+  WriteM3PageSetup
+  WriteM3HeaderFooter
+}
+
+///|
+pub(all) enum WritePageSetupField {
+  WriteSetupTop
+  WriteSetupRight
+  WriteSetupBottom
+  WriteSetupLeft
+  WriteSetupHeader
+  WriteSetupFooter
 }
 
 ///|
@@ -257,6 +287,7 @@ pub(all) enum Msg {
   LoadSheetDemo
   LoadSheetBytes(Bytes)
   LoadWriteDemo
+  LoadWriteM3Demo
   LoadWriteBytes(Bytes)
   SwitchDocument(DocKind)
   SelectSheet(Int32)
@@ -317,6 +348,21 @@ pub(all) enum Msg {
   InsertWriteParagraph
   DeleteWriteParagraph
   ToggleWriteTextInspector
+  ToggleWritePageSetup
+  ToggleWriteHeaderFooter
+  WriteSelectHeaderFooterKind(@docx_engine.MoHeaderFooterKind)
+  WriteSelectHeaderFooterVariant(@docx_engine.MoHeaderFooterVariant)
+  StartWriteHeaderFooterEdit
+  WriteHeaderFooterDraftChanged(String)
+  CommitWriteHeaderFooter
+  CancelWriteHeaderFooterEdit
+  WriteSetPaper(@docx_engine.MoPaper)
+  WriteSetOrientation(@docx_engine.MoOrientation)
+  WritePageSetupDraftChanged(WritePageSetupField, String)
+  WriteApplyPageSetup
+  InsertWritePageBreak
+  DeleteWritePageBreak
+  SelectWritePageBreak(Int32)
   StartCellEdit
   CellDraftChanged(String)
   CommitCell
@@ -474,6 +520,18 @@ fn empty_write_state() -> WriteState {
     pdf_error: None,
     undo: [],
     redo: [],
+    m3_panel: WriteM3Closed,
+    hf_kind: @docx_engine.Header,
+    hf_variant: @docx_engine.Default,
+    hf_editing: false,
+    hf_draft: "",
+    setup_top_draft: "72",
+    setup_right_draft: "72",
+    setup_bottom_draft: "72",
+    setup_left_draft: "72",
+    setup_header_draft: "36",
+    setup_footer_draft: "36",
+    selected_page_break: None,
   }
 }
 
@@ -808,6 +866,7 @@ fn write_state_for_document(
   save_path : String,
   status : String,
 ) -> WriteState {
+  let setup = doc.page_setup()
   let (selected_paragraph, page_index) = match doc.first_editable_paragraph() {
     Some(index) => {
       let page = match doc.page_for_paragraph(index) {
@@ -858,6 +917,12 @@ fn write_state_for_document(
     save_path,
     status,
     error: None,
+    setup_top_draft: setup.margin_top_pt.to_string(),
+    setup_right_draft: setup.margin_right_pt.to_string(),
+    setup_bottom_draft: setup.margin_bottom_pt.to_string(),
+    setup_left_draft: setup.margin_left_pt.to_string(),
+    setup_header_draft: setup.header_pt.to_string(),
+    setup_footer_draft: setup.footer_pt.to_string(),
   }
 }
 
@@ -914,6 +979,36 @@ fn Model::load_write_demo(self : Model) -> Model {
         "",
         default_write_save_path(),
         "已加载 MoWrite 内置演示",
+      )
+    Err(message) => write_demo_error(self, message)
+  }
+}
+
+///|
+#cfg(target="native")
+fn write_m3_demo_result() -> Result[@docx_engine.MoDoc, String] {
+  let doc = @docx_engine.MoDoc::demo_m3() catch {
+    error => return Err(error.to_string())
+  }
+  Ok(doc)
+}
+
+///|
+#cfg(target="wasm-gc")
+fn write_m3_demo_result() -> Result[@docx_engine.MoDoc, String] {
+  Ok(@docx_engine.MoDoc::demo_m3())
+}
+
+///|
+fn Model::load_write_m3_demo(self : Model) -> Model {
+  match write_m3_demo_result() {
+    Ok(doc) =>
+      load_write_document(
+        self,
+        doc,
+        "",
+        default_write_save_path(),
+        "已加载 MoWrite M3 演示（页眉页脚/分页符/页面设置）",
       )
     Err(message) => write_demo_error(self, message)
   }
@@ -1102,7 +1197,7 @@ pub fn Model::is_editing(self : Model) -> Bool {
   match self.kind {
     MoSlide => self.edit_open
     MoSheet => self.sheet_state.edit_open
-    MoWrite => self.write_state.edit_open
+    MoWrite => self.write_state.edit_open || self.write_state.hf_editing
   }
 }
 
@@ -1747,6 +1842,127 @@ pub fn Model::write_is_editing(self : Model) -> Bool {
 ///|
 pub fn Model::write_text_inspector_open(self : Model) -> Bool {
   self.write_state.inspector_open
+}
+
+///|
+pub fn Model::write_page_setup_panel_open(self : Model) -> Bool {
+  self.write_state.m3_panel == WriteM3PageSetup
+}
+
+///|
+pub fn Model::write_header_footer_panel_open(self : Model) -> Bool {
+  self.write_state.m3_panel == WriteM3HeaderFooter
+}
+
+///|
+pub fn Model::write_header_footer_kind(
+  self : Model,
+) -> @docx_engine.MoHeaderFooterKind {
+  self.write_state.hf_kind
+}
+
+///|
+pub fn Model::write_header_footer_variant(
+  self : Model,
+) -> @docx_engine.MoHeaderFooterVariant {
+  self.write_state.hf_variant
+}
+
+///|
+pub fn Model::write_header_footer(
+  self : Model,
+  kind : @docx_engine.MoHeaderFooterKind,
+  variant : @docx_engine.MoHeaderFooterVariant,
+) -> @docx_engine.MoHeaderFooter? {
+  match self.write_state.doc {
+    Some(doc) => doc.header_footer(kind, variant)
+    None => None
+  }
+}
+
+///|
+pub fn Model::write_header_footer_can_edit(self : Model) -> Bool {
+  match
+    self.write_header_footer(
+      self.write_state.hf_kind,
+      self.write_state.hf_variant,
+    ) {
+    Some(story) =>
+      match self.write_state.doc {
+        Some(doc) => write_header_footer_is_editable(doc, story)
+        None => false
+      }
+    None => false
+  }
+}
+
+///|
+pub fn Model::write_header_footer_reason(self : Model) -> String {
+  match
+    self.write_header_footer(
+      self.write_state.hf_kind,
+      self.write_state.hf_variant,
+    ) {
+    Some(story) =>
+      match self.write_state.doc {
+        Some(doc) => write_header_footer_reason(doc, story)
+        None => "document is not loaded"
+      }
+    None => "header/footer story is missing"
+  }
+}
+
+///|
+pub fn Model::write_header_footer_is_editing(self : Model) -> Bool {
+  self.write_state.hf_editing
+}
+
+///|
+pub fn Model::write_header_footer_draft(self : Model) -> String {
+  self.write_state.hf_draft
+}
+
+///|
+pub fn Model::write_page_setup(self : Model) -> @docx_engine.MoPageSetup {
+  write_current_page_setup(self.write_state)
+}
+
+///|
+pub fn Model::write_page_setup_draft(
+  self : Model,
+  field : WritePageSetupField,
+) -> String {
+  match field {
+    WriteSetupTop => self.write_state.setup_top_draft
+    WriteSetupRight => self.write_state.setup_right_draft
+    WriteSetupBottom => self.write_state.setup_bottom_draft
+    WriteSetupLeft => self.write_state.setup_left_draft
+    WriteSetupHeader => self.write_state.setup_header_draft
+    WriteSetupFooter => self.write_state.setup_footer_draft
+  }
+}
+
+///|
+pub fn Model::write_page_breaks(
+  self : Model,
+) -> Array[@docx_engine.MoPageBreak] {
+  match self.write_state.doc {
+    Some(doc) => doc.page_breaks()
+    None => []
+  }
+}
+
+///|
+pub fn Model::write_page_break_count(self : Model) -> Int32 {
+  match self.write_state.doc {
+    Some(doc) => doc.page_break_count()
+    None => 0
+  }
+}
+
+///|
+pub fn Model::write_selected_page_break(self : Model) -> Int32? {
+  self.write_state.selected_page_break
 }
 
 ///|
@@ -4477,7 +4693,7 @@ fn Model::switch_document(self : Model, kind : DocKind) -> Model {
         sheet_state: commit_formula_if_dirty(commit_cell_edit(self.sheet_state)),
       }
     MoWrite =>
-      { ..self, write_state: commit_write_edit_state(self.write_state), }
+      { ..self, write_state: commit_all_write_edits_state(self.write_state), }
     MoSlide => self
   }
   let self = if self.kind == MoSlide {
@@ -4488,7 +4704,8 @@ fn Model::switch_document(self : Model, kind : DocKind) -> Model {
   if self.kind == MoSlide && self.has_pending_edit() {
     return self
   }
-  if self.kind == MoWrite && self.write_state.edit_open {
+  if self.kind == MoWrite &&
+    (self.write_state.edit_open || self.write_state.hf_editing) {
     return self
   }
   match kind {
@@ -7417,8 +7634,8 @@ fn select_write_text_state(
   run_index : Int32?,
   status_prefix : String,
 ) -> WriteState {
-  let state = commit_write_edit_state(state)
-  if state.edit_open {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
     return state
   }
   let doc = match state.doc {
@@ -7479,6 +7696,7 @@ fn select_write_text_state(
       Some(value) => Some(value.column)
       None => None
     },
+    selected_page_break: None,
     edit_open: false,
     edit_draft: write_selected_text(doc, Some(paragraph_index), selected_run),
     status,
@@ -7493,8 +7711,8 @@ fn select_write_cell_state(
   row : Int32,
   column : Int32,
 ) -> WriteState {
-  let state = commit_write_edit_state(state)
-  if state.edit_open {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
     return state
   }
   let doc = match state.doc {
@@ -7580,8 +7798,8 @@ fn write_apply_run_format_state(
   state : WriteState,
   change : WriteRunFormatChange,
 ) -> WriteState {
-  let state = commit_write_edit_state(state)
-  if state.edit_open {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
     return state
   }
   let doc = match state.doc {
@@ -7735,8 +7953,8 @@ fn set_write_alignment_state(
   state : WriteState,
   align : @docx_engine.MoDocAlign,
 ) -> WriteState {
-  let state = commit_write_edit_state(state)
-  if state.edit_open {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
     return state
   }
   let doc = match state.doc {
@@ -7819,8 +8037,8 @@ fn set_write_alignment_state(
 
 ///|
 fn insert_write_paragraph_state(state : WriteState) -> WriteState {
-  let state = commit_write_edit_state(state)
-  if state.edit_open {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
     return state
   }
   let doc = match state.doc {
@@ -7895,8 +8113,8 @@ fn insert_write_paragraph_state(state : WriteState) -> WriteState {
 
 ///|
 fn delete_write_paragraph_state(state : WriteState) -> WriteState {
-  let state = commit_write_edit_state(state)
-  if state.edit_open {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
     return state
   }
   let doc = match state.doc {
@@ -7992,9 +8210,728 @@ fn toggle_write_inspector_state(state : WriteState) -> WriteState {
 }
 
 ///|
-fn select_write_page_state(state : WriteState, index : Int32) -> WriteState {
+fn write_pt_close(left : Double, right : Double) -> Bool {
+  (left - right).abs() <= 0.05
+}
+
+///|
+fn parse_write_pt(text : String, label : String) -> Result[Double, String] {
+  let trimmed = text.trim().to_owned()
+  let parsed = Some(@string.parse_double(trimmed)) catch { _ => None }
+  match parsed {
+    Some(value) if value >= 0.0 => Ok(value)
+    Some(_) => Err(label + "必须是非负数")
+    None => Err(label + "不是合法数字：" + text)
+  }
+}
+
+///|
+fn write_header_footer_is_editable(
+  doc : @docx_engine.MoDoc,
+  story : @docx_engine.MoHeaderFooter,
+) -> Bool {
+  !doc.furniture_degraded() && story.present && story.paragraphs.length() > 0
+}
+
+///|
+fn write_header_footer_reason(
+  doc : @docx_engine.MoDoc,
+  story : @docx_engine.MoHeaderFooter,
+) -> String {
+  if doc.furniture_degraded() {
+    "页眉/页脚 part 损坏，当前会话只读"
+  } else if !story.present {
+    match story.diagnostic {
+      Some(message) => message
+      None => "当前文档无该页眉/页脚"
+    }
+  } else if story.paragraphs.length() == 0 {
+    match story.diagnostic {
+      Some(message) => message
+      None => "该页眉/页脚仅含表格或图片，M3 不编辑"
+    }
+  } else {
+    match story.diagnostic {
+      Some(message) => message
+      None => ""
+    }
+  }
+}
+
+///|
+fn write_header_footer_for_state(
+  state : WriteState,
+) -> @docx_engine.MoHeaderFooter? {
+  match state.doc {
+    Some(doc) => doc.header_footer(state.hf_kind, state.hf_variant)
+    None => None
+  }
+}
+
+///|
+fn write_sync_setup_drafts(state : WriteState) -> WriteState {
+  let setup = match state.doc {
+    Some(doc) => doc.page_setup()
+    None => @docx_engine.MoPageSetup::default()
+  }
+  {
+    ..state,
+    setup_top_draft: setup.margin_top_pt.to_string(),
+    setup_right_draft: setup.margin_right_pt.to_string(),
+    setup_bottom_draft: setup.margin_bottom_pt.to_string(),
+    setup_left_draft: setup.margin_left_pt.to_string(),
+    setup_header_draft: setup.header_pt.to_string(),
+    setup_footer_draft: setup.footer_pt.to_string(),
+  }
+}
+
+///|
+fn write_current_page_setup(state : WriteState) -> @docx_engine.MoPageSetup {
+  match state.doc {
+    Some(doc) => doc.page_setup()
+    None => @docx_engine.MoPageSetup::default()
+  }
+}
+
+///|
+fn write_header_footer_paragraphs(
+  draft : String,
+  paragraph_count : Int32,
+) -> Result[Array[String], String] {
+  if paragraph_count <= 0 {
+    return Err("该页眉/页脚没有可替换的段落")
+  }
+  if draft == "" {
+    let blank : Array[String] = []
+    for _ in 0..<paragraph_count {
+      blank.push("")
+    }
+    return Ok(blank)
+  }
+  let lines : Array[String] = []
+  let mut remaining = draft
+  while true {
+    match remaining.find("\n") {
+      Some(index) => {
+        lines.push(remaining[0:index].to_owned())
+        remaining = remaining[index + 1:].to_owned()
+      }
+      None => {
+        lines.push(remaining)
+        break
+      }
+    }
+  }
+  if lines.length() > 1 && lines[lines.length() - 1] == "" {
+    ignore(lines.pop())
+  }
+  if lines.length() != paragraph_count {
+    return Err(
+      "M3 保留原有段数：当前 " +
+      paragraph_count.to_string() +
+      " 段，草稿 " +
+      lines.length().to_string() +
+      " 段",
+    )
+  }
+  Ok(lines)
+}
+
+///|
+fn write_string_arrays_equal(
+  left : Array[String],
+  right : Array[String],
+) -> Bool {
+  if left.length() != right.length() {
+    return false
+  }
+  for index, value in left {
+    if right[index] != value {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn commit_header_footer_edit_state(state : WriteState) -> WriteState {
+  if !state.hf_editing {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let story = match doc.header_footer(state.hf_kind, state.hf_variant) {
+    None =>
+      return {
+        ..state,
+        status: "页眉/页脚不存在",
+        error: Some("header/footer story is missing"),
+      }
+    Some(story) => story
+  }
+  if !write_header_footer_is_editable(doc, story) {
+    return {
+      ..state,
+      status: "该页眉/页脚不可编辑",
+      error: Some(write_header_footer_reason(doc, story)),
+    }
+  }
+  let paragraphs = match
+    write_header_footer_paragraphs(state.hf_draft, story.paragraphs.length()) {
+    Ok(value) => value
+    Err(message) =>
+      return {
+        ..state,
+        status: "页眉/页脚文本无效",
+        error: Some(message),
+      }
+  }
+  if write_string_arrays_equal(paragraphs, story.paragraphs) {
+    return {
+      ..state,
+      hf_editing: false,
+      hf_draft: story.plain_text(),
+      status: "页眉/页脚文本未改变",
+      error: None,
+    }
+  }
+  let snapshot = doc.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let updated = doc.edit_header_footer(
+    state.hf_kind,
+    state.hf_variant,
+    paragraphs,
+  ) catch {
+    error =>
+      return {
+        ..state,
+        status: "页眉/页脚保存失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let updated_story = match
+    updated.header_footer(state.hf_kind, state.hf_variant) {
+    Some(value) => value
+    None =>
+      return {
+        ..state,
+        status: "页眉/页脚写回后缺失",
+        error: Some("header/footer story disappeared after edit"),
+      }
+  }
+  let page_index = write_clamp_page(updated, state.page_index)
+  {
+    ..state,
+    doc: Some(updated),
+    page_index,
+    hf_editing: false,
+    hf_draft: updated_story.plain_text(),
+    dirty: true,
+    edit_open: false,
+    edit_draft: write_selected_text(
+      updated,
+      state.selected_paragraph,
+      state.selected_run,
+    ),
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: state.hf_kind.label() +
+    "(" +
+    state.hf_variant.label() +
+    ") 已修改（未保存）",
+    error: None,
+  }
+}
+
+///|
+fn commit_all_write_edits_state(state : WriteState) -> WriteState {
   let state = commit_write_edit_state(state)
   if state.edit_open {
+    return state
+  }
+  commit_header_footer_edit_state(state)
+}
+
+///|
+fn toggle_write_m3_panel_state(
+  state : WriteState,
+  panel : WriteM3Panel,
+) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open {
+    return state
+  }
+  let open = state.m3_panel != panel
+  let status = if open {
+    match panel {
+      WriteM3PageSetup => "已展开页面设置"
+      WriteM3HeaderFooter => "已展开页眉页脚"
+      WriteM3Closed => "已折叠 M3 面板"
+    }
+  } else {
+    "已折叠 M3 面板"
+  }
+  {
+    ..state,
+    m3_panel: if open {
+      panel
+    } else {
+      WriteM3Closed
+    },
+    hf_editing: false,
+    status,
+    error: None,
+  }
+}
+
+///|
+fn select_write_hf_kind_state(
+  state : WriteState,
+  kind : @docx_engine.MoHeaderFooterKind,
+) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let next = { ..state, hf_kind: kind, }
+  let draft = match write_header_footer_for_state(next) {
+    Some(story) => story.plain_text()
+    None => ""
+  }
+  { ..next, hf_draft: draft, status: "已选择 " + kind.label(), error: None, }
+}
+
+///|
+fn select_write_hf_variant_state(
+  state : WriteState,
+  variant : @docx_engine.MoHeaderFooterVariant,
+) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let next = { ..state, hf_variant: variant, }
+  let draft = match write_header_footer_for_state(next) {
+    Some(story) => story.plain_text()
+    None => ""
+  }
+  {
+    ..next,
+    hf_draft: draft,
+    status: "已选择 " + variant.label() + "页眉/页脚",
+    error: None,
+  }
+}
+
+///|
+fn start_write_header_footer_edit_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let story = match doc.header_footer(state.hf_kind, state.hf_variant) {
+    None =>
+      return {
+        ..state,
+        status: "页眉/页脚不存在",
+        error: Some("header/footer story is missing"),
+      }
+    Some(story) => story
+  }
+  if !write_header_footer_is_editable(doc, story) {
+    return {
+      ..state,
+      status: "该页眉/页脚不可编辑",
+      error: Some(write_header_footer_reason(doc, story)),
+    }
+  }
+  {
+    ..state,
+    hf_editing: true,
+    hf_draft: story.plain_text(),
+    status: "正在编辑 " +
+    state.hf_kind.label() +
+    "(" +
+    state.hf_variant.label() +
+    ")",
+    error: None,
+  }
+}
+
+///|
+fn cancel_write_header_footer_edit_state(state : WriteState) -> WriteState {
+  let draft = match write_header_footer_for_state(state) {
+    Some(story) => story.plain_text()
+    None => ""
+  }
+  {
+    ..state,
+    hf_editing: false,
+    hf_draft: draft,
+    status: "已取消页眉/页脚编辑",
+    error: None,
+  }
+}
+
+///|
+fn write_setup_matches(
+  setup : @docx_engine.MoPageSetup,
+  target : @docx_engine.MoPageSetup,
+) -> Bool {
+  setup.paper == target.paper &&
+  setup.orientation == target.orientation &&
+  write_pt_close(setup.page_width_pt, target.page_width_pt) &&
+  write_pt_close(setup.page_height_pt, target.page_height_pt) &&
+  write_pt_close(setup.margin_top_pt, target.margin_top_pt) &&
+  write_pt_close(setup.margin_right_pt, target.margin_right_pt) &&
+  write_pt_close(setup.margin_bottom_pt, target.margin_bottom_pt) &&
+  write_pt_close(setup.margin_left_pt, target.margin_left_pt) &&
+  write_pt_close(setup.header_pt, target.header_pt) &&
+  write_pt_close(setup.footer_pt, target.footer_pt)
+}
+
+///|
+fn apply_write_page_setup_state(
+  state : WriteState,
+  paper : @docx_engine.MoPaper,
+  orientation : @docx_engine.MoOrientation,
+  use_drafts : Bool,
+) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let setup = doc.page_setup()
+  if !setup.editable || setup.multi_section {
+    let reason = match setup.diagnostic {
+      Some(message) => message
+      None => "多节文档页面设置只读，M3 只允许单节编辑"
+    }
+    return { ..state, status: "页面设置不可编辑", error: Some(reason), }
+  }
+  let (width, height) = match paper.size_pt(orientation) {
+    Some(value) => value
+    None => (setup.page_width_pt, setup.page_height_pt)
+  }
+  let (top, right, bottom, left, header, footer) = if use_drafts {
+    let top = match parse_write_pt(state.setup_top_draft, "上边距") {
+      Ok(value) => value
+      Err(message) =>
+        return { ..state, status: "页边距无效", error: Some(message), }
+    }
+    let right = match parse_write_pt(state.setup_right_draft, "右边距") {
+      Ok(value) => value
+      Err(message) =>
+        return { ..state, status: "页边距无效", error: Some(message), }
+    }
+    let bottom = match parse_write_pt(state.setup_bottom_draft, "下边距") {
+      Ok(value) => value
+      Err(message) =>
+        return { ..state, status: "页边距无效", error: Some(message), }
+    }
+    let left = match parse_write_pt(state.setup_left_draft, "左边距") {
+      Ok(value) => value
+      Err(message) =>
+        return { ..state, status: "页边距无效", error: Some(message), }
+    }
+    let header = match
+      parse_write_pt(state.setup_header_draft, "页眉距离") {
+      Ok(value) => value
+      Err(message) =>
+        return {
+          ..state,
+          status: "页眉/页脚距离无效",
+          error: Some(message),
+        }
+    }
+    let footer = match
+      parse_write_pt(state.setup_footer_draft, "页脚距离") {
+      Ok(value) => value
+      Err(message) =>
+        return {
+          ..state,
+          status: "页眉/页脚距离无效",
+          error: Some(message),
+        }
+    }
+    (top, right, bottom, left, header, footer)
+  } else {
+    (
+      setup.margin_top_pt,
+      setup.margin_right_pt,
+      setup.margin_bottom_pt,
+      setup.margin_left_pt,
+      setup.header_pt,
+      setup.footer_pt,
+    )
+  }
+  let target : @docx_engine.MoPageSetup = {
+    ..setup,
+    paper,
+    orientation,
+    page_width_pt: width,
+    page_height_pt: height,
+    margin_top_pt: top,
+    margin_right_pt: right,
+    margin_bottom_pt: bottom,
+    margin_left_pt: left,
+    header_pt: header,
+    footer_pt: footer,
+  }
+  if write_setup_matches(setup, target) {
+    return { ..state, status: "页面设置未改变", error: None, }
+  }
+  let snapshot = doc.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let updated = doc.set_page_setup(target) catch {
+    error =>
+      return {
+        ..state,
+        status: "页面设置保存失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let next = write_sync_setup_drafts({
+    ..state,
+    doc: Some(updated),
+    page_index: write_clamp_page(updated, state.page_index),
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "页面设置已更新，重新分页（未保存）",
+    error: None,
+  })
+  next
+}
+
+///|
+fn insert_write_page_break_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let paragraph_index = match state.selected_paragraph {
+    None =>
+      return {
+        ..state,
+        status: "请先选择一个正文段落",
+        error: Some("select a paragraph before inserting a page break"),
+      }
+    Some(index) => index
+  }
+  let snapshot = doc.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let updated = doc.insert_page_break_after(paragraph_index) catch {
+    error =>
+      return {
+        ..state,
+        status: "插入分页符失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let mut selected_break : Int32? = None
+  for index, page_break in updated.page_breaks() {
+    if page_break.paragraph_index == paragraph_index {
+      selected_break = Some(index)
+    }
+  }
+  let page_index = match updated.page_for_paragraph(paragraph_index) {
+    Some(page) => page
+    None => write_clamp_page(updated, state.page_index)
+  }
+  {
+    ..state,
+    doc: Some(updated),
+    page_index,
+    selected_page_break: selected_break,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已插入显式分页符（未保存）",
+    error: None,
+  }
+}
+
+///|
+fn delete_write_page_break_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可编辑的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let breaks = doc.page_breaks()
+  if breaks.length() == 0 {
+    return {
+      ..state,
+      status: "当前文档没有显式分页符",
+      error: Some("the document has no explicit page breaks"),
+    }
+  }
+  let chosen = match state.selected_page_break {
+    Some(index) if index >= 0 && index < breaks.length() => Some(index)
+    _ =>
+      match state.selected_paragraph {
+        Some(paragraph_index) => {
+          let mut found : Int32? = None
+          for index, page_break in breaks {
+            if page_break.paragraph_index == paragraph_index {
+              found = Some(index)
+            }
+          }
+          found
+        }
+        None => None
+      }
+  }
+  let break_index = match chosen {
+    None =>
+      return {
+        ..state,
+        status: "未选中分页符",
+        error: Some("select an explicit page break or a paragraph ending one"),
+      }
+    Some(index) => index
+  }
+  let page_break = breaks[break_index]
+  let snapshot = doc.save() catch {
+    error =>
+      return {
+        ..state,
+        status: "撤销快照失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let updated = doc.delete_page_break(
+    page_break.paragraph_index,
+    page_break.ordinal,
+  ) catch {
+    error =>
+      return {
+        ..state,
+        status: "删除分页符失败",
+        error: Some(error.to_string()),
+      }
+  }
+  let page_index = match
+    updated.page_for_paragraph(page_break.paragraph_index) {
+    Some(page) => page
+    None => write_clamp_page(updated, state.page_index)
+  }
+  {
+    ..state,
+    doc: Some(updated),
+    page_index,
+    selected_page_break: None,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已删除显式分页符（未保存）",
+    error: None,
+  }
+}
+
+///|
+fn select_write_page_break_state(
+  state : WriteState,
+  index : Int32,
+) -> WriteState {
+  let doc = match state.doc {
+    None =>
+      return {
+        ..state,
+        status: "没有可选择的 DOCX 文档",
+        error: Some("document is not loaded"),
+      }
+    Some(doc) => doc
+  }
+  let breaks = doc.page_breaks()
+  if index < 0 || index >= breaks.length() {
+    return {
+      ..state,
+      status: "分页符索引超出范围",
+      error: Some("page break index \{index} is out of range"),
+    }
+  }
+  let page_break = breaks[index]
+  let page_index = match doc.page_for_paragraph(page_break.paragraph_index) {
+    Some(page) => page
+    None => state.page_index
+  }
+  {
+    ..state,
+    selected_page_break: Some(index),
+    page_index,
+    status: "已选择显式分页符 " +
+    page_break.anchor_address +
+    " #\{page_break.ordinal + 1}",
+    error: None,
+  }
+}
+
+///|
+fn select_write_page_state(state : WriteState, index : Int32) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
     return state
   }
   let doc = match state.doc {
@@ -8110,8 +9047,8 @@ fn write_pointer_state(
   }
   match input.phase {
     @core.Down => {
-      state = commit_write_edit_state(state)
-      if state.edit_open {
+      state = commit_all_write_edits_state(state)
+      if state.edit_open || state.hf_editing {
         return state
       }
       let doc = match state.doc {
@@ -8151,8 +9088,8 @@ fn write_pointer_state(
 
 ///|
 fn Model::undo_write(self : Model) -> Model {
-  let state = commit_write_edit_state(self.write_state)
-  if state.edit_open {
+  let state = commit_all_write_edits_state(self.write_state)
+  if state.edit_open || state.hf_editing {
     return { ..self, kind: MoWrite, write_state: state, }
   }
   let stack = state.undo.copy()
@@ -8210,7 +9147,7 @@ fn Model::undo_write(self : Model) -> Model {
           }
         None => write_clamp_page(restored, state.page_index)
       }
-      let next : WriteState = {
+      let next = write_sync_setup_drafts({
         ..state,
         doc: Some(restored),
         page_index,
@@ -8218,6 +9155,8 @@ fn Model::undo_write(self : Model) -> Model {
         selected_run,
         dirty: true,
         edit_open: false,
+        hf_editing: false,
+        selected_page_break: None,
         edit_draft: write_selected_text(
           restored, selected_paragraph, selected_run,
         ),
@@ -8225,7 +9164,7 @@ fn Model::undo_write(self : Model) -> Model {
         redo: push_bounded(state.redo, current),
         status: "已撤销（未保存）",
         error: None,
-      }
+      })
       { ..self, kind: MoWrite, write_state: next, }
     }
   }
@@ -8233,8 +9172,8 @@ fn Model::undo_write(self : Model) -> Model {
 
 ///|
 fn Model::redo_write(self : Model) -> Model {
-  let state = commit_write_edit_state(self.write_state)
-  if state.edit_open {
+  let state = commit_all_write_edits_state(self.write_state)
+  if state.edit_open || state.hf_editing {
     return { ..self, kind: MoWrite, write_state: state, }
   }
   let stack = state.redo.copy()
@@ -8292,7 +9231,7 @@ fn Model::redo_write(self : Model) -> Model {
           }
         None => write_clamp_page(restored, state.page_index)
       }
-      let next : WriteState = {
+      let next = write_sync_setup_drafts({
         ..state,
         doc: Some(restored),
         page_index,
@@ -8300,6 +9239,8 @@ fn Model::redo_write(self : Model) -> Model {
         selected_run,
         dirty: true,
         edit_open: false,
+        hf_editing: false,
+        selected_page_break: None,
         edit_draft: write_selected_text(
           restored, selected_paragraph, selected_run,
         ),
@@ -8307,7 +9248,7 @@ fn Model::redo_write(self : Model) -> Model {
         redo: stack,
         status: "已重做（未保存）",
         error: None,
-      }
+      })
       { ..self, kind: MoWrite, write_state: next, }
     }
   }
@@ -8339,6 +9280,23 @@ fn Model::write_keyboard(self : Model, key : CanvasKeyInput) -> Model {
         ..self,
         kind: MoWrite,
         write_state: commit_write_edit_state(state),
+      }
+    }
+    return self
+  }
+  if state.hf_editing {
+    if key.key == "Escape" {
+      return {
+        ..self,
+        kind: MoWrite,
+        write_state: cancel_write_header_footer_edit_state(state),
+      }
+    }
+    if command && key.key == "Enter" {
+      return {
+        ..self,
+        kind: MoWrite,
+        write_state: commit_header_footer_edit_state(state),
       }
     }
     return self
@@ -8712,8 +9670,8 @@ fn Model::export_write_pdf(
   self : Model,
   save : (String, FixedArray[Byte]) -> Result[Unit, String],
 ) -> Model {
-  let committed = commit_write_edit_state(self.write_state)
-  if committed.edit_open {
+  let committed = commit_all_write_edits_state(self.write_state)
+  if committed.edit_open || committed.hf_editing {
     let detail = match committed.error {
       Some(message) => message
       None => "commit the pending run edit before exporting PDF"
@@ -8904,8 +9862,8 @@ fn save_write_document(
   model : Model,
   save : (String, FixedArray[Byte]) -> Result[Unit, String],
 ) -> Model {
-  let committed = commit_write_edit_state(model.write_state)
-  if committed.edit_open {
+  let committed = commit_all_write_edits_state(model.write_state)
+  if committed.edit_open || committed.hf_editing {
     let commit_status = match committed.error {
       Some(_) => "段落提交失败，未保存"
       None => "段落仍在编辑中，未保存"
@@ -9042,6 +10000,7 @@ pub fn update_with_save(
     LoadSheetDemo => model.load_sheet_demo()
     LoadSheetBytes(bytes) => model.load_sheet_initial_bytes(bytes, "")
     LoadWriteDemo => model.load_write_demo()
+    LoadWriteM3Demo => model.load_write_m3_demo()
     LoadWriteBytes(bytes) => model.load_write_initial_bytes(bytes, "")
     SwitchDocument(kind) => model.switch_document(kind)
     SelectSheet(index) => model.select_sheet(index)
@@ -9219,6 +10178,128 @@ pub fn update_with_save(
     InsertWriteParagraph => model.insert_write_paragraph()
     DeleteWriteParagraph => model.delete_write_paragraph()
     ToggleWriteTextInspector => model.toggle_write_text_inspector()
+    ToggleWritePageSetup =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: toggle_write_m3_panel_state(
+          model.write_state,
+          WriteM3PageSetup,
+        ),
+      }
+    ToggleWriteHeaderFooter =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: toggle_write_m3_panel_state(
+          model.write_state,
+          WriteM3HeaderFooter,
+        ),
+      }
+    WriteSelectHeaderFooterKind(kind) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: select_write_hf_kind_state(model.write_state, kind),
+      }
+    WriteSelectHeaderFooterVariant(variant) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: select_write_hf_variant_state(model.write_state, variant),
+      }
+    StartWriteHeaderFooterEdit =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: start_write_header_footer_edit_state(model.write_state),
+      }
+    WriteHeaderFooterDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: { ..model.write_state, hf_draft: text, },
+      }
+    CommitWriteHeaderFooter =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: commit_header_footer_edit_state(model.write_state),
+      }
+    CancelWriteHeaderFooterEdit =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: cancel_write_header_footer_edit_state(model.write_state),
+      }
+    WriteSetPaper(paper) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: apply_write_page_setup_state(
+          model.write_state,
+          paper,
+          write_current_page_setup(model.write_state).orientation,
+          false,
+        ),
+      }
+    WriteSetOrientation(orientation) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: apply_write_page_setup_state(
+          model.write_state,
+          write_current_page_setup(model.write_state).paper,
+          orientation,
+          false,
+        ),
+      }
+    WritePageSetupDraftChanged(field, text) => {
+      let state = model.write_state
+      let next = match field {
+        WriteSetupTop => { ..state, setup_top_draft: text, }
+        WriteSetupRight => { ..state, setup_right_draft: text, }
+        WriteSetupBottom => { ..state, setup_bottom_draft: text, }
+        WriteSetupLeft => { ..state, setup_left_draft: text, }
+        WriteSetupHeader => { ..state, setup_header_draft: text, }
+        WriteSetupFooter => { ..state, setup_footer_draft: text, }
+      }
+      { ..model, kind: MoWrite, write_state: next, }
+    }
+    WriteApplyPageSetup => {
+      let setup = match model.write_state.doc {
+        Some(doc) => doc.page_setup()
+        None => @docx_engine.MoPageSetup::default()
+      }
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: apply_write_page_setup_state(
+          model.write_state,
+          setup.paper,
+          setup.orientation,
+          true,
+        ),
+      }
+    }
+    InsertWritePageBreak =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: insert_write_page_break_state(model.write_state),
+      }
+    DeleteWritePageBreak =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: delete_write_page_break_state(model.write_state),
+      }
+    SelectWritePageBreak(index) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: select_write_page_break_state(model.write_state, index),
+      }
     StartCellEdit =>
       {
         ..model,
@@ -12042,6 +13123,525 @@ fn write_format_bar(model : Model, width : Double) -> @moui.View[Msg] {
 }
 
 ///|
+fn write_header_footer_counts(model : Model) -> (Int32, Int32) {
+  let mut headers = 0
+  let mut footers = 0
+  for variant in [@docx_engine.Default, @docx_engine.First, @docx_engine.Even] {
+    match model.write_header_footer(@docx_engine.Header, variant) {
+      Some(story) if story.present => headers = headers + 1
+      _ => ()
+    }
+    match model.write_header_footer(@docx_engine.Footer, variant) {
+      Some(story) if story.present => footers = footers + 1
+      _ => ()
+    }
+  }
+  (headers, footers)
+}
+
+///|
+fn write_header_footer_summary(model : Model) -> String {
+  let (headers, footers) = write_header_footer_counts(model)
+  if headers == 0 && footers == 0 {
+    "无页眉/页脚"
+  } else {
+    "页眉 " +
+    headers.to_string() +
+    "/3 · 页脚 " +
+    footers.to_string() +
+    "/3"
+  }
+}
+
+///|
+fn write_header_footer_diagnostic(model : Model) -> String? {
+  if model.write_header_footer_panel_open() {
+    let reason = model.write_header_footer_reason()
+    if reason != "" {
+      return Some(reason)
+    }
+  }
+  for variant in [@docx_engine.Default, @docx_engine.First, @docx_engine.Even] {
+    for kind in [@docx_engine.Header, @docx_engine.Footer] {
+      match model.write_header_footer(kind, variant) {
+        Some(story) =>
+          match story.diagnostic {
+            Some(message) => return Some(message)
+            None => ()
+          }
+        None => ()
+      }
+    }
+  }
+  None
+}
+
+///|
+fn write_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
+  let has_document = model.write_state.doc is Some(_)
+  let break_count = model.write_page_break_count()
+  let setup = model.write_page_setup()
+  @views.container(
+    @views.row(
+      [
+        action_button("打开 M3 演示", LoadWriteM3Demo, 104.0),
+        action_button(
+          "插入分页符",
+          InsertWritePageBreak,
+          88.0,
+          enabled=has_document &&
+            model.write_state.selected_paragraph is Some(_),
+        ),
+        action_button(
+          "删除分页符",
+          DeleteWritePageBreak,
+          88.0,
+          enabled=break_count > 0,
+        ),
+        format_button(
+          if model.write_header_footer_panel_open() {
+            "页眉页脚 ▲"
+          } else {
+            "页眉页脚"
+          },
+          ToggleWriteHeaderFooter,
+          88.0,
+          model.write_header_footer_panel_open(),
+        ),
+        format_button(
+          if model.write_page_setup_panel_open() {
+            "页面设置 ▲"
+          } else {
+            "页面设置"
+          },
+          ToggleWritePageSetup,
+          88.0,
+          model.write_page_setup_panel_open(),
+        ),
+        @views.text(
+          write_header_footer_summary(model) +
+          " · " +
+          setup.size_label() +
+          " · 显式分页符 " +
+          break_count.to_string(),
+          role=@views.TextRole::Caption,
+          width=if width > 920.0 { width - 560.0 } else { 180.0 },
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.30, g=0.38, b=0.48)),
+      ],
+      spacing=6.0,
+      align=@views.CrossAlign::Center,
+    ),
+    width~,
+    height=44.0,
+    background=@core.Color::rgba(r=0.94, g=0.97, b=1.0),
+    padding=6.0,
+  )
+}
+
+///|
+fn write_setup_field(
+  model : Model,
+  label : String,
+  field : WritePageSetupField,
+  key : String,
+) -> @moui.View[Msg] {
+  @views.row(
+    [
+      @views.text(
+        label,
+        role=@views.TextRole::Caption,
+        width=28.0,
+        height=24.0,
+        align=@core.TextAlign::TextStart,
+      ),
+      @views.text_field(
+        model.write_page_setup_draft(field),
+        on_input=text => WritePageSetupDraftChanged(field, text),
+        on_submit=Some(WriteApplyPageSetup),
+        key~,
+        placeholder="pt",
+        variant=@views.TextFieldVariant::Outline,
+        width=58.0,
+        height=28.0,
+      ),
+    ],
+    spacing=2.0,
+    align=@views.CrossAlign::Center,
+  )
+}
+
+///|
+fn write_page_setup_panel(model : Model) -> @moui.View[Msg] {
+  let setup = model.write_page_setup()
+  let editable = setup.editable && !setup.multi_section
+  let width = 304.0
+  let detail = if setup.multi_section {
+    "多节文档（\{setup.section_count} 节）页面设置只读；M3 只保留原 sectPr"
+  } else {
+    match setup.diagnostic {
+      Some(message) => message
+      None =>
+        "\{setup.page_width_pt.to_int()}×\{setup.page_height_pt.to_int()} pt · 页眉距离 \{setup.header_pt.to_int()} pt"
+    }
+  }
+  @views.container(
+    @views.column(
+      [
+        @views.row(
+          [
+            @views.text(
+              "页面设置",
+              role=@views.TextRole::Overline,
+              width=68.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+            ),
+            @views.text(
+              setup.size_label(),
+              role=@views.TextRole::Caption,
+              width=124.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+              ellipsis=true,
+            ),
+            action_button("收起", ToggleWritePageSetup, 50.0),
+          ],
+          spacing=4.0,
+          align=@views.CrossAlign::Center,
+        ),
+        @views.row(
+          [
+            format_button(
+              "A4",
+              WriteSetPaper(@docx_engine.A4),
+              42.0,
+              setup.paper == @docx_engine.A4,
+            ),
+            format_button(
+              "Letter",
+              WriteSetPaper(@docx_engine.Letter),
+              56.0,
+              setup.paper == @docx_engine.Letter,
+            ),
+            @views.text(
+              "方向",
+              role=@views.TextRole::Caption,
+              width=30.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+            ),
+            format_button(
+              "纵向",
+              WriteSetOrientation(@docx_engine.Portrait),
+              44.0,
+              setup.orientation == @docx_engine.Portrait,
+            ),
+            format_button(
+              "横向",
+              WriteSetOrientation(@docx_engine.Landscape),
+              44.0,
+              setup.orientation == @docx_engine.Landscape,
+            ),
+          ],
+          spacing=4.0,
+          align=@views.CrossAlign::Center,
+        ),
+        @views.row(
+          [
+            write_setup_field(model, "上", WriteSetupTop, "mowrite-m3-top"),
+            write_setup_field(
+              model,
+              "下",
+              WriteSetupBottom,
+              "mowrite-m3-bottom",
+            ),
+            write_setup_field(model, "左", WriteSetupLeft, "mowrite-m3-left"),
+          ],
+          spacing=4.0,
+          align=@views.CrossAlign::Center,
+        ),
+        @views.row(
+          [
+            write_setup_field(model, "右", WriteSetupRight, "mowrite-m3-right"),
+            write_setup_field(
+              model,
+              "眉",
+              WriteSetupHeader,
+              "mowrite-m3-header",
+            ),
+            write_setup_field(
+              model,
+              "脚",
+              WriteSetupFooter,
+              "mowrite-m3-footer",
+            ),
+          ],
+          spacing=4.0,
+          align=@views.CrossAlign::Center,
+        ),
+        @views.row(
+          [
+            action_button(
+              "应用页边距",
+              WriteApplyPageSetup,
+              86.0,
+              variant=@views.ButtonVariant::Primary,
+              enabled=editable,
+            ),
+            @views.text(
+              "单位 pt；非法值会被拒绝",
+              role=@views.TextRole::Caption,
+              width=160.0,
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+              ellipsis=true,
+            ),
+          ],
+          spacing=4.0,
+          align=@views.CrossAlign::Center,
+        ),
+        @views.text(
+          detail,
+          role=@views.TextRole::Caption,
+          width=width - 20.0,
+          height=34.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(
+          if editable {
+            @core.Color::rgba(r=0.34, g=0.42, b=0.52)
+          } else {
+            @core.Color::rgba(r=0.62, g=0.28, b=0.16)
+          },
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Stretch,
+    ),
+    width~,
+    background=@core.Color::rgba(r=0.94, g=0.97, b=1.0),
+    padding=8.0,
+  )
+}
+
+///|
+fn write_header_footer_panel(model : Model) -> @moui.View[Msg] {
+  let width = 304.0
+  let story = model.write_header_footer(
+    model.write_header_footer_kind(),
+    model.write_header_footer_variant(),
+  )
+  let present = match story {
+    Some(value) => value.present
+    None => false
+  }
+  let paragraph_count = match story {
+    Some(value) => value.paragraphs.length()
+    None => 0
+  }
+  let status = if present {
+    "已定义 · \{paragraph_count} 段"
+  } else {
+    "当前文档无页眉/页脚"
+  }
+  let reason = if present {
+    match story {
+      Some(value) =>
+        match value.diagnostic {
+          Some(message) => message
+          None => ""
+        }
+      None => ""
+    }
+  } else {
+    model.write_header_footer_reason()
+  }
+  let children : Array[@moui.View[Msg]] = [
+    @views.row(
+      [
+        @views.text(
+          "页眉页脚",
+          role=@views.TextRole::Overline,
+          width=64.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+        ),
+        @views.text(
+          status,
+          role=@views.TextRole::Caption,
+          width=126.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ),
+        action_button("收起", ToggleWriteHeaderFooter, 50.0),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+    @views.row(
+      [
+        format_button(
+          "页眉",
+          WriteSelectHeaderFooterKind(@docx_engine.Header),
+          48.0,
+          model.write_header_footer_kind() == @docx_engine.Header,
+        ),
+        format_button(
+          "页脚",
+          WriteSelectHeaderFooterKind(@docx_engine.Footer),
+          48.0,
+          model.write_header_footer_kind() == @docx_engine.Footer,
+        ),
+        @views.text(
+          "变体",
+          role=@views.TextRole::Caption,
+          width=30.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+        ),
+        format_button(
+          "默认",
+          WriteSelectHeaderFooterVariant(@docx_engine.Default),
+          44.0,
+          model.write_header_footer_variant() == @docx_engine.Default,
+        ),
+        format_button(
+          "首页",
+          WriteSelectHeaderFooterVariant(@docx_engine.First),
+          44.0,
+          model.write_header_footer_variant() == @docx_engine.First,
+        ),
+        format_button(
+          "偶数页",
+          WriteSelectHeaderFooterVariant(@docx_engine.Even),
+          52.0,
+          model.write_header_footer_variant() == @docx_engine.Even,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  ]
+  if model.write_header_footer_is_editing() {
+    children.push(
+      @views.text_area(
+        model.write_header_footer_draft(),
+        on_input=text => WriteHeaderFooterDraftChanged(text),
+        placeholder="多行纯文本，保留原有段数",
+        lines=paragraph_count.max(3),
+        variant=@views.TextFieldVariant::Outline,
+        width=width - 20.0,
+        line_height=24.0,
+      ),
+    )
+    children.push(
+      @views.row(
+        [
+          action_button(
+            "提交",
+            CommitWriteHeaderFooter,
+            58.0,
+            variant=@views.ButtonVariant::Primary,
+          ),
+          action_button("取消", CancelWriteHeaderFooterEdit, 58.0),
+        ],
+        spacing=6.0,
+        align=@views.CrossAlign::Center,
+      ),
+    )
+  } else {
+    let text = match story {
+      Some(value) =>
+        if value.present {
+          value.plain_text()
+        } else {
+          "当前文档无该页眉/页脚"
+        }
+      None => "当前文档无该页眉/页脚"
+    }
+    children.push(
+      @views.text(
+        text,
+        role=@views.TextRole::Body,
+        width=width - 20.0,
+        height=44.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ),
+    )
+    children.push(
+      @views.row(
+        [
+          action_button(
+            "编辑",
+            StartWriteHeaderFooterEdit,
+            58.0,
+            enabled=model.write_header_footer_can_edit(),
+          ),
+          @views.text(
+            if reason == "" {
+              "M3 只改目标段落纯文本，保留图片/表格/关系"
+            } else {
+              reason
+            },
+            role=@views.TextRole::Caption,
+            width=196.0,
+            height=26.0,
+            align=@core.TextAlign::TextStart,
+            ellipsis=true,
+          ).foreground(
+            if reason == "" {
+              @core.Color::rgba(r=0.34, g=0.42, b=0.52)
+            } else {
+              @core.Color::rgba(r=0.62, g=0.28, b=0.16)
+            },
+          ),
+        ],
+        spacing=4.0,
+        align=@views.CrossAlign::Center,
+      ),
+    )
+  }
+  children.push(
+    @views.text(
+      "默认变体每页显示；首页需 w:titlePg，偶数页需 w:evenAndOddHeaders",
+      role=@views.TextRole::Caption,
+      width=width - 20.0,
+      height=26.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ),
+  )
+  @views.container(
+    @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
+    width~,
+    background=@core.Color::rgba(r=1.0, g=0.98, b=0.94),
+    padding=8.0,
+  )
+}
+
+///|
+fn write_m3_side_panel(model : Model) -> @moui.View[Msg] {
+  let children : Array[@moui.View[Msg]] = []
+  match model.write_state.m3_panel {
+    WriteM3PageSetup => children.push(write_page_setup_panel(model))
+    WriteM3HeaderFooter => children.push(write_header_footer_panel(model))
+    WriteM3Closed => ()
+  }
+  if model.write_text_inspector_open() {
+    children.push(write_inspector(model))
+  }
+  @views.container(
+    @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
+    width=304.0,
+  )
+}
+
+///|
 fn write_rail(model : Model) -> @moui.View[Msg] {
   let children : Array[@moui.View[Msg]] = [
     @views.text(
@@ -12101,6 +13701,59 @@ fn write_rail(model : Model) -> @moui.View[Msg] {
       align=@core.TextAlign::TextStart,
     ).foreground(@core.Color::rgba(r=0.22, g=0.42, b=0.30)),
   )
+  let page_breaks = model.write_page_breaks()
+  children.push(
+    @views.text(
+      "显式分页符 \{page_breaks.length()}",
+      role=@views.TextRole::Overline,
+      width=156.0,
+      height=24.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  )
+  if page_breaks.length() == 0 {
+    children.push(
+      @views.text(
+        "无显式分页符",
+        role=@views.TextRole::Caption,
+        width=156.0,
+        height=22.0,
+        align=@core.TextAlign::TextStart,
+      ),
+    )
+  } else {
+    for index, page_break in page_breaks {
+      let selected = model.write_selected_page_break() == Some(index)
+      children.push(
+        @views.container(
+          @views.text(
+            page_break.anchor_address +
+            " #" +
+            (page_break.ordinal + 1).to_string(),
+            role=@views.TextRole::Caption,
+            width=144.0,
+            height=24.0,
+            align=@core.TextAlign::TextStart,
+            ellipsis=true,
+          ).foreground(
+            if selected {
+              @core.Color::white()
+            } else {
+              @core.Color::rgba(r=0.24, g=0.30, b=0.38)
+            },
+          ),
+          width=156.0,
+          height=28.0,
+          background=if selected {
+            @core.Color::rgba(r=0.82, g=0.38, b=0.08)
+          } else {
+            @core.Color::rgba(r=0.95, g=0.97, b=1.0)
+          },
+          padding=2.0,
+        ).on_tap(SelectWritePageBreak(index)),
+      )
+    }
+  }
   let unsupported = model.write_unsupported()
   if unsupported.length() > 0 {
     children.push(
@@ -12524,8 +14177,9 @@ fn write_workspace(model : Model) -> @moui.View[Msg] {
     write_rail(model),
     @views.expanded(write_canvas_surface(model), weight=1.0),
   ]
-  if model.write_text_inspector_open() {
-    children.push(write_inspector(model))
+  if model.write_text_inspector_open() ||
+    model.write_state.m3_panel != WriteM3Closed {
+    children.push(write_m3_side_panel(model))
   }
   @views.row(children, spacing=0.0, align=@views.CrossAlign::Stretch)
 }
@@ -12559,6 +14213,24 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
       "已保存"
     },
   ]
+  let setup = model.write_page_setup()
+  items.push(write_header_footer_summary(model))
+  items.push(setup.size_label())
+  items.push("显式分页符 " + model.write_page_break_count().to_string())
+  match model.write_selected_page_break() {
+    Some(index) =>
+      match model.write_page_breaks().get(index) {
+        Some(page_break) =>
+          items.push(
+            "分页符 " +
+            page_break.anchor_address +
+            "#" +
+            (page_break.ordinal + 1).to_string(),
+          )
+        None => ()
+      }
+    None => ()
+  }
   if !model.write_pdf_available() {
     items.push("PDF 导出仅 native")
   } else if model.write_pdf_path() != "" {
@@ -12582,6 +14254,10 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     "撤销 \{model.write_state.undo.length().to_string()} / 重做 \{model.write_state.redo.length().to_string()}",
   )
   items.push("缩放 \{(model.write_state.zoom * 100.0).to_int().to_string()}%")
+  match write_header_footer_diagnostic(model) {
+    Some(message) => items.push("页眉页脚诊断：" + message)
+    None => ()
+  }
   match model.write_state.error {
     Some(message) => items.push("错误：" + message)
     None => items.push(model.write_state.status)
@@ -12599,6 +14275,7 @@ fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
         title_bar(model, width),
         write_toolbar(model, width),
         write_format_bar(model, width),
+        write_m3_bar(model, width),
         @views.expanded(write_workspace(model), weight=1.0),
         write_status_line(model, width),
       ],
