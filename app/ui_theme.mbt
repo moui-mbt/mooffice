@@ -153,6 +153,15 @@ fn ui_format_bar_height() -> Double {
 }
 
 ///|
+fn write_format_bar_height(width : Double) -> Double {
+  if ui_narrow(width) {
+    80.0
+  } else {
+    ui_format_bar_height()
+  }
+}
+
+///|
 fn ui_title_height() -> Double {
   48.0
 }
@@ -332,21 +341,39 @@ fn ui_basename(path : String) -> String {
   if path == "" {
     return ""
   }
-  let mut start = 0
-  for index in 0..<path.length() {
-    let ch = path[index]
-    if ch == '/' || ch == '\\' {
-      start = index + 1
+  let mut name = ""
+  for part in path.split("/") {
+    let text = part.to_owned()
+    if text != "" {
+      name = text
     }
   }
-  if start >= path.length() {
-    path
-  } else {
-    let mut result = ""
-    for index in start..<path.length() {
-      result = result + path[index].to_string()
+  let mut result = ""
+  for part in name.split("\\") {
+    let text = part.to_owned()
+    if text != "" {
+      result = text
     }
+  }
+  if result != "" {
     result
+  } else if name != "" {
+    name
+  } else {
+    path
+  }
+}
+
+///|
+/// Clamp free-form status/preview text to a fixed character budget. MoUI text
+/// boxes treat explicit widths as minimums, so status bars and compact lists
+/// need the content itself to stay short.
+fn ui_truncate_chars(text : String, max_chars : Int32) -> String {
+  let chars = text.to_array()
+  if chars.length() <= max_chars {
+    text
+  } else {
+    String::from_array(chars[0:max_chars]) + "…"
   }
 }
 
