@@ -162,6 +162,7 @@ pub(all) enum MoShapeKind {
   Line
   Image
   Chart
+  Table
   Unsupported(String)
 }
 
@@ -222,6 +223,120 @@ pub fn MoChart::unsupported(
     diagnostic: Some(diagnostic),
     part_name: "",
   }
+}
+
+///|
+/// One real PowerPoint table cell. `row` / `col` are zero-based grid positions
+/// of the cell's origin. Covered cells keep `h_merge` / `v_merge` and never
+/// repeat the origin text in rendering.
+#derive(Eq, Debug)
+pub(all) struct MoTableCell {
+  row : Int32
+  col : Int32
+  text : String
+  paragraphs : Array[MoParagraph]
+  grid_span : Int32
+  row_span : Int32
+  h_merge : Bool
+  v_merge : Bool
+  covered : Bool
+  fill : MoFill
+  border_left : MoLine?
+  border_right : MoLine?
+  border_top : MoLine?
+  border_bottom : MoLine?
+  diagnostic : String?
+}
+
+///|
+/// MoOffice-owned table DTO. Widths / heights are EMU, matching the owning
+/// shape frame. The renderer normalises them when the grid sum differs from
+/// the frame extent, while saving writes the original values back unchanged.
+#derive(Eq, Debug)
+pub(all) struct MoTable {
+  rows : Int32
+  cols : Int32
+  row_heights_emu : Array[Int64]
+  col_widths_emu : Array[Int64]
+  cells : Array[MoTableCell]
+  frame : MoFrame
+  first_row : Bool
+  first_col : Bool
+  last_row : Bool
+  last_col : Bool
+  band_row : Bool
+  band_col : Bool
+  fill : MoFill
+  style_id : String?
+  diagnostic : String?
+}
+
+///|
+pub fn MoTable::cell_at(
+  self : MoTable,
+  row : Int32,
+  col : Int32,
+) -> MoTableCell? {
+  for cell in self.cells {
+    if cell.row == row && cell.col == col {
+      return Some(cell)
+    }
+  }
+  None
+}
+
+///|
+pub fn MoTable::has_merges(self : MoTable) -> Bool {
+  for cell in self.cells {
+    if cell.grid_span > 1 || cell.row_span > 1 || cell.h_merge || cell.v_merge {
+      return true
+    }
+  }
+  false
+}
+
+///|
+pub fn MoTable::covered_count(self : MoTable) -> Int32 {
+  let mut count = 0
+  for cell in self.cells {
+    if cell.covered {
+      count = count + 1
+    }
+  }
+  count
+}
+
+///|
+/// MoOffice-owned animation effect. Only the M4 entrance subset is editable;
+/// any other upstream effect becomes `Unsupported` and keeps the original
+/// `<p:timing>` XML untouched.
+#derive(Eq, Debug)
+pub(all) enum MoAnimEffect {
+  Fade
+  FlyIn(MoTransitionDirection)
+  Wipe(MoTransitionDirection)
+  Appear
+  Unsupported(String)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoAnimStart {
+  OnClick
+  WithPrevious
+  AfterPrevious
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoAnimation {
+  step : Int32
+  target_shape_id : Int32
+  effect : MoAnimEffect
+  start : MoAnimStart
+  duration_ms : Int32
+  paragraph : Int32?
+  diagnostic : String?
 }
 
 ///|
@@ -338,6 +453,7 @@ pub(all) struct MoShape {
   paragraphs : Array[MoParagraph]
   image : MoImage?
   chart : MoChart?
+  table : MoTable?
   z : Int32
 }
 
@@ -361,6 +477,8 @@ pub(all) struct MoSlide {
   shapes : Array[MoShape]
   transition : MoTransition?
   notes : MoNotes
+  animations : Array[MoAnimation]
+  animation_diagnostic : String?
 }
 
 ///|
