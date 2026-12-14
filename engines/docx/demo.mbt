@@ -135,6 +135,38 @@ fn demo_m4_table() -> @document.DocumentElement {
 }
 
 ///|
+fn demo_m5_table() -> @document.DocumentElement {
+  let rows : Array[@document.DocumentElement] = [
+    @docx2html.table_row(
+      [
+        demo_m4_table_cell("表头：项目与负责人", true, 2, 1),
+        demo_m4_table_cell("阶段", true, 1, 1),
+        demo_m4_table_cell("状态", true, 1, 1),
+      ],
+      is_header=true,
+    ),
+    @docx2html.table_row([
+      demo_m4_table_cell("项目 A · MoOffice 跨页检索", false, 1, 1),
+      demo_m4_table_cell("负责人：张伟", false, 1, 1),
+      demo_m4_table_cell("阶段：评审", false, 1, 1),
+      demo_m4_table_cell("状态：进行中", false, 1, 1),
+    ]),
+    @docx2html.table_row([
+      demo_m4_table_cell("项目 B", false, 1, 1),
+      demo_m4_table_cell("负责人：李娜", false, 1, 1),
+      demo_m4_table_cell("阶段：验收（跨行）", false, 1, 2),
+      demo_m4_table_cell("状态：待审", false, 1, 1),
+    ]),
+    @docx2html.table_row([
+      demo_m4_table_cell("项目 C", false, 1, 1),
+      demo_m4_table_cell("负责人：王强", false, 1, 1),
+      demo_m4_table_cell("状态：完成", false, 1, 1),
+    ]),
+  ]
+  @docx2html.table(rows)
+}
+
+///|
 fn replace_all(text : String, old : String, replacement : String) -> String {
   let builder = StringBuilder()
   let mut remaining = text
@@ -319,6 +351,59 @@ fn demo_content() -> Array[@document.DocumentElement] {
 ///|
 fn demo_m4_content() -> Array[@document.DocumentElement] {
   demo_content_with_table(demo_m4_table())
+}
+
+///|
+fn demo_m5_content() -> Array[@document.DocumentElement] {
+  [
+    demo_page_title("MoOffice MoWrite M5 · 查找替换与字数统计"),
+    @docx2html.paragraph([
+      @docx2html.run(
+        [@docx2html.text("查找目标 MoOffice")],
+        properties=@document.run_properties(
+          is_bold=true,
+          font_size=Some(14.0),
+          color=Some("1F4E79"),
+        ),
+      ),
+      @docx2html.run(
+        [@docx2html.text(" · 大小写 mooffice")],
+        properties=@document.run_properties(
+          is_italic=true,
+          font_size=Some(14.0),
+          color=Some("008080"),
+        ),
+      ),
+      @docx2html.run(
+        [@docx2html.text(" · 子串 catalog / 整词 cat")],
+        properties=@document.run_properties(
+          is_underline=true,
+          font_size=Some(12.0),
+          color=Some("C55A11"),
+        ),
+      ),
+    ]),
+    demo_body(
+      "第一页：MoOffice 在正文出现；跨页检索与 emoji 文档📄 需要保持 Unicode 标量边界。",
+    ),
+    demo_body(
+      "重复词：CJK 汉字统计覆盖“跨页检索”，并会在第二页表格 cell 中再次出现。",
+    ),
+    demo_page_break(),
+    demo_page_title("第二页 · 表格与同词命中"),
+    demo_body(
+      "第二页正文再次出现 MoOffice；紧接着的表格首行数据 cell 也包含“MoOffice 跨页检索”。",
+    ),
+    demo_m5_table(),
+    demo_page_break(),
+    demo_page_title("第三页 · 替换与往返"),
+    demo_body(
+      "替换目标：旧文案 MoOffice 跨页检索。替换后保存、重开，仍需保留 run 格式、表格、页眉页脚与分页。",
+    ),
+    demo_body(
+      "再次出现 mooffice 与 MoOffice；catalog 中的 cat 不应被整词匹配。",
+    ),
+  ]
 }
 
 ///|
@@ -692,6 +777,134 @@ pub fn demo_m4_bytes() -> FixedArray[Byte] raise MoDocxError {
 }
 
 ///|
+/// M5 fixture: a three-page CJK/English document with mixed-run text, repeated
+/// search terms in body and table cells, emoji, real page breaks, M3
+/// headers/footers and page setup, plus a preserved 4x4 formatted table.
+pub fn demo_m5_bytes() -> FixedArray[Byte] raise MoDocxError {
+  let headers = [
+    @docx2html.header_footer_spec(variant="default", [
+      demo_hf_paragraph("MoOffice 机密"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="first", [
+      demo_hf_paragraph("MoOffice 首页机密"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="even", [
+      demo_hf_paragraph("MoOffice 偶数页机密"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+  ]
+  let footers = [
+    @docx2html.header_footer_spec(variant="default", [
+      demo_hf_paragraph("内部文档"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="first", [
+      demo_hf_paragraph("首页内部文档"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="even", [
+      demo_hf_paragraph("偶数页内部文档"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+  ]
+  let initial = @docx2html.write_docx_with_annotations(
+    demo_m5_content(),
+    headers~,
+    footers~,
+  ) catch {
+    error => raise BuildFailed(@debug.to_string(error))
+  }
+  let bytes = apply_m3_page_setup(
+    inject_real_page_breaks(initial.to_fixedarray(), patch_table=false),
+  )
+  let formatted = apply_m4_table_format(MoDoc::load(bytes))
+  let bytes = formatted.save()
+  let rendered = @pagelayout_docx.render_docx(Bytes::from_array(bytes[:])) catch {
+    error => raise RenderFailed(@debug.to_string(error))
+  }
+  if rendered.pages.length() < 3 {
+    raise BuildFailed(
+      "M5 fixture must paginate to at least three pages, got \{rendered.pages.length()}",
+    )
+  }
+  for page_index, page in rendered.pages {
+    let page_number = page_index + 1
+    if !page_contains_text(page, expected_m3_header(page_number)) {
+      raise BuildFailed(
+        "M5 fixture page \{page_number} is missing header \{expected_m3_header(page_number)}",
+      )
+    }
+    if !page_contains_text(page, expected_m3_footer(page_number)) {
+      raise BuildFailed(
+        "M5 fixture page \{page_number} is missing footer \{expected_m3_footer(page_number)}",
+      )
+    }
+  }
+  let doc = MoDoc::load(bytes)
+  if doc.page_break_count() != 2 {
+    raise BuildFailed(
+      "M5 fixture must carry exactly two explicit page breaks, got \{doc.page_break_count()}",
+    )
+  }
+  let setup = doc.page_setup()
+  if setup.paper != A4 || setup.orientation != Portrait {
+    raise BuildFailed("M5 fixture page setup must read back as A4 portrait")
+  }
+  if doc.furniture_degraded() {
+    raise BuildFailed("M5 fixture furniture must not be degraded")
+  }
+  let table = match doc.table_by_id("tbl[1]") {
+    Some(value) => value
+    None => raise BuildFailed("M5 fixture table tbl[1] is missing")
+  }
+  if table.rows != 4 || table.columns != 4 {
+    raise BuildFailed(
+      "M5 fixture table must be 4x4, got \{table.rows}x\{table.columns}",
+    )
+  }
+  if !table.editable {
+    raise BuildFailed("M5 fixture table must be editable")
+  }
+  let first_cell = match table.origin_cell_at(1, 0) {
+    Some(value) => value
+    None => raise BuildFailed("M5 fixture table target cell is missing")
+  }
+  let mut first_cell_text = ""
+  for paragraph_index in first_cell.paragraph_indexes {
+    match doc.paragraph_at(paragraph_index) {
+      Some(paragraph) =>
+        first_cell_text = first_cell_text + paragraph.plain_text
+      None => ()
+    }
+  }
+  if !first_cell_text.contains("MoOffice 跨页检索") {
+    raise BuildFailed("M5 fixture table target text is missing")
+  }
+  let hits = doc.find_text(MoWriteFindOptions::new("MoOffice")).hits
+  let mut body_hit = false
+  let mut table_hit = false
+  for hit in hits {
+    if hit.table_index is Some(_) {
+      table_hit = true
+    } else {
+      body_hit = true
+    }
+  }
+  if !body_hit || !table_hit {
+    raise BuildFailed("M5 fixture must contain both body and table find hits")
+  }
+  bytes
+}
+
+///|
 pub fn MoDoc::demo() -> MoDoc raise MoDocxError {
   MoDoc::load(demo_bytes())
 }
@@ -704,4 +917,9 @@ pub fn MoDoc::demo_m3() -> MoDoc raise MoDocxError {
 ///|
 pub fn MoDoc::demo_m4() -> MoDoc raise MoDocxError {
   MoDoc::load(demo_m4_bytes())
+}
+
+///|
+pub fn MoDoc::demo_m5() -> MoDoc raise MoDocxError {
+  MoDoc::load(demo_m5_bytes())
 }

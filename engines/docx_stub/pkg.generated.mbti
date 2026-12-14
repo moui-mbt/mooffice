@@ -12,6 +12,8 @@ pub fn demo_m3_bytes() -> FixedArray[Byte] raise MoDocxError
 
 pub fn demo_m4_bytes() -> FixedArray[Byte] raise MoDocxError
 
+pub fn demo_m5_bytes() -> FixedArray[Byte] raise MoDocxError
+
 pub fn pdf_available() -> Bool
 
 pub fn pdf_unavailable_reason() -> String?
@@ -43,9 +45,11 @@ pub fn MoDoc::delete_table_row(Self, String, Int32) -> Self raise MoDocxError
 pub fn MoDoc::demo() -> Self
 pub fn MoDoc::demo_m3() -> Self
 pub fn MoDoc::demo_m4() -> Self
+pub fn MoDoc::demo_m5() -> Self
 pub fn MoDoc::edit_header_footer(Self, MoHeaderFooterKind, MoHeaderFooterVariant, Array[String]) -> Self raise MoDocxError
 pub fn MoDoc::editable(Self) -> Bool
 pub fn MoDoc::export_pdf(Self) -> MoDocPdfResult raise MoDocxError
+pub fn MoDoc::find_text(Self, MoWriteFindOptions) -> MoWriteFindSummary
 pub fn MoDoc::first_editable_paragraph(Self) -> Int32?
 pub fn MoDoc::format_cell_run(Self, Int32, Int32, Int32, Int32, bold? : Bool, italic? : Bool, underline? : Bool, font_size_pt? : Double, color? : MoDocColor) -> Self raise MoDocxError
 pub fn MoDoc::format_run(Self, Int32, Int32, bold? : Bool, italic? : Bool, underline? : Bool, font_size_pt? : Double, color? : MoDocColor) -> Self raise MoDocxError
@@ -71,8 +75,11 @@ pub fn MoDoc::paragraph_at(Self, Int32) -> MoDocParagraph?
 pub fn MoDoc::paragraph_count(Self) -> Int32
 pub fn MoDoc::paragraphs(Self) -> Array[MoDocParagraph]
 pub fn MoDoc::replace_cell_run_text(Self, Int32, Int32, Int32, Int32, String) -> Self raise MoDocxError
+pub fn MoDoc::replace_find_hit(Self, MoWriteFindHit, String) -> Self raise MoDocxError
+pub fn MoDoc::replace_find_hits(Self, Array[MoWriteFindHit], String) -> (Self, Int32) raise MoDocxError
 pub fn MoDoc::replace_paragraph_text(Self, Int32, String) -> Self raise MoDocxError
 pub fn MoDoc::replace_run_text(Self, Int32, Int32, String) -> Self raise MoDocxError
+pub fn MoDoc::replace_text_range(Self, Int32, Int32, Int32, String) -> Self raise MoDocxError
 pub fn MoDoc::save(Self) -> FixedArray[Byte] raise MoDocxError
 pub fn MoDoc::set_page_setup(Self, MoPageSetup) -> Self raise MoDocxError
 pub fn MoDoc::set_paragraph_alignment(Self, Int32, MoDocAlign) -> Self raise MoDocxError
@@ -87,6 +94,7 @@ pub fn MoDoc::table_at(Self, Int32) -> MoDocTable?
 pub fn MoDoc::table_by_id(Self, String) -> MoDocTable?
 pub fn MoDoc::table_count(Self) -> Int32
 pub fn MoDoc::tables(Self) -> Array[MoDocTable]
+pub fn MoDoc::text_stats(Self) -> MoWriteTextStats
 pub fn MoDoc::unsupported(Self) -> Array[String]
 
 #derive(Eq, @debug.Debug)
@@ -445,6 +453,66 @@ pub(all) enum MoPaper {
 }
 pub fn MoPaper::label(Self) -> String
 pub fn MoPaper::size_pt(Self, MoOrientation) -> (Double, Double)?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoWriteFindHit {
+  index : Int32
+  paragraph_index : Int32
+  paragraph_address : String
+  run_start : Int32
+  run_end : Int32
+  start_char : Int32
+  length_chars : Int32
+  text : String
+  page_index : Int32?
+  table_index : Int32?
+  table_address : String?
+  cell_address : String?
+  row : Int32?
+  column : Int32?
+  replaceable : Bool
+  special : Bool
+  diagnostic : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoWriteFindOptions {
+  query : String
+  replacement : String
+  match_case : Bool
+  whole_word : Bool
+  scope : MoWriteFindScope
+  scope_paragraph : Int32?
+  include_tables : Bool
+}
+pub fn MoWriteFindOptions::new(String, replacement? : String, match_case? : Bool, whole_word? : Bool, scope? : MoWriteFindScope, scope_paragraph? : Int32?, include_tables? : Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoWriteFindScope {
+  Document
+  Selection
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoWriteFindSummary {
+  hits : Array[MoWriteFindHit]
+  hit_count : Int32
+  current_index : Int32
+  replacement_count : Int32
+  unmatched_reason : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoWriteTextStats {
+  characters : Int32
+  cjk_characters : Int32
+  unicode_scalars : Int32
+  words : Int32
+  paragraphs : Int32
+  tables : Int32
+  pages : Int32
+}
+pub fn MoWriteTextStats::compute(Array[MoDocParagraph], Int32, Int32) -> Self
 
 // Type aliases
 

@@ -1455,6 +1455,11 @@ fn make_document(
   )
   let tables = populate_tables(tables, layouts, base_pages)
   let pages = attach_table_items(base_pages, tables)
+  let text_stats_data = MoWriteTextStats::compute(
+    paragraphs,
+    tables.length(),
+    pages.length(),
+  )
   {
     source_bytes: bytes,
     annotated,
@@ -1472,6 +1477,7 @@ fn make_document(
     page_setup_data: page_setup_dto(annotated, parsed.section, has_body_sectpr),
     page_breaks_data: collect_page_breaks(annotated, bytes, paragraphs),
     furniture_degraded: furniture_diagnostic is Some(_),
+    text_stats_data,
   }
 }
 
