@@ -1,18 +1,20 @@
-# MoOffice 架构（MoSlide M4 + MoWrite M3 + MoSheet M4）
+# MoOffice 架构（MoSlide M4 + MoSheet M4 + MoWrite M4）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 已
+MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3/M4 与 MoWrite M0/M1/M2/M3 已
 合并到 `main`。MoWrite M2 由 PR #9 合并到
 `6103c919eac7e6664a33f50e5a68084a0f5fe46f`，MoSlide M3 由 PR #10 合并到
 `1d9842f2126de8ee20461a6f54f887f6d65a5b10`，MoSheet M3 由 PR #11 合并到
 `5a479bad7391ea39a170b155ed0f153f688a5692`，MoWrite M3 由 PR #12 合并到
 `bb9e0df85ed00df87f365a4d04c56859bd7c6385`，MoSlide M4 由 PR #13 合并到
-`ea0d20113da4bfa6303729ff744cec73da9d7575`。当前工作基线为
-`main@ea0d2011`。当前分支 `wzzc-dev/mooffice-sheet-m4` 交付
-**MoSheet M4**：真实矩形合并/取消合并、inline-list 数据验证、classic
-纯文本批注、fixture/截图/测试与文档。MoSlide M0/M1/M2/M3/M4、
-MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 行为保持不变，且不带参数启动
-仍默认加载 MoSlide。
+`ea0d20113da4bfa6303729ff744cec73da9d7575`，MoSheet M4 由 PR #14 合并到
+`86bde2592346da9e69c868804798ba07fcdc1a55`。当前工作基线为
+`main@86bde259`。当前分支 `wzzc-dev/mooffice-mowrite-m4` 交付
+**MoWrite M4**：真实 DOCX `w:tbl` 结构编辑（行列增删、列宽/行高、矩形
+合并/拆分）、单元格底纹/边框/对齐、目标表格 XML splice、50 步 undo/redo、
+fixture/截图/测试与 native PDF round-trip。MoSlide M0/M1/M2/M3/M4、
+MoSheet M0/M1/M2/M3/M4 与 MoWrite M0/M1/M2/M3 行为保持不变，且不带参数
+启动仍默认加载 MoSlide。
 
 ## 分层
 
@@ -26,7 +28,7 @@ engines/pdf_export/        native-only PPTX→PDF seam，拥有 FontRegistry 接
 engines/pdf_export_stub/   wasm-gc 同形 PDF API，明确返回 native-only
 engines/xlsx/              xlsx 适配器；唯一接触 moonbitlang/mbtexcel + inspect 的 native 包，拥有 M3 DTO
 engines/xlsx_stub/         wasm-gc 同形 DTO 预览适配器，不执行 XLSX I/O
-engines/docx/              docx2html/pagelayout 的唯一 native 边界；表格/图片 DTO、splice 与 PDF
+engines/docx/              docx2html/pagelayout 的唯一 native 边界；M4 表格/合并/格式 DTO、目标 w:tbl splice 与 PDF
 engines/docx_stub/         wasm-gc 同形 DTO 预览适配器，不执行 DOCX I/O
 linux_skia/                平台入口：参数读取、文件注入、保存回调
 macos_skia/                平台入口
@@ -49,8 +51,10 @@ tools/screenshot_mowrite_m0/ MoWrite M0 截图状态
 tools/screenshot_mowrite_m1/ MoWrite M1 截图状态
 tools/screenshot_mowrite_m2/ MoWrite M2 表格/图片/cell 编辑/PDF 截图状态
 tools/screenshot_mowrite_m3/ MoWrite M3 页眉页脚/分页符/页面设置截图状态
+tools/screenshot_mowrite_m4/ MoWrite M4 真实表格结构/格式/合并截图状态
 tools/mowrite_pdf_export/    MoWrite M2 native PDF 证据导出 CLI
 tools/mowrite_m3_pdf_export/ MoWrite M3 native PDF/furniture 证据导出 CLI
+tools/mowrite_m4_pdf_export/ MoWrite M4 表格结构/格式 PDF round-trip 证据 CLI
 tools/pdf_export_demo/      native PDF 证据导出 CLI
 core/                      （后续）session、共享命令总线、undo/autosave
 ```
@@ -112,6 +116,8 @@ clipboard、zoom、dirty、编辑 drafts、resize 状态、M3/M4 面板与历史
 `MoDocPageItem`（含 `Text` / `Rect` / `Image` / `Table` / `LineBreak` /
 `Unsupported`）、`MoDocTextItem`、`MoDocTable`、`MoDocTableItem`、
 `MoDocTableCell`、`MoDocCellRect`、`MoDocCellBorders`、`MoDocVMerge`、
+`MoDocTableRow`、`MoDocHeightRule`、`MoDocVerticalAlign`、
+`MoDocMergeContentPolicy`、`MoDocBorderChoice`、`MoDocCellBorderUpdate`、
 `MoDocImageItem`、`MoHeaderFooterKind`、`MoHeaderFooterVariant`、
 `MoHeaderFooter`、`MoPaper`、`MoOrientation`、`MoPageSetup`、
 `MoPageBreakKind`、`MoPageBreak`、`MoDocPdfResult`、`MoDocColor` 与
@@ -119,7 +125,13 @@ clipboard、zoom、dirty、编辑 drafts、resize 状态、M3/M4 面板与历史
 一基页码、pt 尺寸和页面项，文本项带 `paragraph_index` / `run_index` 回映，
 table cell 带稳定地址、行列、边框/合并、页内矩形与 cell 内段落索引，图片
 项带原始 bytes、MIME、像素尺寸、显示 frame、relationship id、part name 与
-`renderable` 诊断。M3 的页眉页脚 DTO 以 `kind`（Header/Footer）、
+`renderable` 诊断。M4 的 `MoDocTable` 另带 `id`、`grid_widths_pt`、
+`row_items`、`has_merged_cells`、`merged_cell_count`、`nested_table_count`、
+`editable` 与 `diagnostics`；`MoDocTableRow` 带 `height_pt`/`height_rule`/
+`is_header`/`diagnostics`；cell 另带 `row_span`、`vmerge`、`covered`、
+`origin_row`/`origin_col`、`shading`、四边 `borders`、
+`horizontal_alignment` 与 `vertical_alignment`。M3 的页眉页脚 DTO 以
+`kind`（Header/Footer）、
 `variant`（Default/First/Even）、逐段纯文本 `paragraphs`、`present` 与可空
 `diagnostic` 表示 story；页眉页脚不进入正文 paragraph 列表。`MoPageSetup`
 暴露 paper/orientation、page width/height、四边 margin、header/footer
@@ -129,13 +141,19 @@ distance、`multi_section`/`section_count` 与 `editable`/`diagnostic`；
 `load` / `save` / `replace_paragraph_text`（M0 单 run 兼容路径）/
 `replace_run_text` / `format_run` / `set_paragraph_alignment` /
 `insert_paragraph_after` / `delete_paragraph` / `replace_cell_run_text` /
-`format_cell_run` / `edit_header_footer` / `insert_page_break_after` /
-`delete_page_break` / `set_page_setup` / `export_pdf`，以及只读访问器
+`format_cell_run` / `insert_table_row` / `delete_table_row` /
+`insert_table_column` / `delete_table_column` / `set_table_column_width` /
+`set_table_row_height` / `merge_table_cells` / `split_table_cell` /
+`set_table_cell_shading` / `set_table_cell_borders` /
+`set_table_cell_horizontal_alignment` / `set_table_cell_vertical_alignment` /
+`edit_header_footer` / `insert_page_break_after` / `delete_page_break` /
+`set_page_setup` / `export_pdf`，以及只读访问器
 `table_count` / `table_at` / `cell_at` / `header_footers` /
 `header_footer` / `page_setup` / `page_breaks` / `page_break_at` /
 `furniture_degraded`。app 的 `WriteState` 只持有这些 DTO、当前页、
 段落/run 与 table cell 选择、页眉页脚 kind/variant/draft/editing、页面设置
-draft、选中的显式分页符、viewport、dirty、编辑草稿、PDF 状态与历史。
+draft、选中的显式分页符、M4 表格结构/格式面板、列宽/行高 draft、行高
+hRule、合并 anchor/内容策略、viewport、dirty、编辑草稿、PDF 状态与历史。
 MoSlide M2 的 PDF 输出路径、页数、字节数与错误仍放在 `Model` 顶层，和
 MoSlide 文档状态绑定，不进入 MoSheet/MoWrite。
 
@@ -154,12 +172,15 @@ selection、dirty、save path、编辑状态与 undo/redo 历史：
   历史。
 - `WriteState` 承载 `MoDoc`、当前页、段落/run/table cell 选择、滚动/zoom、
   M3 页眉页脚 kind/variant/draft/editing、页面设置 draft、选中的显式
-  分页符、编辑草稿与历史。
+  分页符、M4 表格结构/格式折叠面板、列宽/行高 draft 与 hRule、合并
+  anchor/内容策略、编辑草稿与历史。
 
 切换前若当前工作区有 pending edit，会先提交：MoSlide 提交当前 run、文本
 overlay、chart data、table cell draft 或 notes draft，
 MoSheet 提交 cell/formula draft（M4 面板 draft 只属于 MoSheet），MoWrite
-提交段落 draft 与 header/footer draft。切回已有工作区时恢复
+提交段落 draft 与 header/footer draft。MoWrite 在切换表格/cell/页面、
+结构或格式命令、保存与 undo/redo 前也先提交 pending run 编辑。
+切回已有工作区时恢复
 其状态；尚无 DOCX 时加载内置 MoWrite demo。M4 仍不尝试完整多文档
 `DocumentSession` 重构，默认启动页仍是 MoSlide。MoSlide 在切换 shape/slide、
 格式命令、插入图片、图表/切换/备注/表格/动画变更、保存、undo/redo、PDF
@@ -168,7 +189,9 @@ MoSheet 提交 cell/formula draft（M4 面板 draft 只属于 MoSheet），MoWri
 状态只属于 MoSlide Model 顶层，
 不进入 MoSheet/MoWrite 的 `SheetState` / `WriteState`。MoWrite M3 的
 m3 panel/header-footer editing/page setup draft/break selection 只属于
-`WriteState`，不会影响 MoSlide/MoSheet 的 selection、dirty 或历史。
+`WriteState`，M4 的 selected table/cell、structure/format panel、draft、
+merge anchor 与 table history 也只属于 `WriteState`，不会影响
+MoSlide/MoSheet 的 selection、dirty 或历史。
 
 ## 命令与状态
 
@@ -663,7 +686,9 @@ PNG/JPEG 图片不降级为假网格或假图，已知格式必须绘制真实�
   `MoDocTextItem` 的页面矩形，而不是固定网格。
 - `hit_test_cell` 对当前页的 `MoDocTableItem.cells` 做真实矩形命中，返回
   `{ table_index, row, column, cell_address }`；页面切换后只换页，cell 仍从
-  当前页 DTO 命中。合并 cell 只保留只读几何与诊断，不进入可编辑选择。
+  当前页 DTO 命中。M4 起 covered cell 不进入可编辑选择，并由
+  `origin_cell_at` 解析到 origin；绘制/选中只画 origin 一次，covered 不重复
+  绘制。M2 的只读合并几何语义由 M4 的 origin/covered DTO 取代。
 - 一个 `measured_canvas` 绘制当前页：纸张阴影/边框、真实 glyph text、矩形、
   table cell 边框/shading/选中高亮、真实 PNG/JPEG 像素（data URI），以及
   `LineBreak` 与选中段落/run 高亮。图片按 DTO frame 绘制，未知格式显示诊断
@@ -710,20 +735,21 @@ load：
   刷新。
 - `splice_docx(source_bytes, plan)` 只修改 plan 指定的主文档 part；未修改的
   ZIP part 按原 bytes 复制。adapter 测试额外注入 `customXml/...` 未知 part，
-  编辑一个 run 后保存并断言未知 part 逐字节保持。M1/M2 不声明完整 OOXML
-  fidelity；M2 新增的表格/图片也只承诺 fixture 覆盖的路径，页眉页脚、脚注、
-  批注、公式、图表等未建模内容仍可能有上游限制。
+  编辑一个 run 后保存并断言未知 part 逐字节保持。M1–M4 不声明完整 OOXML
+  fidelity；M2/M3/M4 的表格/图片/furniture 只承诺 fixture 覆盖的路径，复杂
+  页眉页脚、脚注、批注、公式、图表等未建模内容仍可能有上游限制。
 
-### table cell 编辑与 splice 边界
+### table cell 文本编辑与 splice 边界（M2 起，M4 延续）
 
-M2 的表格读取与编辑严格分离：
+M2 的表格文本编辑与 splice 边界在 M4 继续使用；M4 的结构/格式命令见
+“MoWrite M4 表格结构、单元格格式与写回边界”：
 
 - `MoDoc::cell_at(table_index, row, column)` 只从已构建的 `MoDocTable` DTO
   查找 cell；cell 的 `address`、行列、grid span/vmerge、边框、shading、页内
   矩形与段落索引都来自 annotated 结果 + `layout_table`，editors 不重新解析
   DOCX。`MoDoc::cell_for_paragraph` 用于把页面 glyph run 回映到 cell。
 - `replace_cell_run_text(table, row, column, run_index, text)` 先校验 cell
-  存在、`editable=true` 且不是只读合并 cell，再取该 cell 的首个段落索引，
+  存在、`editable=true` 且不是 covered cell，再取该 cell 的首个段落索引，
   复用 `replace_run_text` 的 `plan_run_text_replacement` + `splice_docx`：
   只替换目标 run 文本，`w:tblPr`/`w:tblGrid`/边框/列宽/其他 cell 与未知
   OOXML 均不在 plan 中，因此逐字节保留。splice 后重新 `MoDoc::load`，
@@ -734,9 +760,9 @@ M2 的表格读取与编辑严格分离：
   一次工具操作只产生一个 undo 快照。M2 只承诺 run 级格式；cell 内其它段落
   与非首个段落暂不新增编辑入口。
 - `insert_paragraph_after` / `delete_paragraph` 对 `tbl[...]` 地址明确返回
-  `Unsupported`，因为 M2 不支持新增/删除行列、合并/拆分 cell、列宽/行高
-  编辑。合并 cell 若 `pagelayout` 只提供只读几何，DTO 标注 `merged=true`
-  且 `editable=false`，UI 不进入编辑，不会错误写回。
+  `Unsupported`，正文段落命令不用于 cell 内段落。M4 对 covered cell 标注
+  `covered=true` 且 `editable=false`，编辑/格式命令要求 origin；app 的
+  cell 选择会先解析 origin，因此不会把内容重复写入 continuation cell。
 - adapter 测试编辑 `tbl[1]/tr[2]/tc[2]` 后保存/重开，断言 3×3、9 个 cell、
   目标文本/格式、邻接 cell 文本、cell 矩形与页数保持；另注入未知
   `customXml/...` part 后编辑 cell，断言该 part 与
@@ -800,6 +826,144 @@ run 数、表格结构、cell 文本/格式、media/rels 与未知 part 保持�
 `docs/evidence/mowrite-m2.pdf`、`docs/evidence/mowrite-m2-page-3.png` 与
 `docs/evidence/mowrite-m2-screenshot-checks.txt`；M1 历史证据仍保留在
 `docs/evidence/mowrite-m1.json` 与 `docs/images/mowrite-m1.png`。
+
+## MoWrite M4 表格结构、单元格格式与写回边界
+
+M4 在 M2 的页面表格 DTO 上建立真实可编辑模型，仍然只有 `engines/docx`
+接触 `docx2html` / `pagelayout` / XML；app 与 editors 只消费
+MoOffice-owned DTO、结构和格式命令结果。
+
+### 表格 DTO、grid/row/cell/merge/covered 模型
+
+- `MoDocTable` 带稳定 `id`（当前等于 `tbl[n]` 地址）、`rows`、`columns`、
+  `grid_widths_pt`、`row_items`、`has_merged_cells`、`merged_cell_count`、
+  `nested_table_count`、`editable` 与 `diagnostics`。grid 宽度来自
+  `w:tblGrid/w:gridCol`；缺失或零宽列按 `w:tblW`/内容宽度回退并留下诊断，
+  首次结构写回会重建合法 grid。
+- `MoDocTableRow` 带 `index`、`address`、`height_pt`、`height_rule`、
+  `is_header`（读取 `w:tblHeader`）、`cells`、`editable` 与行级
+  `diagnostics`。行 grid 跨度与表格列数不一致时，该行保留可渲染内容并
+  标注诊断，整表结构编辑转只读。
+- `MoDocTableCell` 带 grid `row`/`column`、`tbl[i]/tr[j]/tc[k]` 地址、
+  `grid_span`、`row_span`、`vmerge`、`covered`、origin 坐标、`merged`、
+  四边 `borders`、`shading`、`horizontal_alignment`/`vertical_alignment`、
+  `page_index`、页内 `rect`、cell 内 `paragraph_indexes`、`editable` 与
+  `unsupported_reason`。covered cell 不重复成文本 item；`origin_cell_at`
+  把点击/编辑目标归一到 origin。
+- 地址与段落身份来自 `docx2html` 的 annotated 结果；目标表格自身的
+  `w:tbl` XML span 由 engine 独立解析，拥有 `w:gridSpan`、`w:vMerge`、
+  `w:tblGrid`、`w:trHeight`、`w:tcW`、`w:tcBorders`、`w:shd`、
+  `w:jc`/`w:vAlign` 的结构语义。`pagelayout.docx::render_docx` 的
+  `layout_table` / placed cell 提供真实页内矩形，因此表格按实际位置、
+  列宽和行高绘制，不使用等宽占位网格。
+- 表格可跨页或位于任意页。`MoDocTableItem` 只列当前页可见 cell；翻页后
+  仍从该页 DTO 命中并编辑 `tbl[i]/tr[j]/tc[k]` 对应 cell。合并单元格只画
+  origin 一次，covered cell 不画文本/边框，也不成为选中目标。
+- 无 origin 的 continuation、竖合并跨度不一致、缺少 grid、行跨度超限或
+  列数不一致都进入可读中文 `diagnostics`；文档仍打开并渲染可读部分，
+  `editable=false`，结构/格式命令返回 `Unsupported` 而不是静默重写。
+  嵌套表格与非矩形合并只读，并在表格/状态栏诊断中说明。
+
+### 行列增删、列宽/行高与 grid 同步
+
+所有结构命令只 splice 目标 `w:tbl` 片段：`apply_table_element` 用
+`SplicePlan` 替换 annotated 的 table span，未修改的 ZIP part 按原 bytes
+复制，不重建整份文档。每次 splice 后立即 `MoDoc::load` 并读回表格；
+行数、列数、跨度或尺寸不一致时返回 `EditFailed`，不保留半成功状态。
+
+- 在当前 cell 上方/下方插入行：按当前 grid 和跨页 merge 重建一行；
+  竖合并内部插入的是同 `gridSpan` 的 `vMerge` continuation，其他位置是
+  带空段落和合法 `w:tcPr` 的新 cell。行数读回后必须 +1。
+- 在当前 cell 左侧/右侧插入列：每行在目标 grid 列插入空 cell；插入点
+  落在既有 `gridSpan` 内时扩大该 origin 的跨度。列宽取当前列平均宽度，
+  随后重建 `w:tblGrid`、每个 cell 的 `w:tcW`、`w:tblW`（dxa）和 fixed
+  `w:tblLayout`。列数读回后必须 +1。
+- 删除当前行/列：拒绝删除最后一行/列。删除竖合并 origin 行时，把下一行
+  的 continuation 提升为 `restart`，保留剩余 origin 文本/合并；删除穿过
+  合并的列时收缩 origin `gridSpan` 并同步每行 cell 数，不留下悬空 merge。
+- `set_table_column_width` 接受有限正数 pt，换算 twips 后同时更新目标
+  `w:gridCol` 与所有受该列影响的 cell `w:tcW`（合并 cell 宽度为跨列宽度
+  之和），并更新表格总宽。读回容差 0.6 pt。
+- `set_table_row_height` 把 pt 写入 `w:trHeight` 的 `w:val` 与
+  `w:hRule`，至少/自动语义可 round-trip；`hRule=exact` 明确
+  `Unsupported`，因为 `pagelayout@0.8.5` 忽略 exact 高度做排版，UI 将
+  “固定高度”disabled 并显示原因。负数、非有限值或超出 twip 安全范围
+  可读拒绝。
+- 每个增删行/列、列宽或行高操作恰好形成一个 50 步有界 undo/redo 快照；
+  保存/重开后结构、grid 宽度、行高和 hRule 逐项保持，重新
+  `render_docx` 后页数与 cell 矩形同步更新。
+
+### 合并/拆分与内容策略
+
+- `merge_table_cells` 只接受表格内的非空矩形范围；非矩形、越界、单 cell
+  或与既有合并冲突的范围在 mutation 前拒绝并给出可读错误。
+- origin 保留左上 cell 的文本/段落/格式，写入真实 `w:gridSpan` 与
+  `w:vMerge w:val="restart"`；覆盖范围内的 continuation cell 由 engine
+  生成，带相同跨度但不再复制 origin 文本。
+- 内容策略显式暴露在 UI：
+  `KeepOrigin` 仅保留 origin 文本；`AppendText` 把其他非空 covered cell
+  的段落追加到 origin，保持原段落顺序。合并前 app 显示当前策略与操作
+  说明，不无提示丢文本。
+- `split_table_cell` 只作用于 origin：恢复 1×1 网格，origin 文本留在左上，
+  其余新 cell 为空，清理 continuation 与 merge 标记；读回
+  `gridSpan=1`、`rowSpan=1`。
+- covered cell 的文本/格式写回明确拒绝；app 选择 covered 时归一为 origin，
+  既有 M2 cell run 文本编辑仍只写 origin，不会产生重复内容。
+
+### 单元格格式写回与未知 OOXML 保留
+
+- 底纹写 `w:shd`（clear/auto/solid fill），清除时移除该 child；
+  边框用 `w:tcBorders` 的四边 `w:top/bottom/left/right`，至少支持
+  single 线型的宽度/颜色，并可逐边 Keep/Clear/Set；水平对齐写 cell 内
+  段落的 `w:jc`（左/中/右），垂直对齐写 `w:vAlign`（上/中/下）。
+- 不支持的复杂/主题边框、未知 pattern 或无法定位的 cell 属性保持只读，
+  在格式面板与诊断中 disabled；engine 返回 `Unsupported`，不把未写入
+  的属性报告为成功。
+- 每次格式命令只改目标 cell/table 的 XML child，splice 复制其他表格行/
+  cell、正文、图片 media 与 rels、页眉页脚 part、显式分页符、单节
+  `w:sectPr` 和未知 ZIP part。adapter 测试注入 `customXml/...` 未知 part，
+  编辑后断言逐字节不变。
+- 保存/重开逐项核对底纹、四边边框、水平/垂直对齐、合并跨度与 covered
+  状态；再做一次保存/重开保持稳定。所有合并/拆分/格式操作各形成一个
+  50 步有界 undo/redo 命令。
+
+### pagination 与 sectPr 边界
+
+- 任何结构、行高或格式写回都重新 `MoDoc::load` 并由 `pagelayout` 全篇
+  重新分页；`MoDocPage`、cell 页内矩形和页数都来自新 layout，不使用旧页
+  缓存。行高变化可能改变页数；表格跨页时每页只绘制该页可见部分，不重复
+  整表，行拆分由上游 pagination 决定。
+- 表格命令不触碰 body `w:sectPr` 或 story part。A4/Letter 页面尺寸/
+  方向、四边 margin、header/footer distance、页眉页脚内容和显式分页符
+  在表格编辑后保持；多节文档仍只读并保留所有 sectPr。
+- 表格 XML 无法解析或 layout 部分失败时，adapter 保留 fallback table/
+  可读诊断和其余可渲染页面，不让整份 DOCX 打开失败；对应结构编辑
+  disabled。
+
+### PDF 表格验证与 Unsupported 边界
+
+- `export_pdf` 继续使用当前内存 `MoDoc` 的 `save()` bytes（包含未保存的
+  表格结构/格式编辑）走 `render_docx → render_pdf`；失败返回
+  `PdfFailed`，不写半截或空白 PDF。
+- `tools/mowrite_m4_pdf_export/` 在结构/格式编辑后先 save/reopen，再从
+  重开文档导出 `docs/evidence/mowrite-m4.pdf`：3 页 A4
+  595.3×841.9 pts；`pdftotext` 含修改后的表头/cell 文本；
+  `pdfimages` 列出现有 PNG/JPEG；`pdftoppm` 第 3 页像素检查能看到更新
+  后的合并 cell、底纹、边框与列宽/行高。页眉页脚文本仍在对应页出现。
+- 复杂边框/主题样式、固定行高、嵌套表格结构与非矩形 merge 在 PDF
+  路径同样标为 `Unsupported`/只读并保留可读诊断；wasm-gc `docx_stub`
+  保持同形 DTO/API，但 DOCX 编辑和 PDF 明确 native-only。
+
+### 三编辑器状态隔离
+
+MoSlide 仍是默认启动页，MoSlide/MoSheet/MoWrite 三标签共享同一 MoUI 壳
+但各自持有 document/DTO、selection、dirty、draft 与 50 步历史。MoWrite
+M4 的 selected table/cell、结构/格式折叠面板、列宽/行高 draft 与 hRule、
+merge anchor/内容策略只存在 `WriteState`，不会进入 MoSlide 的 Model 顶层
+或 MoSheet 的 `SheetState`。切换表格/cell/页面、保存、结构/格式命令与
+undo/redo 前先提交 pending run 编辑；55 次 mutation 只保留最近 50 个
+快照。MoSlide M0–M4、MoSheet M0–M4、MoWrite M0–M3 的既有测试继续作为
+回归门禁。
 
 ## MoWrite header/footer story 与 furniture 映射
 
@@ -1552,11 +1716,15 @@ path、selection 与 undo/redo 历史互不影响。M3/M4 工具栏与折叠面�
   native-only。`docx_stub` 同步 M2 的
   `MoDocTable`/`MoDocTableCell`/`MoDocImageItem`/`MoDocTableItem`/
   `MoDocPdfResult`、M3 `MoHeaderFooter`/`MoPageSetup`/`MoPageBreak`
-  与 `MoDocPageItem::Table` 形状、分页文本预览和
+  与 `MoDocPageItem::Table` 形状，以及 M4 的
+  `MoDocTableRow`/`MoDocCellRect`/`MoDocCellBorders`/`MoDocHeightRule`/
+  `MoDocVerticalAlign`/`MoDocMergeContentPolicy`/`MoDocCellBorderUpdate`
+  与 `grid_widths_pt`/merge/covered/format 字段；分页文本预览和
   `replace_cell_run_text`/`format_cell_run`/header-footer/break/setup
-  命令，但 `pdf_available()`
+  命令之外，还提供同形的 insert/delete row/column、列宽/行高、merge/
+  split、shading/borders/alignment 命令，但 `pdf_available()`
   返回 false，`export_pdf` 返回 `NativeOnly("PDF 导出仅 native...")`，
-  `load`/`save` 与 cell 编辑仍报 native-only。
+  `load`/`save`、cell 编辑与全部 M4 表格结构/格式命令仍报 native-only。
 - web scaffold 因此继续 `moon check --target wasm-gc` 编译，但 Web 不具备
   XLSX/DOCX 往返与 PDF 导出能力，README 明确记录。
 
@@ -1593,11 +1761,12 @@ bytes 但显示诊断，不渲染假图。所有这些降级在 UI/README 可见
 
 - `core/` 将承载跨应用 session、共享命令总线、undo/redo 与 autosave；当前
   MoSlide/MoSheet/MoWrite 三套字节快照历史是以后接入该层的临时实现。
-- MoWrite M3 已在同一 adapter boundary 中交付页眉页脚、显式分页符与单节页面
-  设置；后续可增加跨 run 范围替换、表格行列/合并/列宽编辑、首页/奇偶变体纯
-  文本编辑、更多 run 属性写回与更精细的 OOXML fidelity。M3 只承诺 fixture
-  覆盖的默认变体纯文本编辑、显式 `w:br` 分页符、单节 `w:sectPr` 写回、
-  3×3 表格、PNG/JPEG 只读图片与全篇 PDF。
+- MoWrite M3/M4 已在同一 adapter boundary 中交付页眉页脚、显式分页符、单节
+  页面设置与真实表格结构/格式编辑；后续可增加跨 run 范围替换、嵌套表格结构、
+  非矩形 merge、完整边框/主题样式、首页/奇偶变体纯文本编辑、更多 run 属性
+  写回与更精细的 OOXML fidelity。M4 只承诺 fixture 覆盖的 4×4 CJK 表格
+  增删行列/合并拆分/列宽行高/底纹边框对齐、PNG/JPEG 只读图片、M3 furniture
+  与全篇 native PDF；`hRule=exact` 因上游分页限制明确不支持。
 - MoSlide 后续可在同一 OPC chart/table/media 边界增加 chartEx/3D 图表、完整
   表格样式、merge/unmerge、路径动画与完整时间线；M4 的 `pagelayout` 只用于
   native PDF，MoSheet 保持自绘虚拟网格。
@@ -1630,6 +1799,34 @@ Known limits are plain-text default header/footer editing only (first/even are
 read/render parity), no footnotes/endnotes, columns, multi-section editing,
 rich header/footer fields, or creating missing stories, explicit-break-only
 detection, and native-only DOCX/PDF under wasm-gc.
+
+MoWrite M4 keeps `engines/docx` as the only package importing
+docx2html/pagelayout/XML and extends the table DTO with a stable id,
+rows/columns, `grid_widths_pt`, row heights/rules/header flags, grid-span/
+row-span/vMerge/covered/origin metadata, page-local cell rectangles, shading,
+four-sided borders and horizontal/vertical alignment. Covered cells are never
+selected or painted as duplicates; `origin_cell_at` normalizes selection to
+the merge origin. `insert_table_row`/`insert_table_column`/
+`delete_table_row`/`delete_table_column` splice only the target `w:tbl`,
+keeping `w:tblGrid`, per-cell `w:tcW`, `w:tblW` and fixed `w:tblLayout`
+consistent, extending vertical merges and promoting surviving origins when an
+origin row is deleted. Column width (pt) and row height (atLeast/auto) read
+back within 0.6 pt; `hRule=exact` is explicitly Unsupported because
+pagelayout@0.8.5 ignores exact heights for layout. Rectangular merge/split
+write real gridSpan/vMerge; `KeepOrigin` and `AppendText` policies are
+explicit, and split keeps origin text at top-left and clears covered cells.
+Shading (`w:shd`), single-line four-sided borders (`w:tcBorders`), and cell
+horizontal/vertical alignment (`w:jc`/`w:vAlign`) round-trip; complex theme
+borders remain read-only with readable diagnostics. Every command uses one
+50-step undo snapshot and commits pending run text before table/cell/page/save
+transitions. Save/reopen preserves other tables, images/media/rels, M3
+furniture, page breaks, A4 sectPr and an injected unknown part byte-for-byte;
+a second save is stable. Bad, nested, or non-rectangular tables keep readable
+diagnostics and renderable pages while structural edits are refused. Native
+PDF evidence after merge/shading/width/height edits is 3 A4 pages, with
+pdftotext table text, pdfimages PNG/JPEG, and a pdftoppm page showing the
+updated borders, merged shading and dimensions. Wasm-gc keeps the same M4
+DTO/API shape and reports native-only for DOCX edits/PDF.
 
 MoSlide M3 keeps `engines/pptx` as the only package importing `@pptx`,
 `@chart`, `@notes`, or `pagelayout`. A chart is resolved from the owning
@@ -1783,9 +1980,9 @@ parts, `document.xml.rels`, and an injected unknown archive part byte-for-byte.
 `export_pdf` serializes in-memory DOCX bytes, calls `render_docx` and
 `render_pdf`, and returns a `%PDF-` artifact with page count and bytes; native
 export is verified by `pdfinfo`, `pdfimages`, `pdftotext`, and `pdftoppm`,
-while the wasm-gc stub reports native-only. Known limits are no row/column/
-merge/width edits, read-only merged-cell geometry, no image insertion/
-replacement/crop/floating placement, PNG/JPEG only, and no full DOCX/PDF
-fidelity claim. MoSlide M0/M1/M2/M3/M4, MoSheet M0/M1/M2/M3/M4, and MoWrite
-M0/M1/M2/M3 remain regression-covered by the 234-test eight-package native
-gate.
+while the wasm-gc stub reports native-only. The M2 baseline kept merged-cell
+geometry read-only and had no row/column/merge/width editing; M4 supersedes
+those limits for the fixture-covered rectangular paths while image editing and
+full DOCX/PDF fidelity stay out of scope. MoSlide M0/M1/M2/M3/M4, MoSheet
+M0/M1/M2/M3/M4, and MoWrite M0/M1/M2/M3/M4 remain regression-covered by the
+256-test eight-package native gate.

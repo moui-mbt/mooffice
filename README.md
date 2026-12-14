@@ -9,8 +9,9 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 均已
-合并到 `main`；**MoSheet M4 在当前分支 `wzzc-dev/mooffice-sheet-m4` 交付**。
+MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3/M4 与
+MoWrite M0/M1/M2/M3 均已合并到 `main`；**MoWrite M4 在当前分支
+`wzzc-dev/mooffice-mowrite-m4` 交付**。
 MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge commit
 为 `cd1bc2de64b44f58e952de258e07b6ca61803803`；**MoWrite M1 已通过 PR #7
 合并到 `main`**，merge commit 为
@@ -28,11 +29,14 @@ MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge comm
 合并到 `main`**，merge commit 为
 `bb9e0df85ed00df87f365a4d04c56859bd7c6385`；**MoSlide M4 已通过 PR #13
 合并到 `main`**，merge commit 为
-`ea0d20113da4bfa6303729ff744cec73da9d7575`。当前基线为
-`main@ea0d2011`。本 PR 的分支 **`wzzc-dev/mooffice-sheet-m4`** 在单一
-MoUI 壳中交付 **MoSheet M4**：真实合并单元格、inline list 数据验证与
-纯文本单元格批注的读取/编辑/渲染、50 步 undo/redo 与保存重开；
-MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3
+`ea0d20113da4bfa6303729ff744cec73da9d7575`；**MoSheet M4 已通过 PR #14
+合并到 `main`**，merge commit 为
+`86bde2592346da9e69c868804798ba07fcdc1a55`。当前基线为
+`main@86bde259`。本 PR 的分支 **`wzzc-dev/mooffice-mowrite-m4`** 在单一
+MoUI 壳中交付 **MoWrite M4**：真实 `w:tbl` 表格结构编辑（增删行列、
+列宽/行高、矩形合并/拆分）、单元格底纹/边框/对齐、50 步 undo/redo、
+只 splice 目标表格的保存/重开与 native PDF 回归；
+MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3/M4 与 MoWrite M0/M1/M2/M3
 行为保持不变。不带参数启动仍默认 MoSlide。
 
 ```text
@@ -49,11 +53,12 @@ MoSlide M3  已合并（PR #10，1d9842f2）：真实 bar/line/pie 图表、插�
 MoSheet M3  已合并（PR #11，5a479bad）：真实 chart 读取/渲染/插入/删除、条件格式、冻结窗格
 MoWrite M3  已合并（PR #12，bb9e0df8）：页眉页脚、显式分页符、单节页面设置、PDF furniture 回归
 MoSlide M4  已合并（PR #13，ea0d2011）：真实 table graphic frame、cell/行列编辑、typed 入场动画、预览、PDF Unsupported
-MoSheet M4  当前分支（wzzc-dev/mooffice-sheet-m4）：合并单元格、inline list 验证、纯文本批注
+MoSheet M4  已合并（PR #14，86bde259）：合并单元格、inline list 验证、纯文本批注
+MoWrite M4  当前分支（wzzc-dev/mooffice-mowrite-m4）：真实表格增删行列/合并拆分、列宽行高、底纹边框对齐、splice round-trip、PDF
 ```
 
-MoSheet M4 的交付分支替换原先的 MoSlide M4 分支；MoSlide M4 已在
-`ea0d2011`（PR #13）合并，其真实表格、入场动画与预览证据继续保留。
+MoSheet M4 已在 `86bde259`（PR #14）合并，其合并单元格、数据验证与
+批注证据继续保留；MoWrite M4 的交付分支替换原先的 MoSheet M4 分支。
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
 与 MoWrite 三个工作区之间切换，每个工作区各自保留文档、选择、dirty、保存路径
@@ -201,6 +206,22 @@ DOCX 经 native `render_docx` + `render_pdf` 生成。截图由
 A4·纵向、显式分页符 2、选中段落/run 与撤销/重做。截图由
 `tools/screenshot_mowrite_m3/` 通过公开 `Msg`/`update` 路径构造，只消费
 MoOffice DTO，不使用占位页或假数据。
+
+![MoWrite M4](docs/images/mowrite-m4.png)
+
+上图为真实 offscreen Skia 渲染的 MoWrite M4（2160×1440）：加载检查入的
+`fixtures/mooffice-mowrite-m4.docx` 后切到第 3 页，画布显示真实 4×4 CJK
+表格的已有 2 列表头合并、跨 2 行竖合并、四边边框、蓝/黄底纹和
+122/108/122/108 pt 列宽；选中合并 origin `tbl[1]/tr[3]/tc[3]`（1×2 跨度）
+并同时展开“表格结构”和“单元格格式”面板，面板显示当前列宽 `122 pt`、
+行高 `40pt`、`128`/`36` 输入草稿、插删行列、矩形合并/拆分、底纹、四边
+单线边框和水平/垂直对齐。底部状态栏显示 MoWrite、`第 3/3 页`、dirty、
+`tbl[1]`、`4x4`、`merged 2`、诊断、PDF 状态与 undo/redo。截图由
+`tools/screenshot_mowrite_m4/` 只经公开 `Msg`/`update` 构造，只消费
+MoOffice DTO；原始 JSON 为
+[`docs/evidence/mowrite-m4-screenshot-skia.json`](docs/evidence/mowrite-m4-screenshot-skia.json)，
+尺寸/SHA-256/OCR/像素检查见
+[`docs/evidence/mowrite-m4-screenshot-checks.txt`](docs/evidence/mowrite-m4-screenshot-checks.txt)。
 
 ![MoSheet M1](docs/images/mosheet-m1.png)
 
@@ -374,6 +395,90 @@ MoOffice DTO，不使用占位页或假数据。
 - **不做的范围**：M1 仍是 **run 级富文本**，不做跨 run 文本范围选择/格式化、
   段落合并、自动编号/项目符号、表格/图片/页眉页脚/脚注/评论/公式编辑；遇到
   `pagelayout` 不支持的页面项只绘制真实几何占位框或可读诊断，不伪造内容。
+
+### MoWrite M4
+
+- **真实表格 DTO 与寻址**：`engines/docx/` 在 M2 `Table`/`TableRow`/
+  `TableCell` 注解基础上解析目标 `w:tbl` XML，公开 MoOffice-owned
+  `MoDocTable`：稳定 `id`/`address`、rows/columns、`grid_widths_pt`、
+  `row_items`、cells、`has_merged_cells`、`merged_cell_count`、
+  `nested_table_count`、`editable` 与逐表诊断。每行带 `height_pt`/
+  `height_rule`/`is_header`/cells/诊断；每个 cell 带 row/col、可编辑
+  `tbl[i]/tr[j]/tc[k]` 地址、`grid_span`/`row_span`/`vmerge`、covered/
+  origin、`merged`、边框、底纹、水平/垂直对齐、真实页面矩形、
+  paragraph/run 地址与只读原因。列宽/行高来自 `w:tblGrid`/`w:trHeight`
+  和 `pagelayout` 的 `Table`/`PlacedCell`，不使用等宽假网格。
+- **covered cell 与坏表格**：竖合并 continuation 记为 covered 并回指
+  origin；renderer 与命中只绘制/选择 origin，covered cell 不重复绘制
+  文本或边框。选择 covered cell 时会解析到 origin。列数/gridSpan
+  continuation 不一致、嵌套表格或非矩形合并保留可渲染部分与中文诊断，
+  整份文档仍能打开；这类表格 `editable=false`，结构/格式编辑明确拒绝。
+- **结构命令**：`insert_table_row`/`delete_table_row` 支持当前行上方/
+  下方插入与删除，`insert_table_column`/`delete_table_column` 支持当前列
+  左侧/右侧插入与删除；至少允许删除非最后一行/列，最后一行/列可读拒绝。
+  新 cell 是合法空 `w:tc`（含默认空段落），插入/删除会同步更新
+  `w:tblGrid`、每行 grid 跨度、`w:gridSpan`、`w:vMerge`、covered/origin
+  和 cell 地址；插入行穿过竖合并会扩展 rowSpan，删除合并 origin 行会把
+  下一行提升为合法 `vMerge restart`，删除列会收缩合并跨度，不留悬空网格。
+- **列宽与行高**：`set_table_column_width` 同时更新
+  `w:tblGrid/w:gridCol`、每行相关 `w:tcW`、`w:tblW` 与 fixed
+  `w:tblLayout`；合并 cell 的 `tcW` 是其跨列宽度之和。
+  `set_table_row_height` 写 `w:trHeight` 与 `w:hRule`，支持 Auto/AtLeast。
+  非正/超大列宽、负/非有限/超大行高返回可读拒绝且不写 history。
+  `pagelayout@0.8.5` 会忽略 `hRule=exact`，因此 Exact 明确返回
+  `Unsupported`，UI 中“固定”按钮 disabled 并显示原因；fixture 使用
+  AtLeast，round-trip 只承诺实际可排版的行高规则。
+- **合并/拆分**：`merge_table_cells` 只接受矩形范围，非矩形选择、单 cell
+  与与非矩形既有合并冲突均返回可读错误且不修改文档。合并写真实
+  `w:gridSpan` + `w:vMerge restart`/continuation；内容策略显式可选
+  `KeepOrigin`（仅保留左上文本）或 `AppendText`（保留左上并把其他非空
+  cell 段落追加到 origin），UI 在合并前显示策略，避免无提示丢文本。
+  `split_table_cell` 把合并 cell 还原为 1×1 网格，origin 文本留在左上，
+  其余新 cell 为空，并清理 continuation 与 merge 标记。
+  `replace_cell_run_text` 对 covered cell 明确拒绝，保证只写 origin。
+- **单元格格式**：`set_table_cell_shading` 写 solid `w:shd` 并支持清除；
+  `set_table_cell_borders` 对四边分别 Set/Clear/Keep，写单线
+  `w:tcBorders`，支持四边清除；水平对齐写段落 `w:jc`，垂直对齐写
+  `w:vAlign`，支持左/中/右与上/中/下。每次写回后立即重新 load 读回比对，
+  不一致返回 `EditFailed`，不把未写入说成成功。复杂/主题边框与未知样式
+  保留原 XML、UI 明确只读提示。
+- **splice 保存与二次保存**：所有 M4 命令只替换目标 `w:tbl` 的字节区间，
+  经 source-pinned `@splice.SplicePlan` 写回主文档 part。测试在编辑前
+  注入未知 `customXml/...` part，再执行增删列/行、列宽、行高、合并、
+  底纹、边框、对齐并保存/重开，断言除 `word/document.xml` 外所有 ZIP part
+  逐字节一致、未知 part 内容保持、两张 M2 图片仍可渲染、六条 M3
+  header/footer story、两个显式分页符与 A4 portrait 页面设置不变；第二次
+  save/reopen 后结构、尺寸、格式、文本仍逐项一致。
+- **undo/redo 与 pending edit**：行列增删、列宽、行高、合并、拆分、
+  底纹、边框、对齐各为一条命令，进入与 M1-M3 共用的 50 步有界历史；
+  55 次 M4 修改后只保留 50 个快照。切换表格/cell/页面、应用结构/格式
+  命令与保存前都会先提交 pending CJK run 编辑；撤销/重做前也先提交。
+- **native PDF 与 fixture**：`MoDoc::export_pdf` 继续从当前内存 DOCX 经
+  `@pagelayout.docx.render_docx` + `@pagelayout.pdf.render_pdf` 导出。
+  `tools/mowrite_m4_pdf_export/` 对检查入 fixture 执行真实 append 合并、
+  绿色底纹、128 pt 列宽与 48 pt atLeast 行高，保存/重开两次后导出
+  `docs/evidence/mowrite-m4.pdf`：`pdfinfo` 为 3 页 A4
+  595.3×841.9 pts，`pdftotext` 可见合并后的 `项目 A`/`负责人：张伟` 与
+  表头文本，`pdfimages` 列出真实 240×135 PNG/JPEG，`pdftoppm` 第 3 页
+  像素包含更新后的表格边框、合并 cell 底纹与列宽/行高几何。
+  `fixtures/mooffice-mowrite-m4.docx` 是 4×4 CJK 表格（已有 2 列表头
+  合并、2 行竖合并、122/108/122/108 pt 列宽、30 pt 表头行、底纹/边框/
+  对齐）、M2 PNG/JPEG、M3 三种 header/footer、两个显式分页符与 A4
+  portrait 的多页 fixture；生成器在 `tools/docx_fixture/`，产物为真实
+  检入 DOCX，不是 DTO-only 假数据。
+- **UI 与截图**：MoWrite 顶部有“表格结构”“单元格格式”两个入口，右侧
+  304 pt 折叠面板不挤压页面；结构面板显示表格 `4×4`、合并数、cell 行列/
+  跨度、当前列宽/行高与 pt/cm 输入，格式面板显示底纹、四边边框和水平/
+  垂直对齐。不可用按钮 disabled 并显示只读/native-only 原因；状态栏显示
+  当前页/总页数、dirty、表格/cell、`4x4`、`merged N`、诊断与 PDF 状态。
+  `tools/screenshot_mowrite_m4/` 通过公开 `Msg`/`update` 加载 fixture、
+  选中 `tbl[1]/tr[3]/tc[3]` 并展开两个面板，生成 2160×1440
+  `docs/images/mowrite-m4.png`：renderer=`skia`、diagnostics=`[]`、
+  SHA-256 `ffb44e922ed786672b93d332762cf9e2fcf8660560979316ef14778d8056027b`。
+- **不做的范围**：M4 不编辑嵌套表格结构、非矩形 merge、复杂/主题边框、
+  斜线、单元格内图表/公式/表单域、图片插入/替换/裁剪、脚注/尾注、分栏、
+  多节页面设置、复杂页眉页脚域或跨文档复制；遇到上述内容保留原 XML、
+  可读诊断与 disabled UI，不伪装成功。
 
 ### MoWrite M3
 
@@ -1019,6 +1124,15 @@ bytes 来自内置 assets，不依赖网络。
 `header_footer_spec` 生成真实 header/footer parts/关系，并逐页断言三种
 变体文本存在；生成器在 `tools/docx_fixture/`，产物
 `fixtures/mooffice-mowrite-m3.docx` 已检入。
+`fixtures/mooffice-mowrite-m4.docx` 是 MoWrite M4 fixture：在 M3 单节
+A4/三种 header/footer/两个显式分页符与 M2 PNG/JPEG 基础上，提供真实
+4×4 CJK 表格 `tbl[1]`：表头 `表头：项目与负责人` 跨 2 列、`阶段：验收
+（跨行）` 跨 2 行，保留一个既有竖合并、四边单线边框、蓝/黄底纹、
+水平/垂直居中、122/108/122/108 pt 列宽与 30 pt 表头行高；其余 cell 文本
+可编辑。fixture builder 通过 M4 公共命令应用列宽/行高/底纹/边框/对齐，
+再 save/reopen 断言 4×4、两处 merge、grid 宽度、行高、格式、media、
+六条 header/footer、两个 break、A4 portrait 与至少 3 页；生成器在
+`tools/docx_fixture/`，产物已检入，不是截图占位。
 
 ### 测试与检查
 
@@ -1042,7 +1156,17 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
   --target native
 ```
 
-native 测试门禁结果为 **234 passed / 0 failed**。MoSheet M4 新增覆盖包括：
+native 测试门禁结果为 **256 passed / 0 failed**。MoWrite M4 新增覆盖包括：
+4×4 fixture DTO、grid 宽度/行高/两处 merge/covered 映射、既有底纹/边框/
+对齐与 M2/M3 内容共存；坏表格列数不一致时保留诊断/可渲染文档并拒绝结构
+编辑；增删行列（含穿过竖合并、删除合并 origin 行、删除列收缩跨度）、
+列宽/行高（pt/cm、非法值拒绝、exact Unsupported）、矩形合并 KeepOrigin/
+AppendText、非矩形拒绝、拆分、covered cell 只读；底纹/四边边框/水平/垂直
+对齐的 set/clear/save-reopen；注入未知 part 后所有非 document.xml ZIP part
+逐字节保持、两张 media、六条 header/footer、两个显式 break、A4 页面设置
+保持与二次 save/reopen 稳定；app 侧 cell/table 选择、pending CJK 编辑提交、
+结构/格式命令 undo/redo 与 55 次修改后 50 步上限；native PDF 3 页 A4、
+合并/底纹/列宽/行高后的表格文本与真实 PNG/JPEG 证据。MoSheet M4 新增覆盖包括：
 merge range 读取/origin 文本/covered 命中与只读、单 cell/冲突/非空拒绝、
 merge/unmerge/undo/redo/save-reopen、merge 与 chart anchor 重叠时 chart/
 CF/freeze 保持、covered-cell 批注跨 merge/unmerge 保留、inline list 解析
@@ -1248,6 +1372,39 @@ moui agent screenshot --project "$ROOT" --app tools/screenshot_mowrite_m3 \
 正文分离（页眉/正文 gap 36 px）。产物 SHA-256 为
 `bfc8e54cab03671d146cc01f4691c5bf8d33df95b144165b637a4d333fd2e55c`。
 
+MoWrite M4：
+
+```sh
+ROOT="$PWD"
+CACHE="/home/chuang/orca/workspaces/MoUI/moui-font-features/moui_skia/.skia-cache/release/dev-6d73578a36/linux-Release-x64-static/package"
+STUB="/home/chuang/orca/workspaces/MoUI/complete-hot-reload-phase2b/moui_skia/.skia-cache/stub-build/linux-skia-392403-10-283/libmoui_skia_stub.a"
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+MOUI_SKIA_SKIA_INCLUDE="$CACHE" \
+MOUI_SKIA_SKIA_LIB_DIR="$CACHE/out/Release-linux-x64" \
+MOUI_SKIA_STUB_LIB="$STUB" \
+MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0 \
+MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm' \
+LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+moui agent screenshot --project "$ROOT" --app tools/screenshot_mowrite_m4 \
+  --out "$ROOT/docs/images/mowrite-m4.png" --width 1728 --height 1152 \
+  --scale 1.25 --json
+```
+
+本机复用已验证的 Skia release/stub 与本地 `libvulkan.so` 链接别名，offscreen
+路径成功生成 `docs/images/mowrite-m4.png`（2160×1440，`renderer=skia`，
+`diagnostics=[]`），重复运行 SHA-256 相同。原始 JSON 见
+[`docs/evidence/mowrite-m4-screenshot-skia.json`](docs/evidence/mowrite-m4-screenshot-skia.json)，
+尺寸/哈希/OCR/像素/PDF 检查见
+[`docs/evidence/mowrite-m4-screenshot-checks.txt`](docs/evidence/mowrite-m4-screenshot-checks.txt)，
+汇总证据见 [`docs/evidence/mowrite-m4.json`](docs/evidence/mowrite-m4.json)。
+截图 app 通过公开 `Msg`/`update` 加载
+`fixtures/mooffice-mowrite-m4.docx`，选中第 3 页合并 origin
+`tbl[1]/tr[3]/tc[3]`，展开结构/格式面板并填入 `128`/`36` 草稿。OCR 确认
+`M4`、`4x4`、`merged 2`、`1x2`、`122 pt`、`40pt`、`exact`、`36`、`128`
+与表格/cell 检查器文本；产物 SHA-256 为
+`ffb44e922ed786672b93d332762cf9e2fcf8660560979316ef14778d8056027b`。
+
 MoWrite M2：
 
 ```sh
@@ -1417,6 +1574,38 @@ selection/range 蓝 `#CCE6FF` 24259 px / `#DFECFC` 3637 px。原始 JSON 见
 
 ### 往返验证
 
+- MoWrite M4 fixture/app 测试加载
+  [`fixtures/mooffice-mowrite-m4.docx`](fixtures/mooffice-mowrite-m4.docx)，断言
+  `tbl[1]` 为真实 4×4 CJK 表格、4 个 grid 宽度、两处 merge、header 行、
+  蓝/黄底纹、四边边框、水平/垂直对齐与 covered cell 回指 origin；`(0,0)`
+  header origin 跨 2 列、`(2,2)` origin 跨 2 行，`(3,2)` covered 选择解析到
+  `(2,2)`。测试同时断言 M2 PNG/JPEG、M3 六条 header/footer、两个显式
+  分页符、A4 portrait、至少 3 页与结构/格式面板打开。
+- MoWrite M4 engine 测试依次插入列/行、设置列宽 108 pt、行高 40 pt AtLeast、
+  合并 `(1,0)..(2,1)` AppendText、设置底纹/四边边框/水平垂直居中，保存并重新
+  `MoDoc::load` 后断言 4×4、grid 跨度一致、merge span `2×2`、origin 文本
+  含 `单元格2-2`、shading/borders/alignment/宽度/高度逐项一致，二次
+  save/reopen 仍稳定。
+- MoWrite M4 保留测试在编辑前注入未知 `customXml/mowrite-m4-unknown.bin`
+  part；执行结构/格式修改后保存/重开，断言除 `word/document.xml` 外所有
+  ZIP part 逐字节不变、未知 part 内容保留、两张 media、六条 header/footer、
+  两个 break、A4 portrait 与页数仍正确，证明 splice 不重建整份文档。
+- MoWrite M4 合并测试覆盖 `KeepOrigin` 与 `AppendText`：AppendText 后 origin
+  保留 `单元格3-1/单元格3-2` 全部非空段落；非矩形选择、单 cell、无 origin
+  的 vMerge、covered cell 文本写入均被拒绝且不修改文档；split 后 origin
+  文本留在左上、其余 cell 为空、merge 标记清除。
+- MoWrite M4 历史/app 测试断言增删行列、列宽/行高、合并/拆分、底纹/边框/
+  对齐各只 push 一个快照；55 次底纹修改后历史上限为 50；切换 cell、切换
+  页面与保存前都会提交 pending CJK run 编辑；`exact` 行高返回
+  `Unsupported` 且不写 history。
+- MoWrite M4 PDF 测试由
+  [`tools/mowrite_m4_pdf_export/`](tools/mowrite_m4_pdf_export/) 对 fixture
+  执行 append merge、绿色底纹、128 pt 列宽与 48 pt AtLeast 行高，两次
+  save/reopen 后导出 [`docs/evidence/mowrite-m4.pdf`](docs/evidence/mowrite-m4.pdf)：
+  3 页 A4、219579 bytes；`pdftotext` 含合并后的 `项目 A`/`负责人：张伟`；
+  `pdfimages` 列出真实 240×135 PNG/JPEG；`pdftoppm` 第 3 页像素检查确认
+  `#E2EFDA` 46780、`#FFF1B5` 17757、`#DBEEF8` 28374 与 `#1F4E79`
+  34606 个像素。
 - MoSheet M4 fixture 测试加载
   [`fixtures/mooffice-sheet-m4.xlsx`](fixtures/mooffice-sheet-m4.xlsx)，断言
   5 个 sheet、`A1:C1` merge 与 CJK origin 文本、`B4:B6`/`D4:D5` 两条
@@ -1638,12 +1827,22 @@ full-fidelity XLSX 编辑。
 - MoWrite M1/M2 的格式写回只承诺 bold/italic/underline/font_size_pt/color/
   paragraph align；`w:sz`/`w:szCs` 与 `w:jc` 是 `engines/docx` 内的最小 XML
   patch，字体族目前只读展示。未编辑的 run/paragraph 属性尽量保留，但不声明
-  完整 OOXML fidelity。M2 表格只支持替换 cell 内 run 文本和上述 run 级格式，
-  不支持新增/删除行列、合并/拆分 cell 或列宽/行高编辑；合并 cell 只提供
-  `pagelayout` 只读几何并在 UI 标注。M3 已交付页眉页脚纯文本、分页符与
+  完整 OOXML fidelity。M2 表格仅支持替换 cell 内 run 文本和上述 run 级格式；
+  新增/删除行列、合并/拆分与列宽/行高已由 M4 提供，M4 未覆盖的内容见下一条。
+  M3 已交付页眉页脚纯文本、分页符与
   单节页面设置；脚注/尾注、分栏、批注、公式、文本框、图表仍不编辑；图片
   只读渲染，不插入/替换/裁剪/浮动，未知格式保留 bytes 并显示可读诊断而不
   画假图。
+- MoWrite M4 只编辑 fixture 覆盖的正文直接 `w:tbl`：嵌套表格结构、非矩形
+  或跨表 merge、复杂/主题边框、斜线边框、单元格内嵌图表/公式/表单域、
+  图片插入/替换/裁剪均不支持；这些内容保留原 XML、可读诊断与 disabled UI。
+  合并只接受矩形范围，内容策略只有 `KeepOrigin`/`AppendText`，拆分只把
+  merged origin 还原为矩形空 grid；不承诺任意 Word 表格样式主题的完整
+  fidelity。`pagelayout@0.8.5` 忽略 `hRule=exact`，因此固定行高
+  `Unsupported`，只承诺 Auto/AtLeast 的保存回开；列宽/行高修改会重新分页，
+  但不编辑 `w:sectPr`、页眉页脚、脚注/尾注、分栏或多节结构。表格结构编辑
+  只 splice 目标 `w:tbl`，其他 part 的未知 OOXML 尽量逐字节保留；未建模的
+  表格属性不声明完整 OOXML round-trip。
 - MoWrite M3 页眉页脚只支持默认变体多行纯文本编辑（首页/偶数变体至少可读、
   可渲染，若存在则可按同一路径编辑）；不承诺富文本、页码域、目录域、
   交叉引用域或 story 内表格编辑，也不从不存在 header/footer part 新建
@@ -1664,12 +1863,12 @@ full-fidelity XLSX 编辑。
   多节页面设置、页码/目录/交叉引用域编辑、header/footer 图片/表格编辑。
 - MoWrite 页面一次显示一页，可通过页面栏、上一页/下一页、PageUp/PageDown 与
   滚轮切换；不支持连续多页滚动、跨页选区、打印对话框、原生文件对话框或实时
-  预览。M2 提供 native-only 静态 PDF 导出（保存到源文件旁的
+  预览。M2/M4 提供 native-only 静态 PDF 导出（保存到源文件旁的
   `mowrite-demo.pdf`，demo 写入当前目录），支持 `pdfinfo`/`pdftoppm` 验页；
   不支持 PDF 编辑或交互打印，wasm-gc 明确报“PDF 导出仅 native”。任何内容/
   结构编辑都会重新分页，页面切换不重建文档；未映射回源段落的 glyph run 不
-  高亮、不伪造归属。上游 `DocxError` 会转成可读状态栏错误，不吞掉；表格 cell
-  编辑与未知 ZIP part 的保留有逐字节测试，但不声明完整 DOCX fidelity。
+  高亮、不伪造归属。上游 `DocxError` 会转成可读状态栏错误，不吞掉；表格 cell/
+  结构/格式编辑与未知 ZIP part 的保留有逐字节测试，但不声明完整 DOCX fidelity。
 - MoSheet（M1/M2/M3/M4）只支持单个矩形范围；不实现多范围选择、行列批量
   resize、行列插入删除、自动列宽、pivot table 或完整格式对话框。M3 已增加
   图表、条件格式与冻结窗格，M4 增加矩形合并、inline list 验证与纯文本批注；
@@ -1740,7 +1939,7 @@ full-fidelity XLSX 编辑。
 GitHub Actions 在 push/PR 上安装 pinned MoonBit 工具链，设置
 `MOUI_SKIA_DISABLE_PREBUILD_SKIA=1`，依次运行 native `moon check --deny-warn`、
 wasm-gc check、八个 headless 包的 native `moon test`（含
-`moui-mbt/mooffice_pdf_export`，本 PR 为 234 个测试）与
+`moui-mbt/mooffice_pdf_export`，本 PR 为 256 个测试）与
 `moon fmt --check`。工作流沿用 M0/M1 的既有 CI 并扩展测试包；CI 不打开
 原生窗口、不运行 offscreen Skia 截图。Linux runner 会安装
 Wayland/X11/headless window build 依赖；真实
@@ -1749,17 +1948,17 @@ Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测�
 
 ## English Summary
 
-MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1/M2/M3/M4,
-MoSheet M0/M1/M2/M3, and MoWrite M0/M1/M2/M3 are merged. MoWrite M2 was merged
-by PR #9 at `6103c919eac7e6664a33f50e5a68084a0f5fe46f`, MoSlide M3 by PR #10
-at `1d9842f2126de8ee20461a6f54f887f6d65a5b10`, MoSheet M3 by PR #11 at
-`5a479bad7391ea39a170b155ed0f153f688a5692`, MoWrite M3 by PR #12 at
-`bb9e0df85ed00df87f365a4d04c56859bd7c6385`, and MoSlide M4 by PR #13 at
-`ea0d20113da4bfa6303729ff744cec73da9d7575`. The current baseline is
-`main@ea0d2011`, and the default startup remains MoSlide. This
-`wzzc-dev/mooffice-sheet-m4` PR delivers **MoSheet M4** in the same shell:
-real rectangular merge/unmerge, inline-list data validation, classic
-plain-text comments, save/reopen round-trips, and 50-step undo/redo.
+MoOffice is a MoonBit office suite built on MoUI. MoSlide M0-M4,
+MoSheet M0-M4, and MoWrite M0-M3 are merged on `main`. MoSheet M4 was merged
+by PR #14 at `86bde2592346da9e69c868804798ba07fcdc1a55`, MoSlide M4 by PR #13
+at `ea0d20113da4bfa6303729ff744cec73da9d7575`, MoWrite M3 by PR #12 at
+`bb9e0df85ed00df87f365a4d04c56859bd7c6385`, and MoSheet M3 by PR #11 at
+`5a479bad7391ea39a170b155ed0f153f688a5692`. The current baseline is
+`main@86bde259`, and the default startup remains MoSlide. The
+`wzzc-dev/mooffice-mowrite-m4` PR delivers **MoWrite M4** in the same shell:
+real DOCX table structure editing (row/column insert/delete, column width,
+row height, rectangular merge/split), cell shading/borders/alignment,
+target-table XML splice save/reopen, and native PDF round-trips.
 
 `engines/pptx` remains the only package importing `@pptx`, `@chart`, `@notes`,
 or `pagelayout`; `MoChart` carries kind/title/categories/series/frame/
@@ -1864,12 +2063,78 @@ ink. A second export after `set_page_setup(Letter, Landscape)` is 792x612 pts
 with the same per-page furniture. The wasm-gc stub keeps the same M3 DTO/API
 shape but reports "PDF 导出仅 native" instead of faking success.
 
+MoWrite M4 keeps `engines/docx` as the only package importing
+docx2html/pagelayout/@xml/@splice and parses each target `w:tbl` fragment into
+MoOffice-owned `MoDocTable`/`MoDocTableRow`/`MoDocTableCell` DTOs. Tables
+carry a stable `tbl[n]` id/address, rows/columns, grid widths, row heights/
+rules/header flags, merge counts, diagnostics and editability; cells carry
+row/column, grid/row span, vMerge state, covered/origin, page rectangle,
+paragraph/run addresses, shading, four-sided borders, horizontal/vertical
+alignment and an editable address. Covered cells reuse the origin rectangle
+and are neither painted nor hit as separate cells; row/grid inconsistencies,
+nested tables and non-rectangular merges keep a renderable table with a
+readable Chinese diagnostic and disable structural edits.
+
+Every M4 command rewrites only the selected table XML span through a
+source-pinned `SplicePlan`: `insert_table_row`/`delete_table_row`,
+`insert_table_column`/`delete_table_column`, `set_table_column_width`,
+`set_table_row_height`, `merge_table_cells`, `split_table_cell`,
+`set_table_cell_shading`, `set_table_cell_borders`,
+`set_table_cell_horizontal_alignment` and
+`set_table_cell_vertical_alignment`. Row/column edits update `w:tblGrid`,
+grid spans, vMerge continuations and `w:tcW`; inserting through a vertical
+merge extends rowSpan, deleting a merge-origin row promotes the next row, and
+deleting a column shrinks spans without a dangling grid. Width edits update
+the grid and every related `w:tcW`/`w:tblW` plus fixed layout; height edits
+write `w:trHeight` with Auto/AtLeast. `pagelayout@0.8.5` ignores
+`hRule=exact`, so exact height is explicitly `Unsupported` and the UI
+disables it rather than claiming success.
+
+Merge accepts only a rectangle and requires an origin at its left-top.
+`KeepOrigin` keeps only the origin text; `AppendText` explicitly appends every
+non-empty covered cell paragraph to the origin and the chosen policy is shown
+before save. Split restores a 1x1 grid, keeps origin text in the left-top cell,
+clears continuation cells and merge marks. Covered-cell run writes are
+rejected. Shading writes solid `w:shd` and can be cleared; four-sided borders
+write single-line `w:tcBorders` and can be cleared per side; horizontal
+alignment writes `w:jc` and vertical alignment writes `w:vAlign`. Each edit is
+read back immediately and compared, otherwise the command raises `EditFailed`.
+Each command is one 50-step-bounded undo snapshot; pending CJK run edits are
+committed before cell/table/page switches, structural/format commands, undo/
+redo and save.
+
+The checked-in `fixtures/mooffice-mowrite-m4.docx` is a real 4x4 CJK table
+with an existing 2-column header merge, a 2-row vertical merge, 122/108/122/
+108 pt grid widths, a 30 pt header row, shading, four-sided borders and
+horizontal/vertical alignment, plus retained M2 PNG/JPEG media, six
+first/even/default header/footer stories, two explicit page breaks and A4
+portrait setup over at least three pages. Preservation tests inject an
+unknown `customXml` part, perform column/row/width/height/merge/format edits,
+save and reopen twice, and assert every non-`document.xml` ZIP part is
+byte-identical, the unknown part and both images survive, all six stories,
+both page breaks and A4 setup remain, and the 4x4 structure/dimensions/
+formats/text are stable. Native PDF evidence exports after append-merge, green
+shading, 128 pt width and 48 pt atLeast height: `pdfinfo` reports 3 A4
+595.3x841.9 pts pages and 219579 bytes; `pdftotext` includes 项目 A /
+负责人：张伟; `pdfimages` lists real 240x135 PNG/JPEG; `pdftoppm` page 3
+contains the updated borders, merged-cell shading and grid geometry. The
+2160x1440 Skia capture has `renderer=skia`, `diagnostics=[]`, and SHA-256
+`ffb44e922ed786672b93d332762cf9e2fcf8660560979316ef14778d8056027b`; it shows
+the real table, selected merged origin `tbl[1]/tr[3]/tc[3]`, both inspectors
+and the M4 status line. Known limits are no nested-table structural editing,
+non-rectangular or cross-table merges, complex/theme/diagonal borders,
+in-cell charts/formulas/form fields, image insertion/replacement/crop,
+footnotes/endnotes, columns, multi-section editing, rich header/footer fields,
+or exact row-height layout; unsupported content keeps its XML and a
+readable disabled diagnostic. DOCX I/O and PDF remain native-only under
+wasm-gc, with a same-shaped DTO stub.
+
 MoWrite M2 remains regression-covered: real table DTOs and pagelayout
 geometry, table-cell selection and run-level text/format editing with splice
 save/reopen, real embedded PNG/JPEG rendering with byte-for-byte media and
 relationship preservation, and native-only full-document PDF export.
 
-The eight-package native headless gate passes 234/234 tests; native and
+The eight-package native headless gate passes 256/256 tests; native and
 wasm-gc `moon check --deny-warn` and `moon fmt --check` pass. The real
 2160x1440 MoSheet M3 offscreen Skia capture has `renderer=skia`,
 `diagnostics=[]`, and SHA-256
@@ -1885,7 +2150,14 @@ The real 2160x1440 MoWrite M3 offscreen Skia capture has `renderer=skia`,
 it shows page 2's even header/footer, the explicit-break rail, the page-setup
 panel and the status bar. Evidence is in
 `docs/evidence/mowrite-m3-screenshot-skia.json` and
-`docs/evidence/mowrite-m3-screenshot-checks.txt`. Known limits are MoWrite M3
+`docs/evidence/mowrite-m3-screenshot-checks.txt`. The real 2160x1440 MoWrite
+M4 offscreen Skia capture also has `renderer=skia`, `diagnostics=[]`, and
+SHA-256 `ffb44e922ed786672b93d332762cf9e2fcf8660560979316ef14778d8056027b`;
+it shows the real 4x4 table, merged origin `tbl[1]/tr[3]/tc[3]`, structure/
+format inspectors and status bar. Evidence is in
+`docs/evidence/mowrite-m4.json`,
+`docs/evidence/mowrite-m4-screenshot-skia.json` and
+`docs/evidence/mowrite-m4-screenshot-checks.txt`. Known limits are MoWrite M3
 plain-text default header/footer editing only (first/even variants are
 read/render parity), no footnotes/endnotes, columns, multi-section editing,
 rich header/footer/fields or creating missing stories, `w:sectPr` page/
@@ -1900,8 +2172,12 @@ nested/cross-sheet merge, inline-list validation only (with upstream
 replies/threads/rich text/images/author management; MoSlide M3 limits remain
 bar/line/pie, chart rebuild style reset,
 graphic-frame PDF unsupported, and non-editable animation XML; MoWrite M2
-limits remain no row/column/merge/width editing, read-only merged-cell
-geometry, read-only images, PNG/JPEG only, and no full DOCX/PDF fidelity.
-MoSlide M0/M1/M2/M3/M4, MoSheet M0/M1/M2/M3/M4, and MoWrite M0/M1/M2/M3 remain
-regression-covered. The PR is open for owner review and must not be merged by
+limits remain run-level text formatting, read-only images, PNG/JPEG only, and
+no full DOCX/PDF fidelity; MoWrite M4 limits are no nested-table structural
+editing, non-rectangular/cross-table merge, complex/theme/diagonal borders,
+in-cell charts/formulas/form fields, image insertion/replacement/crop,
+footnotes/endnotes, columns, multi-section editing, rich header/footer fields,
+or exact row-height layout. MoSlide M0-M4, MoSheet M0-M4, and MoWrite M0-M3
+remain regression-covered, and MoWrite M4 is covered by the same 256-test
+gate. The PR is open for owner review and must not be merged by
 the worker.
