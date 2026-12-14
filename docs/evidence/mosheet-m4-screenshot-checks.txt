@@ -1,0 +1,89 @@
+MoSheet M4 screenshot checks
+
+Artifact: docs/images/mosheet-m4.png
+Geometry: 2160x1440 RGBA PNG, 8-bit sRGB, non-interlaced
+SHA-256: 468df26beb3d307715786f68d5b433755b29fc12d3051c3f676adf0741612ea7
+Renderer (from raw JSON): skia
+Diagnostics (from raw JSON): []
+Raw response: docs/evidence/mosheet-m4-screenshot-skia.json
+
+Capture uses a 1440x960 logical viewport at scale 1.5, producing the required
+2160x1440 offscreen Skia artifact. The larger logical viewport is intentional:
+at 1080x720 the two M4 inspectors are vertically clipped, while here both the
+validation panel (426x492 px background at x=1722..2147, y=420..911) and the
+comment panel (426x468 px background at x=1722..2147, y=924..1391) are fully
+visible above the status line.
+
+Seeded only through public Msg/update: load fixtures/mooffice-sheet-m4.xlsx,
+leave the fixture's active fifth sheet selected, select B4 (the real
+three-item inline list rule), extend left with Shift+ArrowLeft to A4:B4, then
+open the data-validation and comment panels. No placeholder image or
+screenshot-only data is used. The fixture supplies the real A1:C1 merge with
+CJK origin text, B4:B6 and D4:D5 inline list rules, the E4:E5 unsupported rule,
+comments at A4 and C4, and the retained M3 sheet.
+
+The capture shows:
+  - the real A1:C1 merged title. OCR of the title row reads
+    "MoOffice MoSheet M4 合并标题 (CJK)".
+  - origin text painted once across the merge. The title fill #1F4E79 is one
+    continuous run x=351..902 at y=450/500, spanning the three normal column
+    widths; the normal A/B and B/C boundaries at x=567/x=735 do not cut the
+    merged row.
+  - selected A4:B4 range with #DFECFC fill (8771 exact pixels, bbox
+    x=353..732, y=603..628) and the M4 toolbar summary 合并1 验证3 批注2.
+  - data-validation panel: current A4 has no rule, while the sheet rule list
+    shows B4:B6 (未开始/进行中/已完成), D4:D5 (是/否) and E4:E5 Unsupported;
+    the fixture's allow_blank state is visible in the selected rule tests and
+    the panel keeps all three rules instead of discarding unsupported ones.
+  - comment panel: A4 current author wzzc-dev and the real two-line text,
+    the update/delete controls, and 工作表批注 2 条. The C4 comment marker is
+    visible as exact #DB2933 pixels (55 px, bbox x=891..900, y=603..612); the
+    A4 marker is drawn under the semi-transparent selected-range overlay.
+  - validation markers in #1F85D6 (42 exact pixels across the visible marker
+    triangles, bbox x=724..1136, y=625..686).
+  - status line: M4 合并验证批注 (5/5), 范围 A4:B4 · 1x2, 合并1 验证3 批注2,
+    selected-cell validation 无 / comment A4 wzzc-dev, 已保存, 重算 16/16,
+    chart/conditional-format/freeze 0/0/未冻结, undo/redo and zoom.
+
+Tesseract OCR (chi_sim+eng, psm 6) excerpt (CJK OCR is noisy but the following
+key labels and values are recognized):
+  MoOffice MoSheet fixtures/mooffice-sheet-m4.xlsx 已保存
+  fx A4:B4 华东 显示 华东
+  M4 ... 收起数据验证 收起批注 合并1 验证3 批注2
+  数据验证
+  当前单元格无数据验证
+  列表项 (…)
+  B4:B6 - 列表 - 未开始/进行中/已完成
+  D4:D5 - 列表 - 是/否
+  E4:E5 - 不支持
+  批注
+  A4 - wzzc-dev
+  作者
+  wzzc-dev
+  纯文本 (保留换行)
+  华东项目首批交付。
+  下周复核库存。
+  更新 删除
+  工作表批注 2 条
+  MoSheet - M4 合并验证批注 (5/5) 范围 A4:B4 · 1x2 ... 合并1 验证3 批注2
+  ... 已保存 重算 16/16 个公式 ...
+
+Re-running the exact capture produced the same SHA-256, and the two PNGs were
+bit-identical. This is a real offscreen Skia render, not a mocked or copied
+image. CI does not run this command because the GitHub runner does not install
+the full Skia/Vulkan link toolchain.
+
+Capture command:
+  ROOT="$PWD"
+  CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+  export MOUI_SKIA_SKIA_INCLUDE="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package"
+  export MOUI_SKIA_SKIA_LIB_DIR="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64"
+  export MOUI_SKIA_STUB_LIB="$CACHE/stub-build/linux-skia-392403-10-297/libmoui_skia_stub.a"
+  export MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0
+  export MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm'
+  mkdir -p /tmp/mooffice-vulkan-dev
+  ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+  export LIBRARY_PATH=/tmp/mooffice-vulkan-dev
+  moui agent screenshot --project "$ROOT" --app tools/screenshot_sheet_m4 \
+    --out "$ROOT/docs/images/mosheet-m4.png" \
+    --width 1440 --height 960 --scale 1.5 --json

@@ -9,8 +9,8 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 均已合并到
-`main`；**MoSlide M4 在当前分支 `wzzc-dev/mooffice-moslide-m4` 交付**。
+MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 均已
+合并到 `main`；**MoSheet M4 在当前分支 `wzzc-dev/mooffice-sheet-m4` 交付**。
 MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge commit
 为 `cd1bc2de64b44f58e952de258e07b6ca61803803`；**MoWrite M1 已通过 PR #7
 合并到 `main`**，merge commit 为
@@ -26,12 +26,14 @@ MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge comm
 合并到 `main`**，merge commit 为
 `5a479bad7391ea39a170b155ed0f153f688a5692`；**MoWrite M3 已通过 PR #12
 合并到 `main`**，merge commit 为
-`bb9e0df85ed00df87f365a4d04c56859bd7c6385`。当前基线为 `main@bb9e0df8`。
-本 PR 的分支 **`wzzc-dev/mooffice-moslide-m4`** 在单一 MoUI 壳中交付
-**MoSlide M4**：真实表格读取/插入/cell 编辑/行列操作、基础入场动画、
-编辑器内预览、精确 PDF `Unsupported` 边界、50 步 undo/redo 与保存重开；
-MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 行为
-保持不变。不带参数启动仍默认 MoSlide。
+`bb9e0df85ed00df87f365a4d04c56859bd7c6385`；**MoSlide M4 已通过 PR #13
+合并到 `main`**，merge commit 为
+`ea0d20113da4bfa6303729ff744cec73da9d7575`。当前基线为
+`main@ea0d2011`。本 PR 的分支 **`wzzc-dev/mooffice-sheet-m4`** 在单一
+MoUI 壳中交付 **MoSheet M4**：真实合并单元格、inline list 数据验证与
+纯文本单元格批注的读取/编辑/渲染、50 步 undo/redo 与保存重开；
+MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3
+行为保持不变。不带参数启动仍默认 MoSlide。
 
 ```text
 MoSlide M0  已合并：PPTX 打开、真实渲染、标题编辑、保存重开
@@ -46,8 +48,12 @@ MoWrite M2  已合并（PR #9，6103c919）：3×3 表格、cell 编辑、真实
 MoSlide M3  已合并（PR #10，1d9842f2）：真实 bar/line/pie 图表、插入/数据编辑、切换、演讲者备注
 MoSheet M3  已合并（PR #11，5a479bad）：真实 chart 读取/渲染/插入/删除、条件格式、冻结窗格
 MoWrite M3  已合并（PR #12，bb9e0df8）：页眉页脚、显式分页符、单节页面设置、PDF furniture 回归
-MoSlide M4  本 PR：真实 table graphic frame、cell/行列编辑、typed 入场动画、预览、PDF Unsupported
+MoSlide M4  已合并（PR #13，ea0d2011）：真实 table graphic frame、cell/行列编辑、typed 入场动画、预览、PDF Unsupported
+MoSheet M4  当前分支（wzzc-dev/mooffice-sheet-m4）：合并单元格、inline list 验证、纯文本批注
 ```
+
+MoSheet M4 的交付分支替换原先的 MoSlide M4 分支；MoSlide M4 已在
+`ea0d2011`（PR #13）合并，其真实表格、入场动画与预览证据继续保留。
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
 与 MoWrite 三个工作区之间切换，每个工作区各自保留文档、选择、dirty、保存路径
@@ -510,6 +516,102 @@ MoOffice DTO，不使用占位页或假数据。
 - 段落/页面数学与 canvas paint 在 `editors/mowrite/`，DOCX 适配与 splice 在
   `engines/docx/`；`pagelayout` 的 glyph run 只用于绘制与命中映射，不伪造排版。
 
+### MoSheet M4
+
+![MoSheet M4](docs/images/mosheet-m4.png)
+
+上图为真实 offscreen Skia 渲染的 MoSheet M4（2160×1440）：加载
+`fixtures/mooffice-sheet-m4.xlsx` 的第 5 个工作表，显示 `A1:C1` 真实合并标题
+（CJK origin 文本只绘制一次、跨三列居中）、`A4:B4` 选中范围、真实
+`B4:B6` inline list 验证标记、`A4` 与 `C4` 两个批注（C4 右上角红色三角）、
+右侧同时展开的数据验证与批注面板，以及底部状态栏的
+`合并1 验证3 批注2`、选区、dirty、选中 cell 验证/批注、M3 chart/CF/freeze
+与撤销/重做。截图由 `tools/screenshot_sheet_m4/` 通过公开 `Msg`/`update`
+路径构造，renderer 只消费 MoOffice DTO，不使用占位图或假数据。原始 JSON 见
+[`docs/evidence/mosheet-m4-screenshot-skia.json`](docs/evidence/mosheet-m4-screenshot-skia.json)，
+尺寸/SHA-256/OCR/像素检查见
+[`docs/evidence/mosheet-m4-screenshot-checks.txt`](docs/evidence/mosheet-m4-screenshot-checks.txt)。
+
+- **唯一上游边界**：`engines/xlsx/` 仍是唯一 import
+  `moonbitlang/mbtexcel@0.4.1` 与 `@mbtexcel/inspect` 的包。M4 新增的
+  `MoMergedRange`、`MoDataValidation`、`MoCellComment` 全部是
+  MoOffice-owned DTO；app/editors 不接触上游 `MergeCell`、
+  `DataValidation`、`Comment` 或 XML 类型。engine 暴露
+  `merge_range` / `unmerge_range` / `apply_list_validation` /
+  `clear_list_validations` / `add_cell_comment` /
+  `replace_cell_comment` / `delete_cell_comment`；`engines/xlsx_stub/`
+  保留同形 DTO/API，但 wasm-gc 下所有 M4 修改明确返回 native-only 错误。
+- **合并读取**：每个 worksheet 从 `Worksheet::get_merge_cells()` 读取真实
+  `mergeCell@ref` 列表，并用 `get_merge_cells_info(..., without_values=false)`
+  读取 origin 值；解析为 `MoMergedRange`（sheet id/name、start/end
+  row/col、可选 origin 文本、原始 `source_range`）。无法解析或与另一条
+  merge 重叠/嵌套的源范围保留原始 XML 与可读 diagnostic，只读显示，不
+  被 `get_merge_cells_info` 的 union 行为静默拍平。正常矩形 merge 的
+  origin 文本同时参与渲染并作为保存/重开证据。
+- **DTO-only 合并渲染**：`editors/mosheet/grid_m4.mbt` 只消费
+  `MoMergedRange`；合并矩形由 `cell_rect_frozen` 的 origin/end 坐标合成，
+  origin cell 的填充、条件格式与粗体文本绘制到整个矩形，文本水平/垂直
+  居中。covered cell 提前返回，不重复画文本、批注/验证标记、光标或内部
+  网格线；矩形只在右/下边画外边界。冻结列/行、滚动、zoom、选区 overlay
+  与 M3 chart anchor 继续使用同一 frozen metrics，因此合并不会移动 chart、
+  清除条件格式或改变冻结状态。
+- **合并命中与编辑**：点击合并区域内任意 cell 会选中整个矩形，active cell
+  规范化到 origin；开始编辑也落在 origin，covered cell 明确只读。合并只
+  接受当前非单 cell 矩形选区；与已有 merge 相交时拒绝并报告冲突范围；若
+  除左上角外覆盖 cell 有非空值则拒绝并提示先清空，避免静默丢数据。取消
+  合并要求选区完整覆盖已有 merge（部分相交拒绝），并在隐藏 covered cell
+  仍有内容时拒绝暴露。`merge_cells` / `unmerge_cells` 写回真实 worksheet；
+  合并保留 origin 文本，取消后 covered 为空，公式结果、CF、图表与批注不被
+  合并/取消静默删除。
+- **列表验证读取**：`get_data_validations(sheet)` 的规则映射为
+  `MoDataValidation`：sqref/range、`List`/`Unsupported`、inline items、
+  allow_blank、show_drop_down、prompt/error 与 diagnostic。只有
+  `formula1` 为 `"A,B,C"` 或等价 quoted inline list 时解析为 List；
+  range/命名范围、非 List 类型与其他不可解析公式保留原始规则并标为
+  Unsupported，不丢弃。多条 sqref 全部解析并只在各自范围内生效。
+  有规则的 origin cell 在右下角画小型标记，选中时面板显示 items 与
+  allow_blank；合并 cell 的验证只按 origin 显示，covered cell 不重复。
+- **应用、清除与提交校验**：右侧“数据验证”面板接受逗号/中文逗号/换行
+  分隔的逐项输入和 allow_blank。空项、重复项、空列表可读拒绝；应用前
+  保存快照，`add_data_validation_list` 后 engine 会重新读取并验证该范围
+  确有同 items/allow_blank 的 inline list，否则报告上游未保留而不是假成功。
+  同 range 新规则按上游行为追加，状态栏明确提示；清除只删除与当前选中
+  矩形重叠的列表规则，其他 range 保留；若选区与 Unsupported 规则重叠则
+  拒绝清除以保留原始规则。cell 提交按 display 值校验：空值按
+  allow_blank 接受/拒绝，非列表值拒绝并恢复原 cell、保留草稿并显示
+  “值必须在列表中”；公式结果按新鲜 display 值校验，不误判公式文本。
+- **批注读取与渲染**：`get_comments(sheet)` 的 classic comment 映射为
+  `MoCellComment`（cell 地址、author、text、可空 width/height、
+  diagnostic），多段文本保留换行。地址损坏的批注保留 raw cell_ref 并显示
+  诊断，不影响整个 sheet。有批注的 cell 在右上角画红色三角；选中时右侧
+  “批注”面板显示 author/text，且不遮挡 cell 文本/公式/条件格式。合并
+  cell 上的批注按 origin 处理，已有 covered-cell 批注通过 origin inspector
+  可见并在 merge/unmerge、保存/重开后保留。
+- **添加、编辑与删除**：无批注的当前 origin 可添加，作者默认
+  `wzzc-dev`，空文本拒绝；已有批注可更新 text（保留原 VML width/height）
+  或删除；对已有批注再次添加会可读拒绝。分别调用
+  `add_comment` / `replace_comment` / `delete_comment`，每次修改一个
+  50 步 undo 快照；保存/重开后 author/text 与批注数量一致，其他 cell
+  批注与 M2/M3 内容不变。M4 不支持回复/线程、富文本、图片、@提醒或
+  作者管理。
+- **共存、fixture 与历史**：merge ranges、data validations、comments 都
+  挂在 worksheet DTO 上，不伪装成普通 cell value/style。M4 fixture
+  `fixtures/mooffice-sheet-m4.xlsx` 含 5 个 sheet：`A1:C1` 三列 CJK 合并
+  标题、`B4:B6` 三项 inline list（allow_blank）、`D4:D5` 两项 list
+  （不允许空值）、`E4:E5` Unsupported range list、`A4`/`C4` 两个真实批注，
+  并保留 M3 的 chart/CF/freeze 与 M0-M2 的 CJK、公式、数字格式、样式和
+  多 sheet。测试覆盖 merge 与 chart anchor 重叠、CF/freeze 共存、
+  在 covered cell 有批注时 merge/unmerge、保存重开、列表清除不丢其他
+  range、非法提交保留草稿、批注损坏诊断，以及每个 M4 修改各一个快照和
+  50 步历史上限。
+
+MoSheet M4 已知限制：只支持非重叠的单个矩形合并，不支持嵌套/跨表 merge；
+已存在的 unsupported merge 保留只读并显示诊断。数据验证只支持
+inline-list List，不支持数值区间、日期、文本长度、自定义公式、跨表 list
+或 range-based list。批注只支持 classic 纯文本，不支持回复/线程、富文本、
+图片、@提醒或作者权限。本依赖版本的 `add_data_validation_list` 读回
+`show_drop_down=false`，DTO 如实暴露该上游行为，不会伪造成 true。
+
 ### MoSheet M3
 
 - **唯一上游边界**：`engines/xlsx/` 是唯一 import `moonbitlang/mbtexcel`、
@@ -739,14 +841,20 @@ platform entrypoint -> app -> editors/moslide -> engines/pptx -> moonbitlang/ppt
 - `engines/xlsx/` 是唯一 import `moonbitlang/mbtexcel@0.4.1` 的包，公开
   MoOffice-owned DTO：`MoWorkbook`、`MoSheet`、`MoCell`、`MoCellAddress`、
   `MoCellKind`、`MoCellStyle`、`MoNumberFormat`、`MoCalcError`、
-  `MoUsedRange`、`MoRecalcInfo`，以及 `load` / `save` / `set_cell` /
+  `MoUsedRange`、`MoRecalcInfo`、`MoMergedRange`、`MoDataValidation`、
+  `MoCellComment`，以及 `load` / `save` / `set_cell` /
   `set_number_format_range` / `recalculate_all` / `add_sheet` /
-  `rename_sheet` / `delete_sheet` 等操作。公式的 raw、formula、新鲜
-  `display`、格式化 `formatted_display` 与 `cached_display` 分开保存，
-  `@xlsx.Style` 不越过 engine 边界。
+  `rename_sheet` / `delete_sheet` / `merge_range` / `unmerge_range` /
+  `apply_list_validation` / `clear_list_validations` /
+  `add_cell_comment` / `replace_cell_comment` / `delete_cell_comment`
+  等操作。公式的 raw、formula、新鲜 `display`、格式化
+  `formatted_display` 与 `cached_display` 分开保存；merge/validation/
+  comment 挂在 worksheet DTO 上，`@xlsx.Style`、`MergeCell`、
+  `DataValidation`、`Comment` 与 XML 不越过 engine 边界。
 - `editors/mosheet/` 只消费 DTO，实现虚拟网格 viewport、命中测试、可见范围、
-  header/gridline/selection 绘制与滚动/缩放数学；网格文本读取
-  `formatted_display`，公式栏/编辑草稿读取 raw formula/value。
+  header/gridline/selection 绘制、merged rectangle/origin 文本、验证/批注
+  标记与滚动/缩放数学；网格文本读取 `formatted_display`，公式栏/编辑草稿
+  读取 raw formula/value。
 - `engines/docx/` 只消费 `docx2html` / `pagelayout`，公开 `MoDoc`、
   `MoDocParagraph`、`MoDocRun`、`MoDocPage`、`MoDocPageItem`、`MoDocxError`
   与 `load` / `save` / `replace_paragraph_text`；splice 只替换单 run 文本，
@@ -825,6 +933,7 @@ MoSheet：
 
 ```sh
 moon run linux_skia --target native -- fixtures/mooffice-demo.xlsx
+moon run linux_skia --target native -- fixtures/mooffice-sheet-m4.xlsx
 moon run linux_skia --target native
 ```
 
@@ -880,6 +989,15 @@ part 有 2 段演讲者备注。
 `B5='不存在'!A1`、循环 `D4=D4+1`，以及 cached `999`/fresh `102` 的
 `E2='计算'!A1+100`。同一生成器在 `tools/xlsx_fixture/`，fixture 不是
 截图占位数据。
+`fixtures/mooffice-sheet-m3.xlsx` 保留上述内容并增加真实 Col/Line/Pie
+chart、dataBar/colorScale/iconSet/cellIs 条件格式与 freeze 1 行/1 列。
+`fixtures/mooffice-sheet-m4.xlsx` 在 M3 基础上增加第 5 个 sheet
+`M4 合并验证批注`：`A1:C1` 三列 CJK 合并标题、`B4:B6` 三项 inline list
+（allow_blank=true）、`D4:D5` 两项 list（allow_blank=false）、`E4:E5`
+Unsupported range list，以及 `A4`（`wzzc-dev`）与 `C4`（`reviewer`）两个
+真实 classic comments；M3 的 chart/CF/freeze sheet 与 M0-M2 内容仍在同一
+workbook。生成器在 `tools/xlsx_fixture/`，fixture 是真实检入 XLSX，测试
+通过 load/save/reopen 验证，不接受 DTO-only 假数据。
 `fixtures/mooffice-demo.docx` 是 MoWrite M2 fixture：含 CJK 标题、14 个直接
 正文段落、一个 3×3 表格（`tbl[1]`，9 个 cell，CJK 表头 `表头一/二/三` 与
 可编辑数据 cell `单元格2-1..3-3`）、一张真实 PNG 与一张真实 JPEG，以及两个
@@ -924,7 +1042,14 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
   --target native
 ```
 
-native 测试门禁结果为 **189 passed / 0 failed**。MoSheet M3 新增覆盖包括：
+native 测试门禁结果为 **234 passed / 0 failed**。MoSheet M4 新增覆盖包括：
+merge range 读取/origin 文本/covered 命中与只读、单 cell/冲突/非空拒绝、
+merge/unmerge/undo/redo/save-reopen、merge 与 chart anchor 重叠时 chart/
+CF/freeze 保持、covered-cell 批注跨 merge/unmerge 保留、inline list 解析
+（含 quoted 与 range 区分）、apply/readback/clear 不丢其他 range、
+Unsupported 规则保留与清除拒绝、非列表值与 allow_blank 提交校验、
+公式 display 值校验、comment 读取/添加/编辑/删除/损坏诊断/重开、
+每个 M4 修改一个快照与 50 步历史上限。MoSheet M3 新增覆盖包括：
 `Worksheet::charts()` 的 anchor/XML/EMU frame 与
 `chart_kinds`/`chart_series`/`chart_title` 跨包读取、同表/跨表 `c:f` →
 cell range 的 categories/values 映射、非数值/空值/超限点与 unsupported
@@ -1223,6 +1348,41 @@ anchor 后用两个 `Shift+ArrowUp` 和三个 `Shift+ArrowLeft` 扩展到 `A3:D5
 产物 SHA-256 为
 `3c8c9ef714b913e402cfa8a0a02cc8bbfce7bc93ad469334846d561b9e9ae27d`。
 
+MoSheet M4：
+
+```sh
+ROOT="$PWD"
+CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+export MOUI_SKIA_SKIA_INCLUDE="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package"
+export MOUI_SKIA_SKIA_LIB_DIR="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64"
+export MOUI_SKIA_STUB_LIB="$CACHE/stub-build/linux-skia-392403-10-297/libmoui_skia_stub.a"
+export MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0
+export MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm'
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+export LIBRARY_PATH=/tmp/mooffice-vulkan-dev
+moui agent screenshot --project "$ROOT" --app tools/screenshot_sheet_m4 \
+  --out "$ROOT/docs/images/mosheet-m4.png" \
+  --width 1440 --height 960 --scale 1.5 --json
+```
+
+本机复用已校验的 Skia release/stub 与本地 `libvulkan.so` 链接别名，offscreen
+路径成功生成 `docs/images/mosheet-m4.png`（2160×1440，`renderer=skia`，
+`diagnostics=[]`），重复运行 SHA-256 相同。截图 app 通过公开 `Msg`/`update`
+加载 `fixtures/mooffice-sheet-m4.xlsx`，选中 `B4` 验证 cell 后按
+`Shift+ArrowLeft` 扩展到 `A4:B4`，再打开数据验证与批注面板；没有占位图或
+截图专用数据。OCR 确认合并标题 `MoOffice MoSheet M4 合并标题 (CJK)`、
+`B4:B6 - 列表 - 未开始/进行中/已完成`、`D4:D5 - 列表 - 是/否`、
+`E4:E5 - 不支持`、`A4 - wzzc-dev`、`工作表批注 2 条` 与状态栏
+`合并1 验证3 批注2`；像素检查确认 `#1F4E79` 合并标题连续
+x=351..902、selection 蓝 `#DFECFC` 8771 px、C4 批注标记 `#DB2933`
+55 px、验证标记 `#1F85D6` 42 px，右侧两个面板完整可见。原始 JSON 见
+[`docs/evidence/mosheet-m4-screenshot-skia.json`](docs/evidence/mosheet-m4-screenshot-skia.json)，
+尺寸/哈希/OCR/像素检查见
+[`docs/evidence/mosheet-m4-screenshot-checks.txt`](docs/evidence/mosheet-m4-screenshot-checks.txt)。
+产物 SHA-256 为
+`468df26beb3d307715786f68d5b433755b29fc12d3051c3f676adf0741612ea7`。
+
 MoSheet M3：
 
 ```sh
@@ -1257,6 +1417,30 @@ selection/range 蓝 `#CCE6FF` 24259 px / `#DFECFC` 3637 px。原始 JSON 见
 
 ### 往返验证
 
+- MoSheet M4 fixture 测试加载
+  [`fixtures/mooffice-sheet-m4.xlsx`](fixtures/mooffice-sheet-m4.xlsx)，断言
+  5 个 sheet、`A1:C1` merge 与 CJK origin 文本、`B4:B6`/`D4:D5` 两条
+  inline list、`E4:E5` Unsupported 规则、`A4`/`C4` 两条 comment，以及 M3
+  sheet 的 3 chart/4 CF/1×1 freeze 仍在。unmerge 后在 `A11:C11` 合并
+  `合并标题 CJK`，在 `E7:E8` 应用 `甲/乙/丙` list，再在 `E7` 添加带换行
+  comment；保存并 `MoWorkbook::load` 重开后，merge range/origin 文本、
+  items/allow_blank、comment author/text 与批注总数逐项一致。
+- MoSheet M4 merge 测试断言单 cell、已有 merge 冲突（含 `A1:C1` 地址提示）、
+  非空 covered cell（提示先清空）与部分 unmerge 均被拒绝且不写 history；
+  空矩形 merge/unmerge、隐藏非空 cell 拒绝、undo/redo 与保存重开后 origin
+  文本和 merge 数一致。merge 在 M3 sheet 上与 chart anchor 重叠时，chart
+  数量/anchor、4 条 CF 与 1 行+1 列 freeze 保存重开后均不变；merge 覆盖
+  仅含 comment 的 covered cell 时，comment 在 unmerge 与重开后仍保留。
+- MoSheet M4 validation 测试断言 quoted inline list 与 range/命名公式区分、
+  `apply_list_validation` 读回同 items/allow_blank（上游读回
+  `show_drop_down=false`）、清除 `D4` 后 `D5` 与 `B4:B6`/Unsupported 规则
+  仍在、选择 Unsupported 时清除被拒绝；app 测试覆盖重复/空 list 拒绝、
+  apply/clear 各一快照、非列表值拒绝且保持编辑草稿与原 cell、allow_blank
+  接受/拒绝空值，以及 `="进行中"` 按 display 值通过 list 校验。
+- MoSheet M4 comment 测试断言损坏地址保留 raw cell_ref 与 diagnostic、
+  空文本/重复添加拒绝、covered cell 添加定位到 merge origin、编辑保留
+  author/text 与 size、删除只影响目标 cell、保存重开后 author/text 一致；
+  每个添加/更新/删除各一个 undo 快照，55 次 M4 修改后历史上限仍为 50。
 - MoSlide M3 adapter 测试逐张解析 checked-in demo 的第 3/4/5 页，断言 chart
   `GraphicFrameContent.ChartContent(rid)` 经 slide relationships 找到真实
   `ppt/charts/chartN.xml`；bar/line/pie plot kind、categories、series label 与
@@ -1486,11 +1670,20 @@ full-fidelity XLSX 编辑。
   结构编辑都会重新分页，页面切换不重建文档；未映射回源段落的 glyph run 不
   高亮、不伪造归属。上游 `DocxError` 会转成可读状态栏错误，不吞掉；表格 cell
   编辑与未知 ZIP part 的保留有逐字节测试，但不声明完整 DOCX fidelity。
-- MoSheet（M1/M2/M3）只支持单个矩形范围；不实现多范围选择、行列批量 resize、
-  行列插入删除、自动列宽、pivot table、合并单元格编辑或完整格式对话框。
-  M3 已增加图表、条件格式与冻结窗格，但只覆盖下文列出的子集。`A10:C10` 等
-  merged ranges 只在 DTO 中保留为只读元数据并随上游保存；不提供
-  merge/unmerge 编辑，命中和绘制仍按普通 cell 处理。
+- MoSheet（M1/M2/M3/M4）只支持单个矩形范围；不实现多范围选择、行列批量
+  resize、行列插入删除、自动列宽、pivot table 或完整格式对话框。M3 已增加
+  图表、条件格式与冻结窗格，M4 增加矩形合并、inline list 验证与纯文本批注；
+  `A10:C10` 等已有 merge 会按真实范围参与命中与绘制，不再伪装成普通 cell。
+- MoSheet M4 合并只支持当前矩形选区且拒绝单 cell、嵌套/重叠与跨表 merge；
+  合并前要求除 origin 外无 covered 非空 cell，取消合并要求选区完整覆盖已有
+  merge，隐藏 covered cell 仍有内容时拒绝暴露。已存在的不支持 merge 保留
+  原始 XML 与只读诊断；不声明完整 Excel merge fidelity。
+- MoSheet M4 数据验证只支持 `List` + inline items（逗号/中文逗号/换行）；
+  range/命名 list 与其他验证类型保留原规则但为 Unsupported；不支持数值区间、
+  日期、文本长度、自定义公式或跨表 list。本依赖版本写回 inline list 后
+  `show_drop_down` 读回为 false，DTO/证据如实记录。批注只支持 classic
+  纯文本与 author/text/size，不支持回复/线程、富文本、图片、@提醒、作者权限；
+  打印/PDF 不要求显示批注。
 - MoSheet M3 图表只支持 Col/Bar/Line/Pie；chartEx、SmartArt、3D/散点/气泡/
   股票图、组合图及其他 plot 类型保留 anchor/frame 与原始 chart part，显示
   “暂不支持此图表类型”占位与诊断，不崩溃、不丢 chart、不渲染假数据。不支持
@@ -1547,24 +1740,26 @@ full-fidelity XLSX 编辑。
 GitHub Actions 在 push/PR 上安装 pinned MoonBit 工具链，设置
 `MOUI_SKIA_DISABLE_PREBUILD_SKIA=1`，依次运行 native `moon check --deny-warn`、
 wasm-gc check、八个 headless 包的 native `moon test`（含
-`moui-mbt/mooffice_pdf_export`，本 PR 为 189 个测试）与 `moon fmt --check`。
-工作流沿用 M0/M1 的既有 CI 并扩展测试包；CI 不打开原生窗口、不运行 offscreen
-Skia 截图。Linux runner 会安装 Wayland/X11/headless window build 依赖；真实
+`moui-mbt/mooffice_pdf_export`，本 PR 为 234 个测试）与
+`moon fmt --check`。工作流沿用 M0/M1 的既有 CI 并扩展测试包；CI 不打开
+原生窗口、不运行 offscreen Skia 截图。Linux runner 会安装
+Wayland/X11/headless window build 依赖；真实
 Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测试是主要
 门禁。
 
 ## English Summary
 
-MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1/M2/M3, MoSheet
-M0/M1/M2/M3, and MoWrite M0/M1/M2 are merged. MoWrite M2 was merged by PR #9
-at `6103c919eac7e6664a33f50e5a68084a0f5fe46f`, MoSlide M3 by PR #10 at
-`1d9842f2126de8ee20461a6f54f887f6d65a5b10`, and MoSheet M3 by PR #11 at
-`5a479bad7391ea39a170b155ed0f153f688a5692`. The current baseline is
-`main@5a479bad`, and the default startup remains MoSlide. This
-`wzzc-dev/mooffice-mowrite-m3` PR delivers **MoWrite M3** in the same shell:
-default/first/even header/footer read/render/edit, explicit page breaks,
-single-section page setup, PDF furniture regression, 50-step undo/redo, and
-save/reopen round-trips.
+MoOffice is a MoonBit office suite built on MoUI. MoSlide M0/M1/M2/M3/M4,
+MoSheet M0/M1/M2/M3, and MoWrite M0/M1/M2/M3 are merged. MoWrite M2 was merged
+by PR #9 at `6103c919eac7e6664a33f50e5a68084a0f5fe46f`, MoSlide M3 by PR #10
+at `1d9842f2126de8ee20461a6f54f887f6d65a5b10`, MoSheet M3 by PR #11 at
+`5a479bad7391ea39a170b155ed0f153f688a5692`, MoWrite M3 by PR #12 at
+`bb9e0df85ed00df87f365a4d04c56859bd7c6385`, and MoSlide M4 by PR #13 at
+`ea0d20113da4bfa6303729ff744cec73da9d7575`. The current baseline is
+`main@ea0d2011`, and the default startup remains MoSlide. This
+`wzzc-dev/mooffice-sheet-m4` PR delivers **MoSheet M4** in the same shell:
+real rectangular merge/unmerge, inline-list data validation, classic
+plain-text comments, save/reopen round-trips, and 50-step undo/redo.
 
 `engines/pptx` remains the only package importing `@pptx`, `@chart`, `@notes`,
 or `pagelayout`; `MoChart` carries kind/title/categories/series/frame/
@@ -1581,6 +1776,38 @@ old part removed when unreferenced), but explicitly reset PowerPoint chart
 styles. PDF export keeps the non-chart deck working and returns a precise
 `Unsupported` graphic-frame error for chart/table decks without writing a
 partial PDF. Animation XML remains non-editable until M4.
+
+MoSheet M4 keeps `engines/xlsx` as the only package importing `@mbtexcel` and
+exposes `MoMergedRange`, `MoDataValidation`, and `MoCellComment` beside the
+existing cell/chart/CF/freeze DTOs. Merge ranges come from real
+`get_merge_cells` plus `get_merge_cells_info` origin values; the engine
+rejects single-cell, overlapping/nested, and non-empty-covered requests before
+calling `merge_cells`, and `unmerge_range` requires the full existing
+rectangle so partial selection cannot silently unmerge. The DTO-only grid
+paints the origin fill/text once across a frozen-aware merged rectangle,
+centers it, skips covered text/markers/internal grid lines, and normalizes a
+click inside the merge to the whole range. Merging does not move chart
+anchors or alter conditional formats/freeze panes; comments in covered cells
+survive merge/unmerge and save/reopen. Data validation reads
+`get_data_validations` into List/Unsupported DTOs: only inline comma/quoted
+lists become enforceable `List` rules, while range/named and non-list rules
+keep their source and diagnostic. `add_data_validation_list` is followed by a
+readback verification, clear operations target the selected overlap while
+preserving other ranges and unsupported rules, and cell commits validate the
+fresh display value against items/allow_blank while keeping an invalid draft
+and the original cell. Classic comments carry cell/author/text/optional
+width/height, use merge origin, render a red corner marker and inspector, and
+add/replace/delete with one 50-step snapshot each. The checked-in
+`fixtures/mooffice-sheet-m4.xlsx` has a 3-column CJK merged title, two inline
+list rules plus one unsupported range rule, two real comments, and retained
+M3 chart/CF/freeze state; the 2160x1440 Skia capture has
+`renderer=skia`, `diagnostics=[]`, and SHA-256
+`468df26beb3d307715786f68d5b433755b29fc12d3051c3f676adf0741612ea7`.
+Known limits are non-overlapping rectangular merge only, no nested/cross-sheet
+merge, inline-list validation only (the dependency reads `show_drop_down`
+back as false), and classic plain-text comments only, with no
+replies/threads/rich text/images/author management. MoSlide M0-M4, MoSheet
+M0-M3, and MoWrite M0-M3 remain regression-covered.
 
 MoSheet M3 keeps `engines/xlsx` as the only package importing `@mbtexcel`,
 `@mbtexcel/inspect`, or upstream `@xlsx` types. `Worksheet::charts()` provides
@@ -1642,11 +1869,16 @@ geometry, table-cell selection and run-level text/format editing with splice
 save/reopen, real embedded PNG/JPEG rendering with byte-for-byte media and
 relationship preservation, and native-only full-document PDF export.
 
-The eight-package native headless gate passes 189/189 tests; native and
+The eight-package native headless gate passes 234/234 tests; native and
 wasm-gc `moon check --deny-warn` and `moon fmt --check` pass. The real
 2160x1440 MoSheet M3 offscreen Skia capture has `renderer=skia`,
 `diagnostics=[]`, and SHA-256
 `5f6cee1217b9f20a2a62c5e2127f9e5206b088fae1f39ef7103be19ab777ffef`.
+The real 2160x1440 MoSheet M4 capture also has `renderer=skia`,
+`diagnostics=[]`, and SHA-256
+`468df26beb3d307715786f68d5b433755b29fc12d3051c3f676adf0741612ea7`;
+it shows the CJK merged title, A4:B4 selection, validation/comment panels and
+markers, and the M4 status line.
 The real 2160x1440 MoWrite M3 offscreen Skia capture has `renderer=skia`,
 `diagnostics=[]`, and SHA-256
 `bfc8e54cab03671d146cc01f4691c5bf8d33df95b144165b637a4d333fd2e55c`;
@@ -1662,10 +1894,14 @@ native-only DOCX/PDF under wasm-gc; MoSheet
 chart types limited to Col/Bar/Line/Pie, no chart style/data-label/trendline
 fidelity or drag/resize, the basic conditional-format subset, unsupported
 split panes, and no native XLSX I/O under wasm-gc, native file dialog, print,
-or PDF; MoSlide M3 limits remain bar/line/pie, chart rebuild style reset,
+or PDF; MoSheet M4 limits are rectangular non-overlapping merge only, no
+nested/cross-sheet merge, inline-list validation only (with upstream
+`show_drop_down=false` readback), and classic plain-text comments only with no
+replies/threads/rich text/images/author management; MoSlide M3 limits remain
+bar/line/pie, chart rebuild style reset,
 graphic-frame PDF unsupported, and non-editable animation XML; MoWrite M2
 limits remain no row/column/merge/width editing, read-only merged-cell
 geometry, read-only images, PNG/JPEG only, and no full DOCX/PDF fidelity.
-MoSlide M0/M1/M2/M3, MoSheet M0/M1/M2/M3, and MoWrite M0/M1/M2 remain
+MoSlide M0/M1/M2/M3/M4, MoSheet M0/M1/M2/M3/M4, and MoWrite M0/M1/M2/M3 remain
 regression-covered. The PR is open for owner review and must not be merged by
 the worker.
