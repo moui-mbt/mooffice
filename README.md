@@ -9,17 +9,17 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0-M4、MoSheet M0-M4 与 MoWrite M0-M4 均已合并到 `main`：
+MoSlide M0-M5、MoSheet M0-M4 与 MoWrite M0-M4 均已合并到 `main`：
+MoSlide M5 由 PR #16 合并到 `6b48d54a00e8881ffbdfb0eaf8e84f392ea75893`，
 MoWrite M4 由 PR #15 合并到 `8c6da1de4171310c2a698e21734568daff221d99`，
 MoSheet M4 由 PR #14 合并到 `86bde2592346da9e69c868804798ba07fcdc1a55`，
 MoSlide M4 由 PR #13 合并到 `ea0d20113da4bfa6303729ff744cec73da9d7575`，
 MoWrite M3 由 PR #12 合并到 `bb9e0df85ed00df87f365a4d04c56859bd7c6385`。
-当前基线为 `main@8c6da1de`。
-本 PR 的分支 **`wzzc-dev/mooffice-moslide-m5`** 在单一 MoUI 壳中交付
-**MoSlide M5**：从编辑器当前页进入无编辑器全窗口演示，键盘/首尾/黑屏/
-备注/计时控制，按真实 typed timeline 播放 Fade/FlyIn/Wipe/Appear 入场与
-Fade/Push/Wipe 切换；MoSlide M0-M4、MoSheet M0-M4 与 MoWrite M0-M4
-行为保持不变。不带参数启动仍默认 MoSlide。
+当前基线为 `main@6b48d54a`。
+本 PR 的分支 **`wzzc-dev/mooffice-sheet-m5`** 在单一 MoUI 壳中交付
+**MoSheet M5**：查找替换、纯值矩形范围排序、表头视图筛选，以及真实
+XLSX round-trip、50 步有界历史和 Skia 证据；MoSlide M0-M5、MoSheet
+M0-M4 与 MoWrite M0-M4 行为保持不变。不带参数启动仍默认 MoSlide。
 
 ```text
 MoSlide M0  已合并：PPTX 打开、真实渲染、标题编辑、保存重开
@@ -37,7 +37,8 @@ MoWrite M3  已合并（PR #12，bb9e0df8）：页眉页脚、显式分页符、
 MoSlide M4  已合并（PR #13，ea0d2011）：真实 table graphic frame、cell/行列编辑、typed 入场动画、预览、PDF Unsupported
 MoSheet M4  已合并（PR #14，86bde259）：合并单元格、inline list 验证、纯文本批注
 MoWrite M4  已合并（PR #15，8c6da1de）：真实表格增删行列/合并拆分、列宽行高、底纹边框对齐、splice round-trip、PDF
-MoSlide M5  当前分支（wzzc-dev/mooffice-moslide-m5）：全窗口演示、typed 入场/切换、键盘/计时/备注/黑屏、native fullscreen、Skia 证据
+MoSlide M5  已合并（PR #16，6b48d54a）：全窗口演示、typed 入场/切换、键盘/计时/备注/黑屏、native fullscreen
+MoSheet M5  当前分支（wzzc-dev/mooffice-sheet-m5）：查找替换、纯值矩形排序、表头视图筛选、Skia 证据
 ```
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
@@ -710,6 +711,84 @@ MoOffice DTO；原始 JSON 为
 - 段落/页面数学与 canvas paint 在 `editors/mowrite/`，DOCX 适配与 splice 在
   `engines/docx/`；`pagelayout` 的 glyph run 只用于绘制与命中映射，不伪造排版。
 
+### MoSheet M5
+
+![MoSheet M5](docs/images/mosheet-m5.png)
+
+上图为真实 offscreen Skia 渲染的 MoSheet M5（2160×1440）：加载
+`fixtures/mooffice-sheet-m5.xlsx` 的第 6 个工作表，先对真实 `A1:D5` CJK
+纯值表按 B 列升序排序，再查找 `苹果派` 并在 F6 命中，随后按 A 列保持
+`华东`、隐藏其余 3 行并展开筛选下拉。截图同时显示查找替换与替换目标、
+排序 key/方向、筛选列/活动状态/隐藏行数、真实 CJK 表格、公式 `ALPHA`
+和完整状态栏。原始 JSON 见
+[`docs/evidence/mosheet-m5-screenshot-skia.json`](docs/evidence/mosheet-m5-screenshot-skia.json)，
+尺寸/SHA-256/像素/OCR/命令检查见
+[`docs/evidence/mosheet-m5-screenshot-checks.txt`](docs/evidence/mosheet-m5-screenshot-checks.txt)，
+交付证据见 [`docs/evidence/mosheet-m5.json`](docs/evidence/mosheet-m5.json)。
+
+- **API spike 与唯一上游边界**：`engines/xlsx/` 仍是唯一 import
+  `moonbitlang/mbtexcel@0.4.1` 与 `@mbtexcel/inspect` 的包；M5 新增的
+  `MoFindOptions`、`MoFindResult`、`MoReplaceSummary`、`MoSortSpec`、
+  `MoFilterValue` 与 `MoFilterState` 全部是 MoOffice-owned DTO，app/editors
+  不接触上游 cell/style/row 类型。已确认 `used_range`、`cell_at`、
+  `cell.edit_text()`、`set_cell_value`、`get_cell_style` 与
+  `Worksheet::set_cell_style` 可稳定读取/写回；替换后通过
+  `refresh_sheet` + `recalculate_all` 刷新公式显示，不保留旧 cached value。
+- **查找**：默认搜索显示文本（`formatted_display`），启用“含公式”后同时
+  搜索原始公式文本；`MoFindResult` 分开保存 `match_text`、`display_text`
+  与 `formula_text`。查找范围为当前表 used range 或当前矩形选区；从 active
+  cell 起按行优先查找，末尾 wrap 到起点，“下一处/上一处”都有真实结果。
+  支持大小写开关、整格匹配、选区/当前表范围；搜索本身不修改文档、dirty 或
+  历史。Ctrl/Cmd+F 打开查找替换面板；无匹配显示中文提示。
+- **替换**：普通文本/数值/布尔 cell 写回替换结果；原 cell 是数值且替换
+  文本可解析为数值时保持数值类型，否则按文本写入。公式 cell 默认跳过；
+  只有启用“含公式”、替换值为以 `=` 开头的合法公式且原始公式文本确实
+  包含查找内容时才改公式，否则保留原公式并显示“公式单元格未修改”诊断。
+  `set_cell_value` 写入后保留原 style id/数字格式/验证/批注，测试覆盖
+  `B2` 的 `Fixed2`、批注和 `D4:E5` 验证；替换一个/全部各一个 undo 快照，
+  面板和状态栏显示替换/跳过计数，保存/重开后结果保持。替换全部为同步
+  命令，结果以计数/诊断返回；M5 不提供逐格进度条。
+- **矩形排序**：工具栏“排序”面板对当前选区选择 key 列、升/降序与
+  “有表头/无表头”；首行表头保持不动。排序搬移 typed value、style id 和
+  数字格式（包括空白 cell），比较顺序是数值→文本→布尔→空白升序，降序
+  反转；同值以原始行号 tie-break，稳定保持原顺序。M5 只承诺纯值矩形
+  区域：范围含公式、合并单元格、数据验证或批注时在写入前可读拒绝，
+  不静默搬错结构；单行/单列、越界和 key 列不在范围内也给出中文错误。
+  一次排序一个 undo 快照，保存/重开后顺序、值、样式和数字格式保持。
+- **表头视图筛选**：选中至少 2 行的矩形区域后打开“筛选”；首行作为
+  表头，按当前列读取唯一显示值/出现次数（文本/数值/布尔/空白），默认
+  全选。应用后只隐藏不匹配数据行，表头始终可见；点选、键盘上下移动、
+  查找和替换都会跳过隐藏行。查找命中隐藏行时固定行为是“清除筛选并
+  跳转”，状态栏明确提示。筛选只保存在 `SheetM5State` 视图字段，不进入
+  文档、dirty、undo 或 XLSX hidden/autoFilter；清除、切换列/范围、切换
+  sheet、切换文档/重新打开都会清除旧视图状态。
+- **命令、历史与保存**：`Sheet*` M5 `Msg` 经 app 更新 workbook；替换和
+  排序都使用 `push_bounded` 的 50 步历史，一次用户操作只生成一个快照。
+  筛选应用/清除和查找本身不 push 历史；替换后若筛选仍活动会重建
+  matching/hidden 行，避免旧视图留下已不匹配的可见行。保存仍由
+  `MoWorkbook::save` 负责，不重建 workbook；M2/M3/M4 的公式、数字格式、
+  工作表、图表、条件格式、冻结、合并、验证和批注回归保留。
+- **Fixture 与证据**：`fixtures/mooffice-sheet-m5.xlsx` 有 6 个 sheet，
+  当前活动 sheet 为 `M5 查找排序筛选`。`A1:D5` 为 CJK/数字/布尔/空白混合
+  纯值表；`F1:H6` 含 `Alpha`/`alpha`/`Apple pie`/`苹果派` 和 `H6`
+  `=UPPER(F2)` 公式；同一 workbook 保留 M3 chart/CF/freeze 与 M4
+  merge/validation/comment。`tools/screenshot_mosheet_m5/` 通过公开
+  `Msg`/`update` 构造截图状态，不使用占位图。M5 测试覆盖查找大小写/
+  整格/范围/公式、替换类型公式跳过与合法公式重算、排序升/降序/CJK/
+  布尔/空白稳定、结构拒绝、筛选隐藏行隔离、保存重开、50 步历史和
+  M2/M3/M4 回归；native 门禁为 303/303。
+- **wasm-gc**：`engines/xlsx_stub/` 同步 M5 DTO/API 形状；
+  `find_all`/`find_next`/`find_previous`/`replace_at`/`replace_all`/
+  `sort_range`/`filter_values`/`build_filter_state` 在 wasm-gc 下明确
+  返回 native-only，不伪装 XLSX I/O。
+
+MoSheet M5 已知限制：筛选为当前会话视图，不写回 `autoFilter`/hidden 行，
+关闭后不会持久化；排序只接受纯值矩形范围，不翻译相对公式引用，也不
+支持合并/验证/批注结构排序；替换公式只接受合法公式文本，普通文本替换
+不会把公式缓存值伪装成公式；没有原生文件对话框、打印、协作、实时预览
+或逐格替换进度条。无匹配、范围/公式/合并/验证/批注拒绝和 wasm-gc
+边界都在 UI/README 中显示可读中文诊断。
+
 ### MoSheet M4
 
 ![MoSheet M4](docs/images/mosheet-m4.png)
@@ -1133,6 +1212,7 @@ MoSheet：
 ```sh
 moon run linux_skia --target native -- fixtures/mooffice-demo.xlsx
 moon run linux_skia --target native -- fixtures/mooffice-sheet-m4.xlsx
+moon run linux_skia --target native -- fixtures/mooffice-sheet-m5.xlsx
 moon run linux_skia --target native
 ```
 
@@ -1197,6 +1277,14 @@ Unsupported range list，以及 `A4`（`wzzc-dev`）与 `C4`（`reviewer`）两�
 真实 classic comments；M3 的 chart/CF/freeze sheet 与 M0-M2 内容仍在同一
 workbook。生成器在 `tools/xlsx_fixture/`，fixture 是真实检入 XLSX，测试
 通过 load/save/reopen 验证，不接受 DTO-only 假数据。
+`fixtures/mooffice-sheet-m5.xlsx` 在 M4 基础上增加第 6 个 sheet
+`M5 查找排序筛选`：`A1:D5` 是可排序的 5×4 纯值 CJK 表，含数字/布尔/
+空白、`Fixed2` 数字格式和真实表头；`F1:H6` 是查找替换区，含
+`Alpha`/`alpha`/`Apple pie`/`苹果派`，以及 `H6` 的
+`=UPPER(F2)` 公式（cached/display `ALPHA`）；同一 workbook 保留 M3
+chart/conditional-format/freeze 与 M4 merge/validation/comment。M5
+fixture 打开时活动第 6 个 sheet，生成器仍在 `tools/xlsx_fixture/`，
+产物是真实检入 XLSX，不依赖截图专用数据。
 `fixtures/mooffice-demo.docx` 是 MoWrite M2 fixture：含 CJK 标题、14 个直接
 正文段落、一个 3×3 表格（`tbl[1]`，9 个 cell，CJK 表头 `表头一/二/三` 与
 可编辑数据 cell `单元格2-1..3-3`）、一张真实 PNG 与一张真实 JPEG，以及两个
@@ -1250,8 +1338,8 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
   --target native
 ```
 
-native 测试门禁结果为 **280 passed / 0 failed**（含 MoSlide M5 演示/动画/
-切换覆盖）。MoWrite M4 新增覆盖包括：
+native 测试门禁结果为 **303 passed / 0 failed**（含 MoSlide M5 演示/动画/
+切换与 MoSheet M5 查找/排序/筛选覆盖）。MoWrite M4 新增覆盖包括：
 4×4 fixture DTO、grid 宽度/行高/两处 merge/covered 映射、既有底纹/边框/
 对齐与 M2/M3 内容共存；坏表格列数不一致时保留诊断/可渲染文档并拒绝结构
 编辑；增删行列（含穿过竖合并、删除合并 origin 行、删除列收缩跨度）、
@@ -1261,7 +1349,15 @@ AppendText、非矩形拒绝、拆分、covered cell 只读；底纹/四边边�
 逐字节保持、两张 media、六条 header/footer、两个显式 break、A4 页面设置
 保持与二次 save/reopen 稳定；app 侧 cell/table 选择、pending CJK 编辑提交、
 结构/格式命令 undo/redo 与 55 次修改后 50 步上限；native PDF 3 页 A4、
-合并/底纹/列宽/行高后的表格文本与真实 PNG/JPEG 证据。MoSheet M4 新增覆盖包括：
+合并/底纹/列宽/行高后的表格文本与真实 PNG/JPEG 证据。MoSheet M5 新增覆盖包括：
+find next/previous 的行优先顺序与 wrap、大小写/整格/选区范围/公式文本
+区分、替换当前与全部、数值类型/style/数字格式/验证/批注保留、公式跳过
+与合法公式替换后的重算/保存重开、排序升/降序、数字/文本/CJK/布尔/空白
+稳定顺序、表头保护、style id/数字格式搬移、公式/合并/验证/批注范围拒绝且
+原数据不变、单行/单列/key 越界错误、筛选唯一值与出现次数、筛选不 dirty/
+不进 undo、隐藏行选择/编辑隔离、查找命中隐藏行自动清除筛选、切换 sheet
+清理视图状态、筛选后排序/替换、保存重开后 M3/M4 结构保留、50 步历史上限、
+app 三标签与默认 MoSlide 回归。MoSheet M4 新增覆盖包括：
 merge range 读取/origin 文本/covered 命中与只读、单 cell/冲突/非空拒绝、
 merge/unmerge/undo/redo/save-reopen、merge 与 chart anchor 重叠时 chart/
 CF/freeze 保持、covered-cell 批注跨 merge/unmerge 保留、inline list 解析
@@ -1599,6 +1695,43 @@ anchor 后用两个 `Shift+ArrowUp` 和三个 `Shift+ArrowLeft` 扩展到 `A3:D5
 交付证据见 [`docs/evidence/mosheet-m2.json`](docs/evidence/mosheet-m2.json)。
 产物 SHA-256 为
 `3c8c9ef714b913e402cfa8a0a02cc8bbfce7bc93ad469334846d561b9e9ae27d`。
+
+MoSheet M5：
+
+```sh
+ROOT="$PWD"
+CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+M4CACHE="/home/chuang/orca/workspaces/mooffice/mooffice-sheet-m4/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+export MOUI_SKIA_SKIA_INCLUDE="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package"
+export MOUI_SKIA_SKIA_LIB_DIR="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64"
+export MOUI_SKIA_STUB_LIB="$M4CACHE/stub-build/linux-skia-392403-10-297/libmoui_skia_stub.a"
+export MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0
+export MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm'
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+export LIBRARY_PATH=/tmp/mooffice-vulkan-dev
+unset MOUI_SKIA_DISABLE_PREBUILD_SKIA
+moui agent screenshot --project "$ROOT" --app tools/screenshot_mosheet_m5 \
+  --out "$ROOT/docs/images/mosheet-m5.png" \
+  --width 1440 --height 960 --scale 1.5 --json
+```
+
+本机复用已校验的 Skia release/stub 与本地 `libvulkan.so` 链接别名，offscreen
+路径成功生成 `docs/images/mosheet-m5.png`（2160×1440，`renderer=skia`，
+`diagnostics=[]`），重复运行 SHA-256 相同。截图 app 通过公开 `Msg`/`update`
+加载 `fixtures/mooffice-sheet-m5.xlsx`，将真实 `A1:D5` 表按 B 列升序排序，
+查找 `苹果派` 并命中 F6，再 reselect 后按 A 列保留 `华东`、隐藏 3 行并展开
+筛选下拉；没有占位图或截图专用数据。Eng OCR 仅能稳定识别 `A1:D5` 与
+`ALPHA`（容器无 chi_sim），CJK 可见性由真实 DTO/fixture 与像素检查共同
+验证。像素检查确认 F6 命中黄 `(255,238,192)` 4280 px、
+selection 蓝 `(223,236,252)` 67976 px、表头 `#1F5489`/`#1F4E79`
+28347/29530 px，inspector 确认 `列 A ▾`…`列 D ▾` 下拉可见。原始 JSON 见
+[`docs/evidence/mosheet-m5-screenshot-skia.json`](docs/evidence/mosheet-m5-screenshot-skia.json)，
+尺寸/SHA-256/像素/OCR/命令检查见
+[`docs/evidence/mosheet-m5-screenshot-checks.txt`](docs/evidence/mosheet-m5-screenshot-checks.txt)，
+交付证据见 [`docs/evidence/mosheet-m5.json`](docs/evidence/mosheet-m5.json)。
+产物 SHA-256 为
+`2172b4b2840531668122496ac4595780ff0da42e865a04c540f2554c15305f14`。
 
 MoSheet M4：
 
@@ -1976,10 +2109,18 @@ full-fidelity XLSX 编辑。
   结构编辑都会重新分页，页面切换不重建文档；未映射回源段落的 glyph run 不
   高亮、不伪造归属。上游 `DocxError` 会转成可读状态栏错误，不吞掉；表格 cell/
   结构/格式编辑与未知 ZIP part 的保留有逐字节测试，但不声明完整 DOCX fidelity。
-- MoSheet（M1/M2/M3/M4）只支持单个矩形范围；不实现多范围选择、行列批量
+- MoSheet（M1/M2/M3/M4/M5）只支持单个矩形范围；不实现多范围选择、行列批量
   resize、行列插入删除、自动列宽、pivot table 或完整格式对话框。M3 已增加
-  图表、条件格式与冻结窗格，M4 增加矩形合并、inline list 验证与纯文本批注；
+  图表、条件格式与冻结窗格，M4 增加矩形合并、inline list 验证与纯文本批注，
+  M5 增加查找替换、纯值矩形排序与表头视图筛选；
   `A10:C10` 等已有 merge 会按真实范围参与命中与绘制，不再伪装成普通 cell。
+- MoSheet M5 筛选是当前会话的纯视图状态：不写 XLSX `autoFilter`/hidden
+  行、不 dirty、不进 undo，清除/切换列/切换 sheet/切换文档后恢复所有行；
+  不承诺持久化筛选条件。排序只承诺纯值矩形范围，范围含公式/合并/验证/
+  批注时明确拒绝；不翻译相对公式引用，也不排序这些结构。替换公式默认
+  跳过，只有“含公式”且替换值为合法公式文本时才写回；替换全部为同步
+  命令并返回计数/诊断，不提供逐格进度条。无原生文件对话框、打印/PDF、
+  协作或实时预览。
 - MoSheet M4 合并只支持当前矩形选区且拒绝单 cell、嵌套/重叠与跨表 merge；
   合并前要求除 origin 外无 covered 非空 cell，取消合并要求选区完整覆盖已有
   merge，隐藏 covered cell 仍有内容时拒绝暴露。已存在的不支持 merge 保留
@@ -2046,7 +2187,7 @@ full-fidelity XLSX 编辑。
 GitHub Actions 在 push/PR 上安装 pinned MoonBit 工具链，设置
 `MOUI_SKIA_DISABLE_PREBUILD_SKIA=1`，依次运行 native `moon check --deny-warn`、
 wasm-gc check、八个 headless 包的 native `moon test`（含
-`moui-mbt/mooffice_pdf_export`，本 PR 为 280 个测试）与
+`moui-mbt/mooffice_pdf_export`，本 PR 为 303 个测试）与
 `moon fmt --check`。工作流沿用 M0/M1 的既有 CI 并扩展测试包；CI 不打开
 原生窗口、不运行 offscreen Skia 截图。Linux runner 会安装
 Wayland/X11/headless window build 依赖；真实
@@ -2055,18 +2196,17 @@ Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测�
 
 ## English Summary
 
-MoOffice is a MoonBit office suite built on MoUI. MoSlide M0-M4, MoSheet
-M0-M4, and MoWrite M0-M4 are merged on `main`: MoWrite M4 by PR #15 at
+MoOffice is a MoonBit office suite built on MoUI. MoSlide M0-M5, MoSheet
+M0-M4, and MoWrite M0-M4 are merged on `main`: MoSlide M5 by PR #16 at
+`6b48d54a00e8881ffbdfb0eaf8e84f392ea75893`, MoWrite M4 by PR #15 at
 `8c6da1de4171310c2a698e21734568daff221d99`, MoSheet M4 by PR #14 at
 `86bde2592346da9e69c868804798ba07fcdc1a55`, MoSlide M4 by PR #13 at
 `ea0d20113da4bfa6303729ff744cec73da9d7575`, and MoWrite M3 by PR #12 at
 `bb9e0df85ed00df87f365a4d04c56859bd7c6385`. The current baseline is
-`main@8c6da1de`, and the default startup remains MoSlide. The
-`wzzc-dev/mooffice-moslide-m5` PR delivers **MoSlide M5** in the same shell:
-a DTO-only presentation state machine, full-window chrome-free playback,
-real-clock typed entrance/slide transitions, keyboard/black-screen/notes/
-page/timer controls, native fullscreen with windowed fallback, and Skia
-evidence.
+`main@6b48d54a`, and the default startup remains MoSlide. The
+`wzzc-dev/mooffice-sheet-m5` PR delivers **MoSheet M5** in the same shell:
+find/replace, pure-value rectangle sort, and header view filtering with real
+XLSX round-trip, 50-step bounded history, and Skia evidence.
 
 MoSlide M5 consumes only MoOffice slide/animation/transition/notes DTOs.
 On Click, With Previous, and After Previous are grouped into real cues;
@@ -2103,6 +2243,47 @@ styles. PDF export keeps the non-chart deck working and returns a precise
 partial PDF. Animation XML is typed and editable since M4, and M5 plays the
 typed timeline in presentation mode.
 
+MoSheet M5 keeps `engines/xlsx` as the only package importing `@mbtexcel` and
+adds `MoFindOptions`/`MoFindResult`/`MoReplaceSummary`/`MoSortSpec`/
+`MoFilterValue`/`MoFilterState` as MoOffice-owned DTOs. Find searches display
+text by default and raw formula text only with `include_formulas`, starting
+at the active cell in row-major order with wrap; next/previous, case,
+whole-cell, selection/current-sheet scope, and clear display/formula
+diagnostics are covered. Replace preserves number type when the replacement
+is numeric, otherwise writes text, and keeps the target style id, number
+format, validation, and comment. Formula cells are skipped unless formula
+search is enabled and the replacement is legal `=` formula text; a
+display-only formula hit is explicitly non-replaceable. Replace current/all
+use one bounded snapshot each and recalculate through the real M2 engine.
+
+Sort accepts a rectangular pure-value range with an optional fixed header.
+It moves typed values, style ids, number formats, and blanks; ascending order
+is numbers -> text -> booleans -> blanks, descending reverses it, and ties
+use the original row index so equal keys stay stable. Formula, merge,
+validation, and comment overlaps are rejected before mutation; single-row/
+single-column, out-of-bounds, and out-of-range key errors are readable. A
+successful sort is one 50-step-bounded undo snapshot and survives save/
+reopen. Filtering is a view state: unique display values/counts cover text,
+number, boolean, and blank; applying hides nonmatching data rows while
+keeping the header, clearing restores all rows, and hidden rows are not
+selectable/editable. Find on a hidden row clears the filter and jumps to the
+visible hit; sheet/document switches clear the view. Filter never enters the
+document, dirty, undo, XLSX `autoFilter`, or hidden-row properties.
+
+The checked-in `fixtures/mooffice-sheet-m5.xlsx` has six sheets, activates
+`M5 查找排序筛选`, and keeps the M3/M4 evidence beside the M5 `A1:D5` CJK
+table, `F1:H6` find area, and `H6=UPPER(F2)` formula. The real 2160x1440
+Skia capture has `renderer=skia`, `diagnostics=[]`, SHA-256
+`2172b4b2840531668122496ac4595780ff0da42e865a04c540f2554c15305f14`, and
+shows the F6 find highlight, sorted table, active filter with three hidden
+rows, filter picker, CJK grid, and status line. The eight-package native gate
+passes 303/303 tests; `moon check --deny-warn` for native/wasm-gc and
+`moon fmt --check` pass. Known limits are view-only filters (not persisted),
+pure-value rectangle sort only (no formula-reference translation or
+structural sort), formula replacement only for legal formula text, no
+per-cell progress UI for replace-all, and native-only XLSX I/O under
+wasm-gc.
+
 MoSheet M4 keeps `engines/xlsx` as the only package importing `@mbtexcel` and
 exposes `MoMergedRange`, `MoDataValidation`, and `MoCellComment` beside the
 existing cell/chart/CF/freeze DTOs. Merge ranges come from real
@@ -2132,8 +2313,9 @@ M3 chart/CF/freeze state; the 2160x1440 Skia capture has
 Known limits are non-overlapping rectangular merge only, no nested/cross-sheet
 merge, inline-list validation only (the dependency reads `show_drop_down`
 back as false), and classic plain-text comments only, with no
-replies/threads/rich text/images/author management. MoSlide M0-M4, MoSheet
-M0-M4, and MoWrite M0-M4 remain regression-covered.
+replies/threads/rich text/images/author management. MoSlide M0-M5, MoSheet
+M0-M4, and MoWrite M0-M4 remain regression-covered; this branch adds M5
+find/sort/filter coverage.
 
 MoSheet M3 keeps `engines/xlsx` as the only package importing `@mbtexcel`,
 `@mbtexcel/inspect`, or upstream `@xlsx` types. `Worksheet::charts()` provides
@@ -2261,7 +2443,7 @@ geometry, table-cell selection and run-level text/format editing with splice
 save/reopen, real embedded PNG/JPEG rendering with byte-for-byte media and
 relationship preservation, and native-only full-document PDF export.
 
-The eight-package native headless gate passes 280/280 tests; native and
+The eight-package native headless gate passes 303/303 tests; native and
 wasm-gc `moon check --deny-warn` and `moon fmt --check` pass. The real
 2160x1440 MoSheet M3 offscreen Skia capture has `renderer=skia`,
 `diagnostics=[]`, and SHA-256
@@ -2296,7 +2478,10 @@ split panes, and no native XLSX I/O under wasm-gc, native file dialog, print,
 or PDF; MoSheet M4 limits are rectangular non-overlapping merge only, no
 nested/cross-sheet merge, inline-list validation only (with upstream
 `show_drop_down=false` readback), and classic plain-text comments only with no
-replies/threads/rich text/images/author management; MoSlide M3 limits remain
+replies/threads/rich text/images/author management; MoSheet M5 limits are
+view-only non-persisted filtering, pure-value rectangle sorting only (no
+formula-reference translation or structural sort), formula replacement only
+for legal formula text, and no per-cell progress UI for replace-all; MoSlide M3 limits remain
 bar/line/pie, chart rebuild style reset,
 graphic-frame PDF unsupported; M4 added typed, editable entrance animations
 and M5 plays them in presentation; MoWrite M2
@@ -2305,7 +2490,7 @@ no full DOCX/PDF fidelity; MoWrite M4 limits are no nested-table structural
 editing, non-rectangular/cross-table merge, complex/theme/diagonal borders,
 in-cell charts/formulas/form fields, image insertion/replacement/crop,
 footnotes/endnotes, columns, multi-section editing, rich header/footer fields,
-or exact row-height layout. MoSlide M0-M4, MoSheet M0-M4, and MoWrite M0-M4
-remain regression-covered, and MoWrite M4 is covered by the same 280-test
-gate. The PR is open for owner review and must not be merged by
+or exact row-height layout. MoSlide M0-M5, MoSheet M0-M4, and MoWrite M0-M4
+remain regression-covered, and MoSheet M5/MoWrite M4 are covered by the same
+303-test gate. The PR is open for owner review and must not be merged by
 the worker.

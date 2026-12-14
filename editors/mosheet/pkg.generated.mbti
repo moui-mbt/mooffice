@@ -47,7 +47,7 @@ pub fn draw_chart_dto(@common.PaintContext, @mooffice_xlsx.MoSheetChart, @core.R
 
 pub fn draw_sheet(@common.PaintContext, @mooffice_xlsx.MoWorkbook, Int32, Int32, Int32, GridViewport, @core.Rect) -> Unit
 
-pub fn draw_sheet_with(@common.PaintContext, @mooffice_xlsx.MoWorkbook, Int32, Int32, Int32, Int32, Int32, GridViewport, @core.Rect, resize_hover? : SheetResizeHit?, selected_chart? : Int32?) -> Unit
+pub fn draw_sheet_with(@common.PaintContext, @mooffice_xlsx.MoWorkbook, Int32, Int32, Int32, Int32, Int32, GridViewport, @core.Rect, resize_hover? : SheetResizeHit?, selected_chart? : Int32?, hidden_rows? : Array[Int32], find_hits? : Array[@mooffice_xlsx.MoCellAddress]) -> Unit
 
 pub fn ensure_visible(GridViewport, Int32, Int32, Int32, Int32) -> (Double, Double)
 

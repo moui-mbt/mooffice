@@ -1,0 +1,80 @@
+MoSheet M5 screenshot checks
+
+Artifact: docs/images/mosheet-m5.png
+Geometry: 2160x1440 RGBA PNG, 8-bit sRGB, non-interlaced
+SHA-256: 2172b4b2840531668122496ac4595780ff0da42e865a04c540f2554c15305f14
+Renderer (from raw JSON): skia
+Diagnostics (from raw JSON): []
+Raw response: docs/evidence/mosheet-m5-screenshot-skia.json
+
+Capture uses a 1440x960 logical viewport at scale 1.5, producing the required
+2160x1440 offscreen Skia artifact. The screenshot app seeds the final state
+only through public Msg/update:
+
+  fixtures/mooffice-sheet-m5.xlsx -> active sixth sheet "M5 查找排序筛选"
+  select A1:D5 -> open sort -> key column B -> ascending -> apply sort
+  open find -> query 苹果派 -> replacement 橘子 -> FindNext twice (F5 then F6)
+  reselect A1:D5 -> open filter -> column A
+  uncheck 华南/华北/西南 (keep 华东) -> apply -> open the filter picker
+
+The sort row therefore shows the real A1:D5 / column B / ascending state, the
+find panel keeps the F6 CJK hit highlighted, and the filter view keeps the
+header plus the 华东 data row visible while hiding the other three data rows.
+No screenshot-only drawing, placeholder image, or fabricated workbook data is
+used.
+
+Pixel checks (exact RGB equality, Pillow on the checked-in PNG):
+  - find-hit yellow rgba(1.0,0.78,0.18,0.30) -> RGB (255,238,192):
+    4280 exact pixels, bbox x=1049..1236, y=856..881. This is the F6 hit.
+  - selected A1:D5 range blue (223,236,252): 67976 exact pixels,
+    bbox x=353..948, y=697..851.
+  - M5 source-table header navy (31,84,137): 28347 exact pixels,
+    bbox x=353..948, y=680..733.
+  - find-area header navy (31,78,121): 29530 exact pixels,
+    bbox x=1047..1622, y=678..733.
+  - M5 bar background (240,237,255): 131136 exact pixels,
+    bbox x=0..2159, y=408..473.
+  - M5 panel background (247,245,255): 250450 exact pixels,
+    bbox x=0..2159, y=474..638.
+
+Offscreen inspector check:
+  `moui agent inspect --project "$ROOT" --app tools/screenshot_mosheet_m5
+   --width 1440 --height 960 --scale 1.5 --json --compact`
+  returned ok=true and the filter picker semantics contains exact labels
+  `列 A ▾`, `列 B ▾`, `列 C ▾`, and `列 D ▾`. The visible M5 panel therefore
+  contains the filter dropdown while the active filter and CJK table remain
+  visible. The inspector path reported four renderer warnings about opacity/
+  transform scope balancing during the popup animation (`pop did not match
+  active opacity scope`, two open opacity scopes and one open transform
+  scope); these are inspector-only warnings, while the screenshot tool's raw
+  JSON diagnostics are [].
+
+Tesseract OCR (`eng`, psm 6; the container has no chi_sim traineddata, so CJK
+characters are noisy and are not used as proof of text):
+  sort row: `... A1:D5 - 5B - ...`
+  grid:     `... Al PHA` and `M5: Al:D5 ...`
+  The OCR still sees the A1:D5 range and the formula display ALPHA in the real
+  grid; CJK labels are visually present but OCR output is garbled because the
+  Chinese model is unavailable.
+
+Re-running the exact capture to /tmp/mosheet-m5-rerun.png produced the same
+SHA-256 and a byte-identical PNG. This is a real offscreen Skia render, not a
+mocked or copied image. CI does not run this command because the GitHub runner
+does not install the full Skia/Vulkan link toolchain.
+
+Capture command:
+  ROOT="$PWD"
+  CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+  M4CACHE="/home/chuang/orca/workspaces/mooffice/mooffice-sheet-m4/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+  export MOUI_SKIA_SKIA_INCLUDE="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package"
+  export MOUI_SKIA_SKIA_LIB_DIR="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64"
+  export MOUI_SKIA_STUB_LIB="$M4CACHE/stub-build/linux-skia-392403-10-297/libmoui_skia_stub.a"
+  export MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0
+  export MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm'
+  mkdir -p /tmp/mooffice-vulkan-dev
+  ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+  export LIBRARY_PATH=/tmp/mooffice-vulkan-dev
+  unset MOUI_SKIA_DISABLE_PREBUILD_SKIA
+  moui agent screenshot --project "$ROOT" --app tools/screenshot_mosheet_m5 \
+    --out "$ROOT/docs/images/mosheet-m5.png" \
+    --width 1440 --height 960 --scale 1.5 --json

@@ -1001,6 +1001,7 @@ fn draw_headers_with(
   range_last_row : Int32,
   range_last_col : Int32,
   resize_hover~ : SheetResizeHit? = None,
+  hidden_rows~ : Array[Int32] = [],
 ) -> Unit {
   let header_bg = @core.Color::rgba(r=0.94, g=0.96, b=0.98)
   let selected_bg = @core.Color::rgba(r=0.80, g=0.90, b=1.0)
@@ -1062,18 +1063,20 @@ fn draw_headers_with(
   }
   let mut row = first_row
   while row <= last_row {
-    let rect = cell_rect_frozen(metrics, viewport, sheet, row, 1)
-    if row >= range_first_row && row <= range_last_row {
-      @views.fill_rect(
-        ctx,
-        @core.Rect::new(
-          x=frame.origin.x,
-          y=frame.origin.y + rect.origin.y,
-          width=header_width_px,
-          height=rect.size.height,
-        ),
-        selected_bg,
-      )
+    if !hidden_rows.contains(row) {
+      let rect = cell_rect_frozen(metrics, viewport, sheet, row, 1)
+      if row >= range_first_row && row <= range_last_row {
+        @views.fill_rect(
+          ctx,
+          @core.Rect::new(
+            x=frame.origin.x,
+            y=frame.origin.y + rect.origin.y,
+            width=header_width_px,
+            height=rect.size.height,
+          ),
+          selected_bg,
+        )
+      }
     }
     row = row + 1
   }
@@ -1105,25 +1108,27 @@ fn draw_headers_with(
   }
   row = first_row
   while row <= last_row {
-    let rect = cell_rect_frozen(metrics, viewport, sheet, row, 1)
-    let y = frame.origin.y + rect.origin.y
-    if y >= frame.origin.y + header_height_px - 1.0 &&
-      y < frame.origin.y + viewport.height {
-      @views.draw_text(
-        ctx,
-        @core.TextRun::new(
-          text=row.to_string(),
-          frame=@core.Rect::new(
-            x=frame.origin.x + 2.0,
-            y~,
-            width=header_width_px - 4.0,
-            height=rect.size.height,
+    if !hidden_rows.contains(row) {
+      let rect = cell_rect_frozen(metrics, viewport, sheet, row, 1)
+      let y = frame.origin.y + rect.origin.y
+      if y >= frame.origin.y + header_height_px - 1.0 &&
+        y < frame.origin.y + viewport.height {
+        @views.draw_text(
+          ctx,
+          @core.TextRun::new(
+            text=row.to_string(),
+            frame=@core.Rect::new(
+              x=frame.origin.x + 2.0,
+              y~,
+              width=header_width_px - 4.0,
+              height=rect.size.height,
+            ),
+            font~,
+            color=header_fg,
+            align=@core.TextAlign::TextEnd,
           ),
-          font~,
-          color=header_fg,
-          align=@core.TextAlign::TextEnd,
-        ),
-      )
+        )
+      }
     }
     row = row + 1
   }
@@ -1411,6 +1416,8 @@ pub fn draw_sheet_with(
   frame : @core.Rect,
   resize_hover~ : SheetResizeHit? = None,
   selected_chart~ : Int32? = None,
+  hidden_rows~ : Array[Int32] = [],
+  find_hits~ : Array[@engine.MoCellAddress] = [],
 ) -> Unit {
   @views.fill_rect(ctx, frame, @core.Color::rgba(r=0.985, g=0.99, b=1.0))
   let sheet = workbook.sheet_at(sheet_index) catch { _ => return () }
@@ -1441,7 +1448,7 @@ pub fn draw_sheet_with(
     @views.push_clip(ctx, scroll_area)
     let mut row = first_row
     while row <= last_row {
-      if row > frozen_rows {
+      if row > frozen_rows && !hidden_rows.contains(row) {
         let mut col = first_col
         while col <= last_col {
           if col > frozen_cols {
@@ -1457,13 +1464,13 @@ pub fn draw_sheet_with(
   @views.push_clip(ctx, content)
   let mut row = first_row
   while row <= last_row {
-    if row <= frozen_rows {
+    if row <= frozen_rows && !hidden_rows.contains(row) {
       let mut col = first_col
       while col <= last_col {
         draw_sheet_cell_at(ctx, sheet, metrics, viewport, frame, row, col)
         col = col + 1
       }
-    } else if frozen_cols > 0 {
+    } else if frozen_cols > 0 && !hidden_rows.contains(row) {
       let mut col = first_col
       while col <= last_col && col <= frozen_cols {
         draw_sheet_cell_at(ctx, sheet, metrics, viewport, frame, row, col)
@@ -1498,6 +1505,38 @@ pub fn draw_sheet_with(
     @views.push_clip(ctx, chart_clip)
     draw_chart_dto(ctx, chart, rect, viewport.zoom, selected)
     @views.pop_clip(ctx)
+  }
+  for hit in find_hits {
+    if hit.row >= first_row &&
+      hit.row <= last_row &&
+      hit.col >= first_col &&
+      hit.col <= last_col &&
+      !hidden_rows.contains(hit.row) {
+      let hit_rect = cell_rect_frozen(
+        metrics,
+        viewport,
+        sheet,
+        hit.row,
+        hit.col,
+      )
+      let rect = @core.Rect::new(
+        x=frame.origin.x + hit_rect.origin.x,
+        y=frame.origin.y + hit_rect.origin.y,
+        width=hit_rect.size.width,
+        height=hit_rect.size.height,
+      )
+      @views.fill_rect(
+        ctx,
+        rect,
+        @core.Color::rgba(r=1.0, g=0.78, b=0.18, a=0.30),
+      )
+      @views.stroke_rect(
+        ctx,
+        rect,
+        @core.Color::rgba(r=0.94, g=0.52, b=0.06, a=0.95),
+        1.5,
+      )
+    }
   }
   let (range_first_row, range_first_col, range_last_row, range_last_col) = range_bounds(
     anchor_row, anchor_col, active_row, active_col,
@@ -1582,6 +1621,7 @@ pub fn draw_sheet_with(
     range_last_row,
     range_last_col,
     resize_hover~,
+    hidden_rows~,
   )
   if frozen_rows > 0 {
     @views.fill_rect(

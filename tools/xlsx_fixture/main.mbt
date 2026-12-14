@@ -58,4 +58,20 @@ fn main {
   println(
     "wrote fixtures/mooffice-sheet-m4.xlsx (\{sheet_m4_bytes.length()} bytes)",
   )
+  let sheet_m5_bytes = @engine.sheet_m5_fixture_bytes() catch {
+    error => {
+      println("MoSheet M5 fixture generation failed: " + error.to_string())
+      return
+    }
+  }
+  @fs.write_bytes_to_file(
+    "fixtures/mooffice-sheet-m5.xlsx",
+    Bytes::from_array(sheet_m5_bytes[:]),
+  ) catch {
+    @fs.IOError(message) =>
+      println("MoSheet M5 fixture write failed: " + message)
+  }
+  println(
+    "wrote fixtures/mooffice-sheet-m5.xlsx (\{sheet_m5_bytes.length()} bytes)",
+  )
 }

@@ -218,6 +218,59 @@ pub(all) enum MoDataValidationKind {
 pub fn MoDataValidationKind::label(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct MoFilterState {
+  header_row : Int32
+  column : Int32
+  allowed_values : Array[String]
+  matching_rows : Array[Int32]
+  hidden_rows : Array[Int32]
+  active : Bool
+  diagnostic : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoFilterValue {
+  display_text : String
+  value_type : MoFilterValueKind
+  unique_count : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoFilterValueKind {
+  FilterText
+  FilterNumber
+  FilterBool
+  FilterBlank
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoFindOptions {
+  query : String
+  replacement : String
+  match_case : Bool
+  whole_cell : Bool
+  scope : MoFindScope
+  include_formulas : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoFindResult {
+  address : MoCellAddress
+  match_text : String
+  display_text : String
+  formula_text : String?
+  is_formula : Bool
+  replaceable : Bool
+  diagnostic : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoFindScope {
+  FindCurrentSheet
+  FindCurrentSelection(MoCellRange)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct MoFreezePanes {
   frozen_rows : Int32
   frozen_cols : Int32
@@ -282,6 +335,14 @@ pub(all) struct MoRecalcInfo {
   limit : Int32
 }
 pub fn MoRecalcInfo::message(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoReplaceSummary {
+  matched_count : Int32
+  replaced_count : Int32
+  skipped_count : Int32
+  diagnostic : String?
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoSheet {
@@ -369,6 +430,20 @@ pub(all) struct MoSheetChartSeries {
 pub fn MoSheetChartSeries::value_at(Self, Int32) -> Double?
 
 #derive(Eq, @debug.Debug)
+pub(all) struct MoSortSpec {
+  range : MoCellRange
+  key_col : Int32
+  ascending : Bool
+  has_header : Bool
+  type_ordering : MoSortTypeOrder
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoSortTypeOrder {
+  SortNumbersTextBoolBlank
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum MoStyleEdit {
   Bold(Bool)
   Italic(Bool)
@@ -398,6 +473,7 @@ pub fn MoWorkbook::add_cell_comment(Self, Int32, Int32, Int32, String, String) -
 pub fn MoWorkbook::add_sheet(Self, String) -> Int32 raise MoXlsxError
 pub fn MoWorkbook::add_sheet_default(Self) -> Int32 raise MoXlsxError
 pub fn MoWorkbook::apply_list_validation(Self, Int32, Int32, Int32, Int32, Int32, Array[String], Bool) -> Unit raise MoXlsxError
+pub fn MoWorkbook::build_filter_state(Self, Int32, Int32, Int32, Int32, Int32, Array[String]) -> MoFilterState raise MoXlsxError
 pub fn MoWorkbook::cell_at(Self, Int32, Int32, Int32) -> MoCell?
 pub fn MoWorkbook::cell_style_at(Self, Int32, Int32, Int32) -> MoCellStyle
 pub fn MoWorkbook::cell_value_at(Self, Int32, Int32, Int32) -> MoCellValue
@@ -410,6 +486,10 @@ pub fn MoWorkbook::delete_cell_comment(Self, Int32, Int32, Int32) -> Unit raise 
 pub fn MoWorkbook::delete_chart_at(Self, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::delete_sheet(Self, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::demo() -> Self raise MoXlsxError
+pub fn MoWorkbook::filter_values(Self, Int32, Int32, Int32, Int32, Int32) -> Array[MoFilterValue] raise MoXlsxError
+pub fn MoWorkbook::find_all(Self, Int32, MoFindOptions) -> Array[MoFindResult] raise MoXlsxError
+pub fn MoWorkbook::find_next(Self, Int32, MoFindOptions, Int32, Int32) -> MoFindResult? raise MoXlsxError
+pub fn MoWorkbook::find_previous(Self, Int32, MoFindOptions, Int32, Int32) -> MoFindResult? raise MoXlsxError
 pub fn MoWorkbook::insert_chart_from_selection(Self, Int32, MoSheetChartKind, Int32, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::load(FixedArray[Byte]) -> Self raise MoXlsxError
 pub fn MoWorkbook::load_path(String) -> Self raise MoXlsxError
@@ -418,6 +498,8 @@ pub fn MoWorkbook::recalc_info(Self) -> MoRecalcInfo
 pub fn MoWorkbook::recalculate_all(Self) -> MoRecalcInfo
 pub fn MoWorkbook::recalculate_with_limit(Self, Int32) -> MoRecalcInfo
 pub fn MoWorkbook::rename_sheet(Self, Int32, String) -> Unit raise MoXlsxError
+pub fn MoWorkbook::replace_all(Self, Int32, MoFindOptions) -> MoReplaceSummary raise MoXlsxError
+pub fn MoWorkbook::replace_at(Self, Int32, MoFindOptions, Int32, Int32) -> MoReplaceSummary raise MoXlsxError
 pub fn MoWorkbook::replace_cell_comment(Self, Int32, Int32, Int32, String, String) -> Unit raise MoXlsxError
 pub fn MoWorkbook::row_height(Self, Int32, Int32) -> Double raise MoXlsxError
 pub fn MoWorkbook::save(Self) -> FixedArray[Byte] raise MoXlsxError
@@ -438,6 +520,7 @@ pub fn MoWorkbook::sheet_count(Self) -> Int32
 pub fn MoWorkbook::sheet_name_in_formulas(Self, String) -> Bool
 pub fn MoWorkbook::sheet_names(Self) -> Array[String]
 pub fn MoWorkbook::sheets(Self) -> Array[MoSheet]
+pub fn MoWorkbook::sort_range(Self, Int32, MoSortSpec) -> Int32 raise MoXlsxError
 pub fn MoWorkbook::unmerge_range(Self, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 
 // Type aliases
