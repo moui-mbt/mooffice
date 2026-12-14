@@ -561,6 +561,9 @@ pub fn draw_page(
   selected_cell : WriteCellHit?,
   viewport : WritePageViewport,
   frame : @core.Rect,
+  find_paragraph~ : Int32? = None,
+  find_run_start~ : Int32? = None,
+  find_run_end~ : Int32? = None,
 ) -> Unit {
   @views.fill_rect(ctx, frame, @core.Color::rgba(r=0.86, g=0.89, b=0.93))
   let page = match doc.page_at(page_index) {
@@ -672,6 +675,41 @@ pub fn draw_page(
                   2.0,
                 )
               }
+            }
+          _ => ()
+        }
+      }
+    None => ()
+  }
+  match find_paragraph {
+    Some(find_index) =>
+      for item in page.items {
+        match item {
+          @engine.MoDocPageItem::Text(text) =>
+            if text.paragraph_index == Some(find_index) &&
+              (match (find_run_start, find_run_end, text.run_index) {
+                (Some(start), Some(end), Some(run)) if start >= 0 && end >= 0 =>
+                  run >= start && run <= end
+                _ => true
+              }) {
+              let rect = text_rect(text, scale, origin_x, origin_y)
+              let highlight = @core.Rect::new(
+                x=rect.origin.x - 3.0,
+                y=rect.origin.y - 2.0,
+                width=rect.size.width + 6.0,
+                height=rect.size.height + 4.0,
+              )
+              @views.fill_rect(
+                ctx,
+                highlight,
+                @core.Color::rgba(r=0.13, g=0.55, b=0.88, a=0.32),
+              )
+              @views.stroke_rect(
+                ctx,
+                highlight,
+                @core.Color::rgba(r=0.05, g=0.38, b=0.72, a=0.95),
+                2.0,
+              )
             }
           _ => ()
         }

@@ -231,6 +231,20 @@ priv struct WriteState {
   merge_anchor_row : Int32?
   merge_anchor_col : Int32?
   merge_policy : @docx_engine.MoDocMergeContentPolicy
+  m5_find_open : Bool
+  m5_find_query : String
+  m5_find_replacement : String
+  m5_find_match_case : Bool
+  m5_find_whole_word : Bool
+  m5_find_scope_selection : Bool
+  m5_find_include_tables : Bool
+  m5_find_hits : Array[@docx_engine.MoWriteFindHit]
+  m5_find_current : Int32
+  m5_replace_count : Int32
+  m5_find_status : String
+  m5_find_error : String?
+  m5_stats_open : Bool
+  m5_page_jump_draft : String
 }
 
 ///|
@@ -334,6 +348,7 @@ pub(all) enum Msg {
   LoadWriteDemo
   LoadWriteM3Demo
   LoadWriteM4Demo
+  LoadWriteM5Demo
   LoadWriteBytes(Bytes)
   SwitchDocument(DocKind)
   ToggleUiDetails
@@ -471,6 +486,20 @@ pub(all) enum Msg {
   WriteClearCellBorders
   WriteSetCellHorizontalAlignment(@docx_engine.MoDocAlign)
   WriteSetCellVerticalAlignment(@docx_engine.MoDocVerticalAlign)
+  ToggleWriteFindPanel
+  ToggleWriteStatsPanel
+  WriteFindQueryChanged(String)
+  WriteFindReplacementChanged(String)
+  WriteToggleFindMatchCase
+  WriteToggleFindWholeWord
+  WriteToggleFindScopeSelection
+  WriteToggleFindIncludeTables
+  WriteFindNext
+  WriteFindPrevious
+  WriteReplaceCurrent
+  WriteReplaceAll
+  WritePageJumpDraftChanged(String)
+  WriteJumpPage
   StartCellEdit
   CellDraftChanged(String)
   CommitCell
@@ -694,6 +723,20 @@ fn empty_write_state() -> WriteState {
     merge_anchor_row: None,
     merge_anchor_col: None,
     merge_policy: @docx_engine.MoDocMergeContentPolicy::KeepOrigin,
+    m5_find_open: false,
+    m5_find_query: "",
+    m5_find_replacement: "",
+    m5_find_match_case: false,
+    m5_find_whole_word: false,
+    m5_find_scope_selection: false,
+    m5_find_include_tables: true,
+    m5_find_hits: [],
+    m5_find_current: -1,
+    m5_replace_count: 0,
+    m5_find_status: "查找面板已关闭",
+    m5_find_error: None,
+    m5_stats_open: false,
+    m5_page_jump_draft: "1",
   }
 }
 
@@ -1241,6 +1284,36 @@ fn Model::load_write_m4_demo(self : Model) -> Model {
         "",
         default_write_save_path(),
         "已加载 MoWrite M4 演示（表格结构/格式）",
+      )
+    Err(message) => write_demo_error(self, message)
+  }
+}
+
+///|
+#cfg(target="native")
+fn write_m5_demo_result() -> Result[@docx_engine.MoDoc, String] {
+  let doc = @docx_engine.MoDoc::demo_m5() catch {
+    error => return Err(error.to_string())
+  }
+  Ok(doc)
+}
+
+///|
+#cfg(target="wasm-gc")
+fn write_m5_demo_result() -> Result[@docx_engine.MoDoc, String] {
+  Ok(@docx_engine.MoDoc::demo_m5())
+}
+
+///|
+fn Model::load_write_m5_demo(self : Model) -> Model {
+  match write_m5_demo_result() {
+    Ok(doc) =>
+      load_write_document(
+        self,
+        doc,
+        "",
+        default_write_save_path(),
+        "已加载 MoWrite M5 演示（查找替换/字数统计/跨页导航）",
       )
     Err(message) => write_demo_error(self, message)
   }
@@ -11058,24 +11131,26 @@ fn Model::undo_write(self : Model) -> Model {
           }
         None => write_clamp_page(restored, state.page_index)
       }
-      let next = write_sync_setup_drafts({
-        ..state,
-        doc: Some(restored),
-        page_index,
-        selected_paragraph,
-        selected_run,
-        dirty: true,
-        edit_open: false,
-        hf_editing: false,
-        selected_page_break: None,
-        edit_draft: write_selected_text(
-          restored, selected_paragraph, selected_run,
-        ),
-        undo: stack,
-        redo: push_bounded(state.redo, current),
-        status: "已撤销（未保存）",
-        error: None,
-      })
+      let next = write_m5_sync_find_state(
+        write_sync_setup_drafts({
+          ..state,
+          doc: Some(restored),
+          page_index,
+          selected_paragraph,
+          selected_run,
+          dirty: true,
+          edit_open: false,
+          hf_editing: false,
+          selected_page_break: None,
+          edit_draft: write_selected_text(
+            restored, selected_paragraph, selected_run,
+          ),
+          undo: stack,
+          redo: push_bounded(state.redo, current),
+          status: "已撤销（未保存）",
+          error: None,
+        }),
+      )
       { ..self, kind: MoWrite, write_state: next, }
     }
   }
@@ -11142,24 +11217,26 @@ fn Model::redo_write(self : Model) -> Model {
           }
         None => write_clamp_page(restored, state.page_index)
       }
-      let next = write_sync_setup_drafts({
-        ..state,
-        doc: Some(restored),
-        page_index,
-        selected_paragraph,
-        selected_run,
-        dirty: true,
-        edit_open: false,
-        hf_editing: false,
-        selected_page_break: None,
-        edit_draft: write_selected_text(
-          restored, selected_paragraph, selected_run,
-        ),
-        undo: push_bounded(state.undo, current),
-        redo: stack,
-        status: "已重做（未保存）",
-        error: None,
-      })
+      let next = write_m5_sync_find_state(
+        write_sync_setup_drafts({
+          ..state,
+          doc: Some(restored),
+          page_index,
+          selected_paragraph,
+          selected_run,
+          dirty: true,
+          edit_open: false,
+          hf_editing: false,
+          selected_page_break: None,
+          edit_draft: write_selected_text(
+            restored, selected_paragraph, selected_run,
+          ),
+          undo: push_bounded(state.undo, current),
+          redo: stack,
+          status: "已重做（未保存）",
+          error: None,
+        }),
+      )
       { ..self, kind: MoWrite, write_state: next, }
     }
   }
@@ -11178,6 +11255,13 @@ fn Model::write_keyboard(self : Model, key : CanvasKeyInput) -> Model {
     return self.redo_write()
   }
   let state = self.write_state
+  if command && (key.key == "f" || key.key == "F") {
+    return {
+      ..self,
+      kind: MoWrite,
+      write_state: write_set_find_panel_open_state(state, true),
+    }
+  }
   if state.edit_open {
     if key.key == "Escape" {
       return {
@@ -11211,6 +11295,21 @@ fn Model::write_keyboard(self : Model, key : CanvasKeyInput) -> Model {
       }
     }
     return self
+  }
+  if state.m5_find_open || state.m5_stats_open {
+    if key.key == "Escape" {
+      return {
+        ..self,
+        kind: MoWrite,
+        write_state: {
+          ..state,
+          m5_find_open: false,
+          m5_stats_open: false,
+          m5_find_status: "已关闭查找/字数面板",
+          m5_find_error: None,
+        },
+      }
+    }
   }
   match key.key {
     "PageUp" => {
@@ -11913,6 +12012,7 @@ pub fn update_with_save(
     LoadWriteDemo => model.load_write_demo()
     LoadWriteM3Demo => model.load_write_m3_demo()
     LoadWriteM4Demo => model.load_write_m4_demo()
+    LoadWriteM5Demo => model.load_write_m5_demo()
     LoadWriteBytes(bytes) => model.load_write_initial_bytes(bytes, "")
     SwitchDocument(kind) => model.switch_document(kind)
     ToggleUiDetails => { ..model, ui_details_open: !model.ui_details_open, }
@@ -12568,6 +12668,77 @@ pub fn update_with_save(
           align,
         ),
       }
+    ToggleWriteFindPanel =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: toggle_write_find_panel_state(model.write_state),
+      }
+    ToggleWriteStatsPanel =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: toggle_write_stats_panel_state(model.write_state),
+      }
+    WriteFindQueryChanged(text) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_find_query_changed_state(model.write_state, text),
+      }
+    WriteFindReplacementChanged(text) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: { ..model.write_state, m5_find_replacement: text, },
+      }
+    WriteToggleFindMatchCase =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_find_option_toggle_state(
+          model.write_state,
+          WriteFindMatchCase,
+        ),
+      }
+    WriteToggleFindWholeWord =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_find_option_toggle_state(
+          model.write_state,
+          WriteFindWholeWord,
+        ),
+      }
+    WriteToggleFindScopeSelection =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_find_option_toggle_state(
+          model.write_state,
+          WriteFindScopeSelection,
+        ),
+      }
+    WriteToggleFindIncludeTables =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_find_option_toggle_state(
+          model.write_state,
+          WriteFindIncludeTables,
+        ),
+      }
+    WriteFindNext => model.write_find_move(true)
+    WriteFindPrevious => model.write_find_move(false)
+    WriteReplaceCurrent => model.write_replace_current()
+    WriteReplaceAll => model.write_replace_all()
+    WritePageJumpDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: { ..model.write_state, m5_page_jump_draft: text, },
+      }
+    WriteJumpPage => model.write_jump_page()
     StartCellEdit =>
       {
         ..model,
@@ -16094,7 +16265,7 @@ fn write_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
       "加载示例",
       LoadWriteDemo,
       if narrow {
-        60.0
+        54.0
       } else {
         66.0
       },
@@ -16127,7 +16298,7 @@ fn write_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
       "编辑段落",
       StartWriteParagraphEdit,
       if narrow {
-        58.0
+        54.0
       } else {
         74.0
       },
@@ -16144,6 +16315,33 @@ fn write_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
       },
     ),
     action_button("+", WriteZoomBy(0.1), 34.0),
+    ui_group_divider(),
+    action_button(
+      if model.write_m5_find_open() {
+        "查找 ▲"
+      } else {
+        "查找"
+      },
+      ToggleWriteFindPanel,
+      if narrow {
+        50.0
+      } else {
+        62.0
+      },
+    ),
+    action_button(
+      if model.write_m5_stats_open() {
+        "字数 ▲"
+      } else {
+        "字数"
+      },
+      ToggleWriteStatsPanel,
+      if narrow {
+        50.0
+      } else {
+        58.0
+      },
+    ),
     action_button(
       if model.ui_details_open {
         "收起工具"
@@ -16152,7 +16350,7 @@ fn write_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
       },
       ToggleUiDetails,
       if narrow {
-        58.0
+        54.0
       } else {
         66.0
       },
@@ -16581,6 +16779,7 @@ fn write_m4_bar(model : Model, width : Double) -> @moui.View[Msg] {
           model.write_format_panel_open(),
         ),
         action_button("加载 M4 示例", LoadWriteM4Demo, 92.0),
+        action_button("加载 M5 示例", LoadWriteM5Demo, 92.0),
         @views.text(
           summary + " · " + cell_label,
           role=@views.TextRole::Caption,
@@ -17876,6 +18075,11 @@ fn draw_write_canvas(
       Some(@write_renderer.WriteCellHit::new(table_index, row, column))
     _ => None
   }
+  let find_hit = if model.write_state.m5_find_open {
+    model.write_m5_find_current_hit()
+  } else {
+    None
+  }
   @write_renderer.draw_page(
     ctx,
     doc,
@@ -17885,6 +18089,18 @@ fn draw_write_canvas(
     selected_cell,
     viewport,
     frame,
+    find_paragraph=match find_hit {
+      Some(hit) => Some(hit.paragraph_index)
+      None => None
+    },
+    find_run_start=match find_hit {
+      Some(hit) => Some(hit.run_start)
+      None => None
+    },
+    find_run_end=match find_hit {
+      Some(hit) => Some(hit.run_end)
+      None => None
+    },
   )
 }
 
@@ -18243,12 +18459,16 @@ fn write_inspector(model : Model, width : Double) -> @moui.View[Msg] {
 fn write_workspace(
   model : Model,
   rail_width : Double,
+  canvas_width : Double,
   canvas_height : Double,
   panel_width : Double,
 ) -> @moui.View[Msg] {
   let children : Array[@moui.View[Msg]] = [
     write_rail(model, rail_width, canvas_height),
-    @views.expanded(write_canvas_surface(model), weight=1.0),
+    @views.expanded(
+      write_m5_canvas_area(model, canvas_width, canvas_height),
+      weight=1.0,
+    ),
   ]
   if model.write_text_inspector_open() ||
     model.write_state.m3_panel != WriteM3Closed ||
@@ -18277,9 +18497,11 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
       }
     None => ui_short_selection(model)
   }
+  let narrow = ui_narrow(width)
   let items : Array[String] = [
     page_label,
-    ui_truncate_chars(selection, 30),
+    ui_truncate_chars(selection, if narrow { 18 } else { 30 }),
+    write_m5_stats_status_summary(model, width),
     ui_save_status_label(model),
     "缩放 \{(model.write_state.zoom * 100.0).to_int().to_string()}%",
   ]
@@ -18305,7 +18527,16 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     Some(message) => items.push("错误：" + ui_truncate_chars(message, 24))
     None =>
       if model.write_state.status != "" {
-        items.push(ui_truncate_chars(model.write_state.status, 28))
+        items.push(
+          ui_truncate_chars(
+            model.write_state.status,
+            if narrow {
+              16
+            } else {
+              28
+            },
+          ),
+        )
       }
   }
   @views.status_bar(items, width~, height=ui_status_height())
@@ -18321,6 +18552,7 @@ fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
     model.write_structure_panel_open() ||
     model.write_format_panel_open()
   let panel_width = if panel_open { ui_inspector_width(width) } else { 0.0 }
+  let canvas_width = (width - rail_width - panel_width).max(280.0)
   let details_height = if ui_details_visible(model, width) {
     write_details_height(width)
   } else {
@@ -18343,7 +18575,9 @@ fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   }
   children.push(
     @views.expanded(
-      write_workspace(model, rail_width, canvas_height, panel_width),
+      write_workspace(
+        model, rail_width, canvas_width, canvas_height, panel_width,
+      ),
       weight=1.0,
     ),
   )
