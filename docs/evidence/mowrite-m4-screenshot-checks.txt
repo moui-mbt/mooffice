@@ -1,0 +1,79 @@
+MoWrite M4 screenshot, pixel, and PDF checks
+
+Artifact: docs/images/mowrite-m4.png
+Geometry: 2160x1440 RGBA PNG, 8-bit sRGB, non-interlaced
+SHA-256: ffb44e922ed786672b93d332762cf9e2fcf8660560979316ef14778d8056027b
+Renderer (from raw JSON): skia
+Diagnostics (from raw JSON): []
+Raw JSON: docs/evidence/mowrite-m4-screenshot-skia.json
+
+Screenshot command (local cached Skia release/stub and a local libvulkan.so
+link alias):
+
+  ROOT="$PWD"
+  CACHE="/home/chuang/orca/workspaces/MoUI/moui-font-features/moui_skia/.skia-cache/release/dev-6d73578a36/linux-Release-x64-static/package"
+  STUB="/home/chuang/orca/workspaces/MoUI/complete-hot-reload-phase2b/moui_skia/.skia-cache/stub-build/linux-skia-392403-10-283/libmoui_skia_stub.a"
+  mkdir -p /tmp/mooffice-vulkan-dev
+  ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+  MOUI_SKIA_SKIA_INCLUDE="$CACHE" \
+  MOUI_SKIA_SKIA_LIB_DIR="$CACHE/out/Release-linux-x64" \
+  MOUI_SKIA_STUB_LIB="$STUB" \
+  MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0 \
+  MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm' \
+  LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+  moui agent screenshot --project "$ROOT" --app tools/screenshot_mowrite_m4 \
+    --out "$ROOT/docs/images/mowrite-m4.png" --width 1728 --height 1152 \
+    --scale 1.25 --json
+
+The capture is seeded through public `Msg`/`update` only: it loads the
+checked-in `fixtures/mooffice-mowrite-m4.docx` through `initial_path` +
+`initial_bytes`, navigates to the table page, selects the merged origin at
+row 3 / column 3 (zero-based 2,2; DTO address `tbl[1]/tr[3]/tc[3]`), opens
+both the table-structure and cell-format inspectors, and puts `128`/`36` in
+the column-width/row-height drafts. The underlying DTO is the real 4x4 CJK
+table with an existing 2-column header merge and a vertical merge; no
+screenshot-only table, placeholder grid, or copied image is used.
+
+The capture visibly contains:
+  - the real table with blue/yellow shading, four-sided borders, CJK text,
+    a two-column header merge and a vertical merged cell;
+  - the selected merged origin in `tbl[1]/tr[3]/tc[3]`, with `1x2` span
+    displayed in the inspector;
+  - the “表格结构” and “单元格格式” panels with insert/delete, merge/split,
+    column width `122 pt`/draft `128`, row height `40pt`/draft `36`, shading,
+    borders and horizontal/vertical alignment controls;
+  - the status bar with `MoWrite`, page 3/3, `tbl[1]`, `4x4`, `merged 2`,
+    diagnostics, PDF state and undo/redo.
+
+OCR check (`tesseract docs/images/mowrite-m4.png -l chi_sim+eng --psm 6`)
+contains the M4 evidence tokens `M4`, `4x4`, `merged 2`, `1x2`, `122 pt`,
+`40pt`, `exact`, and the table/cell inspector text. Mixed CJK/Latin OCR
+variants are expected; the seeded DTO address is exact and is also exercised
+by `app/mowrite_m4_test.mbt`.
+
+Pixel checks on `docs/evidence/mowrite-m4-page-3.png`, the PDF raster of the
+table page, using +/-8 per-RGB-channel tolerance:
+  #E2EFDA green merged-cell shading: 46780 pixels
+  #FFF1B5 yellow existing-cell shading: 17757 pixels
+  #DBEEF8 blue existing-cell shading: 28374 pixels
+  #1F4E79 border/ink pixels: 34606 pixels
+  The page raster is 1241x1754 RGB PNG, SHA-256
+  7c6b7b8715401c54308a49d83bd048fd48858b6fe1e08241e64d69c0e80a8bd5.
+
+PDF/image artifacts:
+  docs/evidence/mowrite-m4.pdf
+    SHA-256: 82d20eb89892632f99c7f524b03162a52e9aa7ece085fed32323a1708a8a1e6c
+    219579 bytes, PDF 1.7, 3 pages, 595.3x841.9 pts (A4 portrait)
+  docs/evidence/mowrite-m4-pdfinfo.txt: pdfinfo page count/page size/bytes
+  docs/evidence/mowrite-m4-pdftext.txt: pdftotext shows the merged
+    `项目 A` / `负责人：张伟` text and the table header text after save/reopen
+  docs/evidence/mowrite-m4-pdfimages.txt: page 3 has the real 240x135 PNG
+    (with smask) and 240x135 JPEG from the M2 fixture
+  docs/evidence/mowrite-m4-page-3.png: pdftoppm raster of the table page
+
+The PDF was produced by `tools/mowrite_m4_pdf_export/` after an actual
+append-merge, green shading, 128 pt column width and 48 pt atLeast row
+height edit, followed by save/reopen, a second save/reopen, and then
+`export_pdf`. Both reopens verify the 4x4 structure, merge span, text,
+shading, dimensions, two explicit page breaks, all six header/footer stories
+and A4 page setup. Re-running the screenshot produced the same SHA-256.

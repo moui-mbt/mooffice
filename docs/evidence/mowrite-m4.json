@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "artifact": "docs/images/mowrite-m4.png",
+  "renderer": "skia",
+  "diagnostics": [],
+  "width": 2160,
+  "height": 1440,
+  "sha256": "ffb44e922ed786672b93d332762cf9e2fcf8660560979316ef14778d8056027b",
+  "test_count": 256,
+  "tests_passed": 256,
+  "tests_failed": 0,
+  "test_command": "MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export -p moui-mbt/mooffice_xlsx -p moui-mbt/mooffice_docx -p moui-mbt/mooffice/editors/moslide -p moui-mbt/mooffice/editors/mosheet -p moui-mbt/mooffice/editors/mowrite -p moui-mbt/mooffice/app --target native",
+  "checks": [
+    "native and wasm-gc moon check --deny-warn pass; moon fmt --check passes",
+    "screenshot command and OCR/pixel/PDF checks are recorded in mowrite-m4-screenshot-checks.txt; raw MoUI JSON is in mowrite-m4-screenshot-skia.json",
+    "the 2160x1440 Skia capture shows the real 4x4 CJK table, merged origin tbl[1]/tr[3]/tc[3], column-width/row-height structure panel, cell-format panel and M4 status bar"
+  ],
+  "fixture": {
+    "path": "fixtures/mooffice-mowrite-m4.docx",
+    "bytes": 14585,
+    "sha256": "ab0d0a004415638e07e0b6876e1a1a0e79e3ac92fffddefb89f8f0665379e273",
+    "table": "tbl[1] is a real 4x4 CJK table with an existing 2-column header merge, a 2-row vertical merge, shading, four-sided borders, horizontal/vertical alignment, grid widths 122/108/122/108 pt, a 30 pt header row, and editable cell text",
+    "retained": "M2 PNG/JPEG media, M3 default/first/even header/footer stories, two explicit page breaks, A4 portrait page setup and multi-page CJK body"
+  },
+  "round_trip_assertions": [
+    "Table DTO: the fixture reads table_count>=1, tbl[1] rows=4, columns=4, four grid widths and row_items with is_header on row 1. The header origin at (0,0) has grid_span=2; the vertical origin at (2,2) has row_span=2; the covered cell at (3,2) resolves to (2,2); cells expose rectangles, paragraph/run addresses, shading, four-sided borders and horizontal/vertical alignment without upstream DOCX types crossing the engine boundary.",
+    "Structural edits: insert/delete row and column update w:tblGrid, each row's cell count/gridSpan, covered cells and addresses; inserting a row inside a vertical merge extends rowSpan, deleting a merged origin row promotes the remaining origin text and merge, deleting a column through a merge shrinks spans without a dangling grid. All operations are single undo/redo commands and save/reopen keeps rows/columns/grid consistency.",
+    "Column width and row height: set_table_column_width updates w:tblGrid/w:gridCol and related w:tcW plus w:tblW/fixed layout; set_table_row_height writes w:trHeight with atLeast/auto semantics. Non-positive/oversized widths and negative/non-finite/oversized heights are readable rejections. hRule=exact is explicitly Unsupported because pagelayout@0.8.5 ignores exact heights; the UI disables fixed height and explains the reason.",
+    "Merge/split: only rectangular ranges are accepted; non-rectangular selections are rejected without mutation or history. KeepOrigin keeps the left-top text; AppendText appends every non-empty covered cell paragraph to the origin and is visible in the UI before save. Split restores a 1x1 grid, keeps origin text in the left-top cell, clears continuation cells and merge marks. Covered-cell text writes are rejected; app selection normalizes covered cells to the origin.",
+    "Cell formats: solid-fill shading can be set/cleared; single-line four-sided borders can be set per side and cleared; horizontal left/center/right and vertical top/center/bottom alignment are written to w:shd/w:tcBorders/w:jc/w:vAlign. Save/reopen preserves each value, and the format panel visibly reports unsupported complex/theme borders as read-only.",
+    "Preservation and double save: every structural/format command splices only the target w:tbl fragment. After save/reopen, all non-document.xml ZIP parts remain byte-for-byte identical, an injected customXml unknown part survives, both M2 images remain renderable, all six M3 header/footer stories remain, the two explicit page breaks and A4 portrait setup remain, and page_count>=3. A second save/reopen is stable (same byte length, same 4x4 structure, merge span, shading, dimensions and text).",
+    "Bad-table diagnostics: a DOCX with an inconsistent extra table row (columns 4 vs 3) still opens and renders pages; the table keeps a readable Chinese diagnostic, editable=false, and structural edits are rejected instead of silently dropping or rewriting the table.",
+    "App behavior: selecting a covered cell resolves to its merge origin; switching table/cell/page, applying a command or saving commits the pending CJK run edit first. Insert/delete row/column, width/height, merge/split, shading, borders and alignment each enter the 50-step-bounded undo/redo history; 55 mutations keep exactly 50 snapshots.",
+    "PDF: export_pdf after append-merge, green shading, a 128 pt column width and a 48 pt atLeast row height, save/reopen twice, writes %PDF-1.7 with 3 A4 pages (595.3x841.9 pts). pdftotext contains the merged 项目 A/负责人：张伟 text and the table header; pdfimages lists the real 240x135 PNG and JPEG; the page-3 raster has the updated table borders, merged-cell shading and M4 column/row geometry.",
+    "Wasm-gc: engines/docx_stub provides the same M4 DTO/API shape, including table DTOs and structural/format commands, but DOCX I/O and PDF export remain explicitly native-only and never report fake success.",
+    "Regression: the 256-test eight-package native gate covers MoSlide M0-M4, MoSheet M0-M4, MoWrite M0-M3, the M4 editor/engine/app tests, three-tab switching and default MoSlide startup."
+  ],
+  "pdf": {
+    "path": "docs/evidence/mowrite-m4.pdf",
+    "pages": 3,
+    "bytes": 219579,
+    "sha256": "82d20eb89892632f99c7f524b03162a52e9aa7ece085fed32323a1708a8a1e6c",
+    "version": "1.7",
+    "page_size": "595.3x841.9 pts (A4 portrait)",
+    "rendered_page": "docs/evidence/mowrite-m4-page-3.png",
+    "rendered_page_size": "1241x1754",
+    "rendered_page_sha256": "7c6b7b8715401c54308a49d83bd048fd48858b6fe1e08241e64d69c0e80a8bd5",
+    "pixel_counts_plus_minus_8": {
+      "E2EFDA": 46780,
+      "FFF1B5": 17757,
+      "DBEEF8": 28374,
+      "1F4E79": 34606
+    },
+    "evidence_files": [
+      "docs/evidence/mowrite-m4-pdfinfo.txt",
+      "docs/evidence/mowrite-m4-pdftext.txt",
+      "docs/evidence/mowrite-m4-pdfimages.txt",
+      "docs/evidence/mowrite-m4-page-3.png"
+    ]
+  },
+  "wasm_gc": {
+    "check": "moon check --target wasm-gc --deny-warn",
+    "status": "passed",
+    "note": "wasm-gc uses engines/docx_stub for a same-shaped M4 DTO preview; DOCX table edits, save and PDF export are reported as native-only."
+  },
+  "screenshot_command": "MOUI_SKIA_SKIA_INCLUDE=... MOUI_SKIA_SKIA_LIB_DIR=... MOUI_SKIA_STUB_LIB=... moui agent screenshot --project . --app tools/screenshot_mowrite_m4 --out docs/images/mowrite-m4.png --width 1728 --height 1152 --scale 1.25 --json"
+}
