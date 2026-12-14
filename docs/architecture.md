@@ -1,16 +1,16 @@
-# MoOffice 架构（MoSlide M5 + MoSheet M4 + MoWrite M4）
+# MoOffice 架构（MoSlide M5 + MoSheet M5 + MoWrite M4）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0-M4、MoSheet M0-M4 与 MoWrite M0-M4 已合并到 `main`：
-MoWrite M4 由 PR #15 合并到
+MoSlide M0-M5、MoSheet M0-M4 与 MoWrite M0-M4 已合并到 `main`：
+MoSlide M5 由 PR #16 合并到
+`6b48d54a00e8881ffbdfb0eaf8e84f392ea75893`，MoWrite M4 由 PR #15 合并到
 `8c6da1de4171310c2a698e21734568daff221d99`，MoSheet M4 由 PR #14 合并到
 `86bde2592346da9e69c868804798ba07fcdc1a55`，MoSlide M4 由 PR #13 合并到
 `ea0d20113da4bfa6303729ff744cec73da9d7575`，MoWrite M3 由 PR #12 合并到
 `bb9e0df85ed00df87f365a4d04c56859bd7c6385`。当前工作基线为
-`main@8c6da1de`。当前分支 `wzzc-dev/mooffice-moslide-m5` 交付
-**MoSlide M5**：DTO-only presentation 状态机、全窗口无编辑器演示、真实
-MoUI timer 驱动的 typed 入场/切换、键盘/黑屏/备注/页码/计时、native
-fullscreen 请求与窗口内降级、fixture/截图/测试。MoSlide M0-M4、MoSheet
+`main@6b48d54a`。当前分支 `wzzc-dev/mooffice-sheet-m5` 交付
+**MoSheet M5**：查找替换、纯值矩形排序、表头视图筛选、真实 XLSX
+round-trip、50 步有界历史与 fixture/截图/测试。MoSlide M0-M5、MoSheet
 M0-M4 与 MoWrite M0-M4 行为保持不变，且不带参数启动仍默认加载 MoSlide。
 
 ## 分层
@@ -23,7 +23,7 @@ editors/mowrite/           DOCX 页面 viewport、文本/表格 cell 命中、�
 engines/pptx/              pptx/chart/notes 适配器；拥有 MoOffice DTO、table/timing、图表/媒体解析与编辑/保存
 engines/pdf_export/        native-only PPTX→PDF seam，拥有 FontRegistry 接线
 engines/pdf_export_stub/   wasm-gc 同形 PDF API，明确返回 native-only
-engines/xlsx/              xlsx 适配器；唯一接触 moonbitlang/mbtexcel + inspect 的 native 包，拥有 M3 DTO
+engines/xlsx/              xlsx 适配器；唯一接触 moonbitlang/mbtexcel + inspect 的 native 包，拥有 M3/M4/M5 DTO
 engines/xlsx_stub/         wasm-gc 同形 DTO 预览适配器，不执行 XLSX I/O
 engines/docx/              docx2html/pagelayout 的唯一 native 边界；M4 表格/合并/格式 DTO、目标 w:tbl splice 与 PDF
 engines/docx_stub/         wasm-gc 同形 DTO 预览适配器，不执行 DOCX I/O
@@ -45,6 +45,7 @@ tools/screenshot_sheet_m1/ MoSheet M1 截图状态
 tools/screenshot_sheet_m2/ MoSheet M2 截图状态（公式/格式/工作表）
 tools/screenshot_sheet_m3/ MoSheet M3 图表/条件格式/冻结截图状态
 tools/screenshot_sheet_m4/ MoSheet M4 合并/验证/批注截图状态
+tools/screenshot_mosheet_m5/ MoSheet M5 查找/排序/筛选截图状态
 tools/screenshot_mowrite_m0/ MoWrite M0 截图状态
 tools/screenshot_mowrite_m1/ MoWrite M1 截图状态
 tools/screenshot_mowrite_m2/ MoWrite M2 表格/图片/cell 编辑/PDF 截图状态
@@ -1333,6 +1334,148 @@ passthrough 保留，不提供任意 custom format 编辑器。公式栏与编�
   不保证；正常使用范围在上限内时结果完整。依赖图的细粒度失效是后续里程碑，
   不是 M2 已承诺能力。
 
+## MoSheet M5 查找替换、矩形排序与视图筛选
+
+### API spike、DTO 与唯一上游边界
+
+M5 开工时用 native fixture 测试确认 `MoSheet.used_range`、`cell_at`、
+`cell.edit_text()`、`get_cell_style`、`cell_at(..., row, col)` 以及
+`Worksheet::set_cell_style` 可跨 public API 使用；`MoWorkbook::set_cell_value`
+写回后仍保留目标 style id/数字格式，M2 的 `refresh_sheet` +
+`recalculate_all` 能刷新公式显示。M5 没有把上游 cell/style/row 类型暴露给
+app/editors；engine 新增的跨包形状是：
+
+```text
+MoFindOptions { query, replacement, match_case, whole_cell, scope, include_formulas }
+MoFindResult  { address, match_text, display_text, formula_text, is_formula,
+                replaceable, diagnostic }
+MoReplaceSummary { matched_count, replaced_count, skipped_count, diagnostic }
+MoSortSpec { range, key_col, ascending, has_header, type_ordering }
+MoFilterValue { display_text, value_type, unique_count }
+MoFilterState { header_row, column, allowed_values, matching_rows, hidden_rows,
+                active, diagnostic }
+```
+
+`FindCurrentSheet` 使用 used range，`FindCurrentSelection(range)` 使用当前
+规范化矩形选区；空 used range 或越界选区返回空结果/可读错误，不创建全表
+长期 view。`engines/xlsx_stub` 同步相同 DTO/API 形状，命令明确返回
+native-only。
+
+### 查找命中与显示值/公式边界
+
+默认 `find_all/find_next/find_previous` 搜索 `formatted_display`，所以用户
+看到的是数字格式后的文本、布尔 `TRUE/FALSE` 或公式结果。启用
+`include_formulas` 后同时搜索原始公式文本（`edit_text()`，通常带前导
+`=`），但 `MoFindResult` 仍分开保存 `match_text`、`display_text` 和
+`formula_text`；结果面板/状态栏据此标明“公式”而不是把公式源码塞进显示值。
+查找从 active cell 按 row-major 严格向后；到末尾 wrap 到结果首项，上一处
+对称处理。查找本身不写 workbook、不 dirty、不 push history，关闭面板只
+改变 M5 UI 开合和提示。
+
+公式 cell 的 `replaceable` 不是“只要显示值命中就为真”：必须启用
+`include_formulas`、替换值是以 `=` 开头且非空的合法公式文本，并且原始公式
+文本本身包含 query；显示值命中但源码不含 query 时明确标为不可替换并给出
+“仅显示值匹配”诊断。这样不会把 `ALPHA` 的公式缓存值伪装成 `=ALPHA`。
+
+### 替换、重算与历史
+
+普通 cell 使用替换后的显示文本：原 cell 是数值且文本可解析为数字时保持
+`MoValueNumber` 类型，否则写文本；布尔 cell 的 `TRUE/FALSE` 保持布尔，
+其他文本写文本。公式 cell 只在上述合法公式路径下调用
+`set_cell_value(MoValueFormula(...))` 并立即 refresh/recalculate；公式命中
+但不可安全替换时返回 `skipped_count=1` 和中文诊断，原公式不变。
+
+写回复用目标 cell 的原 style id/数字格式；M5 测试在 `B2` 上验证
+`Fixed2`、批注/验证保留，保存/重开后数值、公式显示和结构仍一致。
+`replace_at` 成功替换时 app push 修改前的 workbook bytes；`replace_all`
+只 push 一个 snapshot，替换一个/全部各算一个 undo 命令，历史仍由
+`push_bounded` 限制为 50 步。无匹配/全部跳过不增加历史。M5 替换全部是
+同步命令，UI 以 matched/replaced/skipped 计数和诊断反馈结果，不提供逐格
+进度条。
+
+### 排序 range、header、stable compare 与拒绝
+
+`sort_range(sheet, spec)` 先验证 range 在工作表内、至少 2 行 2 列、key_col
+在 range 的列范围内；然后扫描范围内是否有公式、与 merge/validation 相交、
+comment cell 落在范围内。任一结构命中都在任何写入前抛可读 `EditFailed`，
+因此调用失败不会留下半排序数据。`has_header=true` 时首行固定，不参与
+排序；`has_header=false` 时首行也按 key 排序。
+
+每个待排序源行保存 `Array[MoCellValue]`、`Array[Int32?]` style id 和原始
+row index。比较 rank 为数值 0、文本 1、布尔 2、空白 3（降序取反，所以空白
+降序在最前）；同 rank 按数值/字符串/布尔比较，完全相同则比较原始 row
+index，保证同值稳定。写回时逐格 `write_typed_value`（空值也写 empty）并
+调用 `Worksheet::set_cell_style` 搬移目标行 style，随后 refresh/recalculate。
+数字格式由 style id 搬移，不按显示文本重建；公式范围不做相对引用翻译，
+也不会假装成功。排序成功由 app push 一个 50 步 snapshot，保存/重开后值、
+style id、数字格式和行顺序保持。
+
+### 筛选视图与文档/undo 隔离
+
+表头筛选先由 engine `filter_values(sheet, header_row, column, first_data_row,
+last_data_row)` 聚合显示值和出现次数，类型分为 text/number/bool/blank；
+空白统一显示 `（空白）`。app 保存 allowed values，再由
+`build_filter_state` 计算 `matching_rows`/`hidden_rows`。表头行始终不隐藏，
+默认全部 allowed。应用筛选只把 hidden row 列表传给 DTO-only renderer，
+renderer 跳过这些行的 cell/文本/标记，表头仍绘制；hidden row 不是 document
+hidden 属性，不改变行高、cell value、dirty、undo 或 XLSX `autoFilter`。
+
+`select_sheet_state_target`/方向键移动在 active row 命中 hidden row 时走
+`sheet_m5_visible_row`，跳到最近的可见数据行；鼠标命中和编辑入口也经过
+同一选择路径，因此 hidden row 不能被点击/编辑或成为 active row。查找命中
+hidden row 时固定自动清除筛选、选中命中 cell 并提示；排序后若筛选仍活动会
+重建 matching/hidden 行，替换后同理，避免陈旧视图留下不可见数据。
+切换 sheet、切换文档、undo/redo、重新打开/关闭文件都会清除 M5 查找结果
+和筛选视图；清除筛选只恢复行显示，不 push history、不 dirty、不改变文档
+字节。README 明确 M5 是当前会话视图筛选，不持久化筛选条件。
+
+### 保存/重开与 M4/M3 结构保留
+
+M5 的替换和排序仍只调用既有 `MoWorkbook::save()`，不重建 workbook。保存
+后重新 load，M2 的公式/数字格式、工作表管理，M3 的 chart/conditional-
+format/freeze，M4 的 merge/validation/comment 都在同一 workbook 中保留；
+M5 命令不会把 merge 展平、删除验证/批注或移动 chart anchor。筛选视图只
+存在于 `SheetM5State.filter_state`，保存字节中没有它的痕迹。排序范围拒绝
+公式/合并/验证/批注，替换公式只在合法公式文本时写回，避免相对引用静默
+错位。M5 不新增 PDF 导出路径；隐藏行不会改变 XLSX 内容，所以其他应用/导出
+看不到“视图筛选”而不是文档 hidden 行。
+
+### UI 与 wasm-gc seam
+
+MoSheet 顶部 M5 bar 提供“查找替换/排序/筛选”入口，右侧折叠面板显示查找
+query/replacement、大小写/整格/含公式/范围选项、下一处/上一处、替换当前/
+全部替换、排序表头/方向/key 列与筛选值复选。Ctrl/Cmd+F 打开查找替换；
+状态栏包含查找/替换计数、排序 key/方向、筛选列/隐藏行数、dirty 和错误。
+查找命中使用黄色高亮 (1.0,0.78,0.18,0.30)，筛选隐藏行在 DTO-only grid 的
+cell/header/selection 绘制路径中跳过，不会创建长期全表 view。
+
+`engines/xlsx_stub` 的 `find_all/find_next/find_previous/replace_at/
+replace_all/sort_range/filter_values/build_filter_state` 为同形
+native-only 错误；wasm-gc `moon check` 能编译 DTO 预览，但不伪装 XLSX
+I/O。M5 的 native 引擎测试、app 测试和 303 项八包 headless native 门禁
+覆盖查找/替换/排序/筛选、拒绝、保存重开、M2/M3/M4 回归与三标签默认
+MoSlide。
+
+### English summary
+
+MoSheet M5 keeps XLSX I/O behind `engines/xlsx` and exposes only MoOffice
+DTOs. Find searches formatted display text by default and raw formula text
+only when enabled; next/previous wrap row-major from the active cell, and
+display and formula matches stay distinct. Replace preserves number type when
+possible and always preserves style id, number format, validation, and
+comment; formula cells are skipped unless formula search is enabled and the
+replacement is legal formula text. Replace current/all are bounded single-step
+undo operations and recalculate through M2. Sort accepts only pure-value
+rectangles, fixes the optional header, moves values plus style ids/formats,
+orders blanks deterministically, keeps equal keys stable by original row
+index, and rejects formulas/merges/validations/comments before mutation.
+Filtering is a view-only state: unique values/counts cover text/number/bool/
+blank, nonmatching rows are hidden without touching dirty/undo/XLSX, hidden
+rows are not selectable or editable, hidden-row find hits clear the filter,
+and sheet/document switches clear the view. Save/reopen preserves M2/M3/M4
+structures and M5 replacements/sorts; wasm-gc uses the same DTO/API shape
+with explicit native-only failures.
+
 ## MoSheet M4 merge / validation / comment 边界
 
 M4 仍保持 `engines/xlsx` 为唯一上游边界。开工 spike 与随后的 native 测试
@@ -1709,11 +1852,14 @@ path、selection 与 undo/redo 历史互不影响。M3/M4 工具栏与折叠面�
   `export_pdf` 明确返回
   native-only 错误；不假装 I/O 或 PDF 成功。`xlsx_stub` 同步 M2 的
   `MoNumberFormat`/`MoCalcError`/`MoUsedRange`/`MoRecalcInfo` 形状、
-  数字格式与工作表预览命令，并同步 M3/M4 的
+  数字格式与工作表预览命令，并同步 M3/M4/M5 的
   `MoMergedRange`/`MoDataValidation`/`MoCellComment` 与
   `merge_range`/`unmerge_range`/`apply_list_validation`/
   `clear_list_validations`/`add_cell_comment`/`replace_cell_comment`/
-  `delete_cell_comment` 形状；这些 M4 修改在 wasm-gc 下都明确报
+  `delete_cell_comment` 形状，以及 M5 的 `MoFindOptions`/`MoFindResult`/
+  `MoReplaceSummary`/`MoSortSpec`/`MoFilterValue`/`MoFilterState` 与
+  `find_all`/`find_next`/`find_previous`/`replace_at`/`replace_all`/
+  `sort_range`/`filter_values`/`build_filter_state`；这些 M4/M5 修改在 wasm-gc 下都明确报
   native-only，`recalculate_all` 不求值真实公式，`load`/`save` 仍报
   native-only。`docx_stub` 同步 M2 的
   `MoDocTable`/`MoDocTableCell`/`MoDocImageItem`/`MoDocTableItem`/
@@ -2138,5 +2284,7 @@ while the wasm-gc stub reports native-only. The M2 baseline kept merged-cell
 geometry read-only and had no row/column/merge/width editing; M4 supersedes
 those limits for the fixture-covered rectangular paths while image editing and
 full DOCX/PDF fidelity stay out of scope. MoSlide M0/M1/M2/M3/M4/M5,
-MoSheet M0/M1/M2/M3/M4, and MoWrite
-M0/M1/M2/M3/M4 remain regression-covered by the eight-package native gate.
+MoSheet M0/M1/M2/M3/M4/M5, and MoWrite M0/M1/M2/M3/M4 remain
+regression-covered by the eight-package native gate (303/303 in this
+branch); MoSheet M5 adds find/replace, pure-value rectangle sort, and
+view-only header filtering.

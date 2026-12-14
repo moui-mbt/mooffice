@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "milestone": "MoSheet M5",
+  "branch": "wzzc-dev/mooffice-sheet-m5",
+  "renderer": "skia",
+  "diagnostics": [],
+  "screenshot": {
+    "path": "docs/images/mosheet-m5.png",
+    "raw_json": "docs/evidence/mosheet-m5-screenshot-skia.json",
+    "checks": "docs/evidence/mosheet-m5-screenshot-checks.txt",
+    "width": 2160,
+    "height": 1440,
+    "sha256": "2172b4b2840531668122496ac4595780ff0da42e865a04c540f2554c15305f14",
+    "repeated_run_sha256": "2172b4b2840531668122496ac4595780ff0da42e865a04c540f2554c15305f14",
+    "repeated_run_bit_identical": true
+  },
+  "fixture": {
+    "path": "fixtures/mooffice-sheet-m5.xlsx",
+    "sheets": 6,
+    "active_sheet": "M5 查找排序筛选",
+    "pure_value_table": "A1:D5",
+    "find_formula_area": "F1:H6",
+    "retained_m3": "3 charts, 4 conditional-format rules, freeze 1 row/1 column",
+    "retained_m4": "A1:C1 merge, 3 validations, 2 comments"
+  },
+  "checks": {
+    "native_check_deny_warn": "pass",
+    "wasm_gc_check_deny_warn": "pass",
+    "moon_fmt_check": "pass",
+    "native_test_gate": "303 passed / 0 failed",
+    "test_count": 303,
+    "tests_passed": 303,
+    "tests_failed": 0
+  },
+  "round_trip_assertions": {
+    "find_replace": [
+      "find next/previous advance in row-major order and wrap",
+      "case-sensitive/insensitive, whole-cell, selection scope, and formula-text search are distinct",
+      "replace current and replace all preserve number type/style/number format/comment/validation",
+      "unsafe formula replacement is skipped with a diagnostic; legal formula replacement recalculates and reopens"
+    ],
+    "sort": [
+      "ascending/descending moves values plus style ids and preserves number formats",
+      "header stays fixed and blank order is numbers -> text -> booleans -> blanks ascending (reversed descending)",
+      "equal keys keep original row order through an explicit original-index tie-break",
+      "formula/merge/validation/comment ranges are rejected before mutation and remain unchanged"
+    ],
+    "filter": [
+      "unique values and occurrence counts cover text, number, boolean, and blank",
+      "applying/clearing/changing the filter changes only hidden/matching rows, never values, dirty, or undo",
+      "find hit on a hidden row clears the view filter and selects the visible hit",
+      "switching sheet clears the view filter; save/reopen keeps cell data and sort/replace results"
+    ],
+    "preservation": [
+      "M2 formulas/number formats/sheets, M3 charts/CF/freeze, and M4 merge/validation/comments remain in the fixture",
+      "save/reopen after sort/replace retains values, styles, number formats, and the M3/M4 evidence",
+      "MoSlide remains the default startup document and all three tabs remain switchable"
+    ]
+  },
+  "wasm_gc": {
+    "seam": "engines/xlsx_stub mirrors the M5 DTO/API surface",
+    "boundary": "find/replace/sort/filter commands report native-only instead of faking XLSX I/O"
+  },
+  "notes": [
+    "filter is view-only in M5; it is not persisted to XLSX hidden rows or autoFilter",
+    "sort is limited to pure-value rectangular ranges and rejects the listed structural content",
+    "formula replacement is skipped unless include_formulas is enabled and the replacement is legal formula text"
+  ]
+}
