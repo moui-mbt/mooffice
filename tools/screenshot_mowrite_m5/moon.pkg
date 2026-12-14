@@ -1,0 +1,8 @@
+import {
+  "wzzc-dev/moui",
+  "moui-mbt/mooffice/app",
+  "moonbitlang/x/fs",
+  "moonbitlang/core/env",
+}
+
+supported_targets = "+native"

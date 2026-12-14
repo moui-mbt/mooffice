@@ -76,6 +76,7 @@ pub fn MoDoc::demo() -> MoDoc {
   for index in 0..<6 {
     paragraphs.push(preview_paragraph(index))
   }
+  let text_stats_data = MoWriteTextStats::compute(paragraphs, 0, 2)
   let first_page : MoDocPage = {
     number: 1,
     width_pt: 612.0,
@@ -140,6 +141,7 @@ pub fn MoDoc::demo() -> MoDoc {
     page_setup_data: MoPageSetup::default(),
     page_breaks_data: [],
     furniture_degraded: false,
+    text_stats_data,
   }
 }
 
@@ -161,6 +163,16 @@ pub fn MoDoc::demo_m4() -> MoDoc {
 ///|
 pub fn demo_m4_bytes() -> FixedArray[Byte] raise MoDocxError {
   MoDoc::demo_m4().save()
+}
+
+///|
+pub fn MoDoc::demo_m5() -> MoDoc {
+  MoDoc::demo()
+}
+
+///|
+pub fn demo_m5_bytes() -> FixedArray[Byte] raise MoDocxError {
+  MoDoc::demo_m5().save()
 }
 
 ///|

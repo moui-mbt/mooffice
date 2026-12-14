@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "tool": "agent.screenshot",
+  "toolVersion": "0.10.7",
+  "project": {
+    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-mowrite-m5",
+    "module": "moui-mbt/mooffice",
+    "app": "tools/screenshot_mowrite_m5"
+  },
+  "captures": [
+    {
+      "mode": "find",
+      "artifact": {
+        "path": "docs/images/mowrite-m5-find-1440x900.png",
+        "width": 2880,
+        "height": 1800,
+        "renderer": "skia",
+        "scheme": "light"
+      },
+      "diagnostics": []
+    },
+    {
+      "mode": "replace",
+      "artifact": {
+        "path": "docs/images/mowrite-m5-replace-1280x800.png",
+        "width": 2560,
+        "height": 1600,
+        "renderer": "skia",
+        "scheme": "light"
+      },
+      "diagnostics": []
+    },
+    {
+      "mode": "stats",
+      "artifact": {
+        "path": "docs/images/mowrite-m5-stats-1280x800.png",
+        "width": 2560,
+        "height": 1600,
+        "renderer": "skia",
+        "scheme": "light"
+      },
+      "diagnostics": []
+    },
+    {
+      "mode": "narrow",
+      "artifact": {
+        "path": "docs/images/mowrite-m5-narrow-720x480.png",
+        "width": 1440,
+        "height": 960,
+        "renderer": "skia",
+        "scheme": "light"
+      },
+      "diagnostics": []
+    }
+  ]
+}

@@ -9,19 +9,21 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0-M5、MoSheet M0-M5 与 MoWrite M0-M4 均已合并到 `main`：
+MoSlide M0-M5、MoSheet M0-M5 与 MoWrite M0-M4 已合并到 `main`，MoWrite M5
+由当前 PR 交付：
 MoSheet M5 由 PR #17 合并到 `316664a1`（查找替换、纯值矩形排序、表头视图筛选），
 MoSlide M5 由 PR #16 合并到 `6b48d54a00e8881ffbdfb0eaf8e84f392ea75893`，
 MoWrite M4 由 PR #15 合并到 `8c6da1de4171310c2a698e21734568daff221d99`，
 MoSheet M4 由 PR #14 合并到 `86bde2592346da9e69c868804798ba07fcdc1a55`，
 MoSlide M4 由 PR #13 合并到 `ea0d20113da4bfa6303729ff744cec73da9d7575`，
-MoWrite M3 由 PR #12 合并到 `bb9e0df85ed00df87f365a4d04c56859bd7c6385`。
-当前基线为 `main@316664a1`。
-本 PR 的分支 **`wzzc-dev/mooffice-ui-overhaul`** 在单一 MoUI 壳中交付
-MoOffice UI/UX 统一改造：集中式 tokens、统一标题栏/工具栏/属性面板/
-状态栏、三工作区响应式布局与真实 Skia 截图证据；MoSlide M0-M5、MoSheet
-M0-M5 与 MoWrite M0-M4 的 Model/Msg/update、DTO、引擎、坐标与命中测试
-保持不变。不带参数启动仍默认 MoSlide。
+MoWrite M3 由 PR #12 合并到 `bb9e0df85ed00df87f365a4d04c56859bd7c6385`；
+统一 UI/UX 外壳由 PR #18 合并到 `3420797e`。当前基线为 `main@3420797e`。
+本 PR 的分支 **`wzzc-dev/mooffice-mowrite-m5`** 在该统一外壳上交付
+**MoWrite M5**：文档级查找替换、CJK/Unicode 字数统计与跨页命中导航，
+并以真实 native DOCX round-trip、50 步有界历史和 offscreen Skia 截图作为
+门禁。MoSlide M0-M5、MoSheet M0-M5 与 MoWrite M0-M4 的
+Model/Msg/update、DTO、引擎、坐标与命中测试保持不变。不带参数启动仍
+默认 MoSlide。
 
 ```text
 MoSlide M0  已合并：PPTX 打开、真实渲染、标题编辑、保存重开
@@ -41,6 +43,7 @@ MoSheet M4  已合并（PR #14，86bde259）：合并单元格、inline list 验
 MoWrite M4  已合并（PR #15，8c6da1de）：真实表格增删行列/合并拆分、列宽行高、底纹边框对齐、splice round-trip、PDF
 MoSlide M5  已合并（PR #16，6b48d54a）：全窗口演示、typed 入场/切换、键盘/计时/备注/黑屏、native fullscreen
 MoSheet M5  已合并（PR #17，316664a1）：查找替换、纯值矩形排序、表头视图筛选、Skia 证据
+MoWrite M5  当前 PR（wzzc-dev/mooffice-mowrite-m5）：文档查找替换、CJK/Unicode 统计、跨页命中导航、真实 DOCX round-trip、Skia 证据
 ```
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
@@ -367,6 +370,23 @@ MoOffice DTO；原始 JSON 为
 尺寸/SHA-256/OCR/像素检查见
 [`docs/evidence/mowrite-m4-screenshot-checks.txt`](docs/evidence/mowrite-m4-screenshot-checks.txt)。
 
+![MoWrite M5](docs/images/mowrite-m5-find-1440x900.png)
+
+上图为真实 offscreen Skia 渲染的 MoWrite M5 查找状态（2880×1800，
+1440×900 logical @2x）：加载检查入的 `fixtures/mooffice-mowrite-m5.docx`，
+在工具栏打开“查找 ▲”，搜索 `MoOffice` 并从当前选区前进到第 7/10 个命中；
+命中位于第 2 页真实表格 cell `tbl[1]/tr[2]/tc[1]`，画布显示蓝色 run 级
+高亮，浮层显示“位置 7 / 10”“命中 7/10 · 第 2 页”、cell/段落地址与
+可读范围说明。查找/替换/统计浮层不挤压纸张，右侧文本检查器仍显示真实
+cell 段落/run。其他证据：
+[替换与计数（2560×1600）](docs/images/mowrite-m5-replace-1280x800.png) ·
+[完整 CJK 统计（2560×1600）](docs/images/mowrite-m5-stats-1280x800.png) ·
+[720×480 窄窗口（1440×960）](docs/images/mowrite-m5-narrow-720x480.png)。
+原始 JSON、尺寸/SHA-256/OCR/语义检查与已知 inspect-only 文本布局告警见
+[`docs/evidence/mowrite-m5-screenshot-skia.json`](docs/evidence/mowrite-m5-screenshot-skia.json)、
+[`docs/evidence/mowrite-m5-screenshot-checks.txt`](docs/evidence/mowrite-m5-screenshot-checks.txt)
+与 [`docs/evidence/mowrite-m5.json`](docs/evidence/mowrite-m5.json)。
+
 ![MoSheet M1](docs/images/mosheet-m1.png)
 
 上图为真实 offscreen Skia 渲染的 MoSheet M1：加载程序化 fixture
@@ -539,6 +559,91 @@ MoOffice DTO；原始 JSON 为
 - **不做的范围**：M1 仍是 **run 级富文本**，不做跨 run 文本范围选择/格式化、
   段落合并、自动编号/项目符号、表格/图片/页眉页脚/脚注/评论/公式编辑；遇到
   `pagelayout` 不支持的页面项只绘制真实几何占位框或可读诊断，不伪造内容。
+
+### MoWrite M5
+
+- **API spike 结论**：现有 `MoDocParagraph.plain_text` 与逐 run 文本可稳定
+  组成段落搜索源，`p[i]/r[j]`、`tbl[i]/tr[j]/tc[k]/p[k]/r[k]` 地址来自
+  mutation-safe annotated DTO；`replace_run_text` 的 source-pinned splice
+  能保留未编辑 run 属性、表格结构、分页、页眉页脚页面设置与其他 ZIP
+  part。`MoDocParagraph` 只直接知道首所在页，因此跨页命中需要查
+  `MoDocPage.items` 中真实 `MoDocTextItem` 的段落/run 回映；若页面上尚未
+  出现该 run，则退回段落首页。文本偏移全部使用 Unicode 标量索引，不在
+  UTF-8 byte 上切片。
+- **MoOffice-owned DTO**：`engines/docx/types.mbt` 新增
+  `MoWriteFindScope`、`MoWriteFindOptions`、`MoWriteFindHit`、
+  `MoWriteFindSummary` 与 `MoWriteTextStats`。hit 同时包含稳定段落/cell
+  地址、run 范围、Unicode 标量起止、页索引、表格/行列、可否替换与诊断；
+  app/editors 不接触 `docx2html`/`pagelayout`/OOXML 类型。
+- **查找**：默认只读搜索正文段落与表格 cell，不触碰页眉页脚；表格默认
+  包含，可显式排除。顺序固定为 annotated 文档顺序（正文段落顺序、段落内
+  run 顺序、表格行优先 cell 顺序），从当前选区开始下一处/上一处，末尾
+  wrap。匹配大小写开关在开启时按 code point 精确比较，关闭时做 ASCII
+  大小写折叠；整词对纯 ASCII 字母/数字/下划线使用 ASCII 词边界，CJK
+  无空格边界明确按子串规则，测试固定该行为。公式、页眉页脚、文本框不在
+  正文查找范围，UI 中直接说明。
+- **命中导航与高亮**：命中页取首受影响 run 的实际渲染页，无法定位时退回
+  段落首页；下一处/上一处会同步 `page_index`、段落/cell 选择、滚动偏移与
+  可见高亮。高亮按命中覆盖的 run 范围绘制，位置来自真实页面 `text_rect`，
+  不是按字符伪造 overlay。没有命中时显示“未找到匹配内容”；选区范围为
+  空时显示可恢复的中文提示。`Ctrl/Cmd+F` 打开查找面板，查找、跳转、
+  高亮和字数统计都不修改文档、dirty 或 undo。
+- **替换**：替换当前与替换全部都只写命中段落/cell 的真实 run 文本；
+  未命中段落、表格结构、分页、页眉页脚、页面设置与其他 ZIP part 保持
+  不变。跨 run 命中保留首个受影响 run 的格式，后续被覆盖 run 的容器保留
+  但文本清空，这是明确的可保留/丢失边界；UI/README 不宣称跨 run 字符级
+  格式重建。替换全部在 app 边界是原子的：只有所有 splice 成功后才发布
+  新 `MoDoc`，失败保留原文档并显示错误；替换当前/全部各 push 一个 50 步
+  有界 undo 快照，重复/空操作不增长历史。
+- **字数统计与页码导航**：`MoWriteTextStats` 由引擎在实际 load/reflow 时
+  计算，覆盖正文与表格 cell，排除页眉页脚、不可见 XML 字段与 furniture；
+  `characters == unicode_scalars`，CJK 汉字范围为 `3400-4DBF`、
+  `4E00-9FFF`、`F900-FAFF`、`20000-2EBEF`；每个汉字计一个 word unit，
+  连续 ASCII 字母/数字/下划线计一个 word。状态栏在 720 宽显示
+  `字/汉/页` 紧凑摘要，完整统计在可展开面板中显示字符、汉字、词/标量、
+  段落、表格、页数。页码输入与上一页/下一页使用现有页面选择命令，跨页
+  查找自动同步当前页与选中段落/cell；编辑/替换后 DTO 重新 load，统计实时
+  刷新，保存/重开一致。
+- **UI 与历史**：工具栏“查找”“字数”打开浮层/滚动面板，默认关闭；面板
+  不挤压纸张，窄窗口在自身滚动区内收纳。按钮绑定真实 `Msg`，禁用状态与
+  诊断复用统一 tokens/控件高度；状态栏保持页/选区/保存/缩放与 M5 摘要。
+  MoWrite M5 状态只存在 `WriteState`，不进入 MoSlide/MoSheet；切换页面、
+  cell 或文档仍按既有 pending-edit 规则提交。
+- **Fixture 与证据**：`fixtures/mooffice-mowrite-m5.docx` 是检查入的真实
+  DOCX，3 页，含中英文/CJK、大小写/整词/子串场景、emoji、正文与表格
+  同一搜索词、跨段落重复词、M3 六条页眉页脚 story、A4 portrait、两个
+  显式分页符与保留的 4×4 表格结构。fixture 统计固定为
+  `字符 445 / 汉字 220 / 词 245 / 段落 25 / 表格 1 / 页 3`。
+  四张真实 offscreen Skia 截图（`renderer=skia`、截图工具
+  `diagnostics=[]`）分别覆盖查找/跨页表格命中、替换计数、完整统计与
+  720×480 紧凑状态，尺寸与 SHA-256 见
+  `docs/evidence/mowrite-m5.json` 与
+  `docs/evidence/mowrite-m5-screenshot-checks.txt`。`moui agent inspect`
+  在 stats/narrow 状态另有一条 Skia text-layout warning，检查记录中如实
+  标注，不把它伪报成无诊断。
+- **测试与限制**：M5 引擎/app 测试覆盖下一处/上一处/wrap、大小写/整词/
+  CJK 规则、正文与表格顺序、跨页页映射、替换当前/全部计数、重复/未匹配、
+  save/reopen 与 run 格式保留、失败无半截文档、50 步边界、CJK/emoji
+  字符边界、表格/页眉页脚/页面设置不回归、统计更新与重开、页码跳转与
+  滚动可见区。完整八包 native 门禁为 **324 passed / 0 failed**。
+  已知限制：不做正则/跨文档搜索、公式/页眉页脚/文本框正文搜索、原生文件
+  对话框、批注/修订/协作；wasm-gc 下搜索/统计保持同形只读 stub，DOCX
+  替换与保存明确 native-only；跨 run 替换只保留首 run 格式，高亮为 run
+  粒度。M5 不修改 MoSlide/MoSheet DTO 或引擎。
+
+MoWrite M5 本地门禁：
+
+```sh
+export MOUI_SKIA_DISABLE_PREBUILD_SKIA=1
+moon check --deny-warn
+moon check --target wasm-gc --deny-warn
+moon fmt --check
+moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export \
+  -p moui-mbt/mooffice_xlsx -p moui-mbt/mooffice_docx \
+  -p moui-mbt/mooffice/editors/moslide -p moui-mbt/mooffice/editors/mosheet \
+  -p moui-mbt/mooffice/editors/mowrite -p moui-mbt/mooffice/app \
+  --target native
+```
 
 ### MoWrite M4
 
@@ -830,7 +935,7 @@ MoOffice DTO；原始 JSON 为
   `Msg`/`update` 构造截图状态，不使用占位图。M5 测试覆盖查找大小写/
   整格/范围/公式、替换类型公式跳过与合法公式重算、排序升/降序/CJK/
   布尔/空白稳定、结构拒绝、筛选隐藏行隔离、保存重开、50 步历史和
-  M2/M3/M4 回归；native 门禁为 303/303。
+  M2/M3/M4 回归；native 门禁为 324/324。
 - **wasm-gc**：`engines/xlsx_stub/` 同步 M5 DTO/API 形状；
   `find_all`/`find_next`/`find_previous`/`replace_at`/`replace_all`/
   `sort_range`/`filter_values`/`build_filter_state` 在 wasm-gc 下明确
@@ -1392,7 +1497,7 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
   --target native
 ```
 
-native 测试门禁结果为 **303 passed / 0 failed**（含 MoSlide M5 演示/动画/
+native 测试门禁结果为 **324 passed / 0 failed**（含 MoSlide M5 演示/动画/
 切换与 MoSheet M5 查找/排序/筛选覆盖）。MoWrite M4 新增覆盖包括：
 4×4 fixture DTO、grid 宽度/行高/两处 merge/covered 映射、既有底纹/边框/
 对齐与 M2/M3 内容共存；坏表格列数不一致时保留诊断/可渲染文档并拒绝结构
@@ -2241,7 +2346,7 @@ full-fidelity XLSX 编辑。
 GitHub Actions 在 push/PR 上安装 pinned MoonBit 工具链，设置
 `MOUI_SKIA_DISABLE_PREBUILD_SKIA=1`，依次运行 native `moon check --deny-warn`、
 wasm-gc check、八个 headless 包的 native `moon test`（含
-`moui-mbt/mooffice_pdf_export`，本 PR 为 303 个测试）与
+`moui-mbt/mooffice_pdf_export`，本 PR 为 324 个测试）与
 `moon fmt --check`。工作流沿用 M0/M1 的既有 CI 并扩展测试包；CI 不打开
 原生窗口、不运行 offscreen Skia 截图。Linux runner 会安装
 Wayland/X11/headless window build 依赖；真实
@@ -2251,16 +2356,17 @@ Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测�
 ## English Summary
 
 MoOffice is a MoonBit office suite built on MoUI. MoSlide M0-M5, MoSheet
-M0-M4, and MoWrite M0-M4 are merged on `main`: MoSlide M5 by PR #16 at
+M0-M5, and MoWrite M0-M4 are merged on `main`: MoSlide M5 by PR #16 at
 `6b48d54a00e8881ffbdfb0eaf8e84f392ea75893`, MoWrite M4 by PR #15 at
 `8c6da1de4171310c2a698e21734568daff221d99`, MoSheet M4 by PR #14 at
 `86bde2592346da9e69c868804798ba07fcdc1a55`, MoSlide M4 by PR #13 at
 `ea0d20113da4bfa6303729ff744cec73da9d7575`, and MoWrite M3 by PR #12 at
 `bb9e0df85ed00df87f365a4d04c56859bd7c6385`. The current baseline is
-`main@6b48d54a`, and the default startup remains MoSlide. The
-`wzzc-dev/mooffice-sheet-m5` PR delivers **MoSheet M5** in the same shell:
-find/replace, pure-value rectangle sort, and header view filtering with real
-XLSX round-trip, 50-step bounded history, and Skia evidence.
+`main@3420797e` after the unified shell merge, and the default startup
+remains MoSlide. The `wzzc-dev/mooffice-mowrite-m5` PR delivers **MoWrite
+M5** in that shell: engine-backed document find/replace, CJK/Unicode text
+statistics, and cross-page hit navigation with real DOCX round-trip,
+50-step bounded history, and Skia evidence.
 
 MoSlide M5 consumes only MoOffice slide/animation/transition/notes DTOs.
 On Click, With Previous, and After Previous are grouped into real cues;
@@ -2297,6 +2403,40 @@ styles. PDF export keeps the non-chart deck working and returns a precise
 partial PDF. Animation XML is typed and editable since M4, and M5 plays the
 typed timeline in presentation mode.
 
+MoWrite M5 keeps `engines/docx` as the only package importing
+docx2html/pagelayout/OOXML and adds MoOffice-owned `MoWriteFindScope`,
+`MoWriteFindOptions`, `MoWriteFindHit`, `MoWriteFindSummary`, and
+`MoWriteTextStats` DTOs. Find is read-only over body paragraphs and table
+cells by default, follows the annotated document order (paragraph, run, then
+table row/column), starts after the current selection, wraps at the end, and
+supports explicit table exclusion, case matching, ASCII whole-word
+boundaries, and documented CJK substring behavior. Hits carry stable
+paragraph/cell addresses, run ranges, Unicode-scalar offsets, page indexes,
+replaceability, and diagnostics; cross-page page indexes come from the
+actual rendered `MoDocTextItem` run with paragraph-first-page fallback.
+Next/previous synchronizes page, selection, scroll offset, and a real
+run-level highlight without dirtying the document or adding history.
+
+Replacement splices only the affected run text. A cross-run hit keeps the
+first affected run's formatting and clears the remaining covered run text
+while retaining their containers, and the UI says so explicitly. Current/all
+replacements each push one 50-step-bounded undo snapshot; the app accepts a
+new `MoDoc` only after every splice succeeds, so a failure cannot expose a
+half-edited document. Stats cover body and table-cell text, exclude
+header/footer and invisible XML fields, count Unicode scalars, CJK Han
+characters in the documented ranges, and ASCII word runs plus one unit per
+Han character. The checked-in three-page `fixtures/mooffice-mowrite-m5.docx`
+fixes stats at 445 characters, 220 Han, 245 words, 25 paragraphs, one table,
+and three pages while retaining real furniture, page setup, explicit breaks,
+and a 4x4 table. The four offscreen Skia captures reproduce
+`renderer=skia` with capture `diagnostics=[]`; `moui agent inspect` separately
+reports a Skia text-layout warning for the stats/narrow states, documented
+in the checks file. Known limits are no regex/cross-document search,
+header/footer/formula/text-box body search, native file dialog,
+comments/revisions/collaboration, run-granularity highlighting, first-run-only
+formatting for cross-run replacement, and native-only DOCX replacement/save
+under wasm-gc (read-only search/stats keep the same DTO shape).
+
 MoSheet M5 keeps `engines/xlsx` as the only package importing `@mbtexcel` and
 adds `MoFindOptions`/`MoFindResult`/`MoReplaceSummary`/`MoSortSpec`/
 `MoFilterValue`/`MoFilterState` as MoOffice-owned DTOs. Find searches display
@@ -2331,7 +2471,7 @@ Skia capture has `renderer=skia`, `diagnostics=[]`, SHA-256
 `2172b4b2840531668122496ac4595780ff0da42e865a04c540f2554c15305f14`, and
 shows the F6 find highlight, sorted table, active filter with three hidden
 rows, filter picker, CJK grid, and status line. The eight-package native gate
-passes 303/303 tests; `moon check --deny-warn` for native/wasm-gc and
+passes 324/324 tests; `moon check --deny-warn` for native/wasm-gc and
 `moon fmt --check` pass. Known limits are view-only filters (not persisted),
 pure-value rectangle sort only (no formula-reference translation or
 structural sort), formula replacement only for legal formula text, no
@@ -2368,8 +2508,8 @@ Known limits are non-overlapping rectangular merge only, no nested/cross-sheet
 merge, inline-list validation only (the dependency reads `show_drop_down`
 back as false), and classic plain-text comments only, with no
 replies/threads/rich text/images/author management. MoSlide M0-M5, MoSheet
-M0-M4, and MoWrite M0-M4 remain regression-covered; this branch adds M5
-find/sort/filter coverage.
+M0-M5, and MoWrite M0-M5 remain regression-covered; this branch adds MoWrite
+M5 find/replace/stats/navigation coverage.
 
 MoSheet M3 keeps `engines/xlsx` as the only package importing `@mbtexcel`,
 `@mbtexcel/inspect`, or upstream `@xlsx` types. `Worksheet::charts()` provides
@@ -2497,7 +2637,7 @@ geometry, table-cell selection and run-level text/format editing with splice
 save/reopen, real embedded PNG/JPEG rendering with byte-for-byte media and
 relationship preservation, and native-only full-document PDF export.
 
-The eight-package native headless gate passes 303/303 tests; native and
+The eight-package native headless gate passes 324/324 tests; native and
 wasm-gc `moon check --deny-warn` and `moon fmt --check` pass. The real
 2160x1440 MoSheet M3 offscreen Skia capture has `renderer=skia`,
 `diagnostics=[]`, and SHA-256
@@ -2544,7 +2684,7 @@ no full DOCX/PDF fidelity; MoWrite M4 limits are no nested-table structural
 editing, non-rectangular/cross-table merge, complex/theme/diagonal borders,
 in-cell charts/formulas/form fields, image insertion/replacement/crop,
 footnotes/endnotes, columns, multi-section editing, rich header/footer fields,
-or exact row-height layout. MoSlide M0-M5, MoSheet M0-M4, and MoWrite M0-M4
-remain regression-covered, and MoSheet M5/MoWrite M4 are covered by the same
-303-test gate. The PR is open for owner review and must not be merged by
+or exact row-height layout. MoSlide M0-M5, MoSheet M0-M5, and MoWrite M0-M5
+remain regression-covered, and MoWrite M5 is covered by the same
+324-test gate. The PR is open for owner review and must not be merged by
 the worker.

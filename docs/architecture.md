@@ -1,17 +1,18 @@
-# MoOffice 架构（MoSlide M5 + MoSheet M5 + MoWrite M4）
+# MoOffice 架构（MoSlide M5 + MoSheet M5 + MoWrite M5）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0-M5、MoSheet M0-M4 与 MoWrite M0-M4 已合并到 `main`：
+MoSlide M0-M5、MoSheet M0-M5 与 MoWrite M0-M4 已合并到 `main`：
 MoSlide M5 由 PR #16 合并到
 `6b48d54a00e8881ffbdfb0eaf8e84f392ea75893`，MoWrite M4 由 PR #15 合并到
 `8c6da1de4171310c2a698e21734568daff221d99`，MoSheet M4 由 PR #14 合并到
 `86bde2592346da9e69c868804798ba07fcdc1a55`，MoSlide M4 由 PR #13 合并到
 `ea0d20113da4bfa6303729ff744cec73da9d7575`，MoWrite M3 由 PR #12 合并到
-`bb9e0df85ed00df87f365a4d04c56859bd7c6385`。当前工作基线为
-`main@6b48d54a`。当前分支 `wzzc-dev/mooffice-sheet-m5` 交付
-**MoSheet M5**：查找替换、纯值矩形排序、表头视图筛选、真实 XLSX
-round-trip、50 步有界历史与 fixture/截图/测试。MoSlide M0-M5、MoSheet
-M0-M4 与 MoWrite M0-M4 行为保持不变，且不带参数启动仍默认加载 MoSlide。
+`bb9e0df85ed00df87f365a4d04c56859bd7c6385`；统一 UI/UX 外壳由 PR #18
+合并到 `3420797e`。当前工作基线为 `main@3420797e`。当前分支
+`wzzc-dev/mooffice-mowrite-m5` 在统一外壳上交付 **MoWrite M5**：
+文档级查找替换、CJK/Unicode 统计、跨页命中导航、真实 DOCX round-trip、
+50 步有界历史与 fixture/截图/测试。MoSlide M0-M5、MoSheet M0-M5 与
+MoWrite M0-M4 行为保持不变，且不带参数启动仍默认加载 MoSlide。
 
 ## 分层
 
@@ -25,7 +26,7 @@ engines/pdf_export/        native-only PPTX→PDF seam，拥有 FontRegistry 接
 engines/pdf_export_stub/   wasm-gc 同形 PDF API，明确返回 native-only
 engines/xlsx/              xlsx 适配器；唯一接触 moonbitlang/mbtexcel + inspect 的 native 包，拥有 M3/M4/M5 DTO
 engines/xlsx_stub/         wasm-gc 同形 DTO 预览适配器，不执行 XLSX I/O
-engines/docx/              docx2html/pagelayout 的唯一 native 边界；M4 表格/合并/格式 DTO、目标 w:tbl splice 与 PDF
+engines/docx/              docx2html/pagelayout 的唯一 native 边界；M5 查找/替换/统计、M4 表格 DTO、目标 splice 与 PDF
 engines/docx_stub/         wasm-gc 同形 DTO 预览适配器，不执行 DOCX I/O
 linux_skia/                平台入口：参数读取、文件注入、保存回调
 macos_skia/                平台入口
@@ -51,6 +52,7 @@ tools/screenshot_mowrite_m1/ MoWrite M1 截图状态
 tools/screenshot_mowrite_m2/ MoWrite M2 表格/图片/cell 编辑/PDF 截图状态
 tools/screenshot_mowrite_m3/ MoWrite M3 页眉页脚/分页符/页面设置截图状态
 tools/screenshot_mowrite_m4/ MoWrite M4 真实表格结构/格式/合并截图状态
+tools/screenshot_mowrite_m5/ MoWrite M5 查找/替换/CJK 统计/跨页导航截图状态
 tools/mowrite_pdf_export/    MoWrite M2 native PDF 证据导出 CLI
 tools/mowrite_m3_pdf_export/ MoWrite M3 native PDF/furniture 证据导出 CLI
 tools/mowrite_m4_pdf_export/ MoWrite M4 表格结构/格式 PDF round-trip 证据 CLI
@@ -965,8 +967,123 @@ M4 的 selected table/cell、结构/格式折叠面板、列宽/行高 draft 与
 merge anchor/内容策略只存在 `WriteState`，不会进入 MoSlide 的 Model 顶层
 或 MoSheet 的 `SheetState`。切换表格/cell/页面、保存、结构/格式命令与
 undo/redo 前先提交 pending run 编辑；55 次 mutation 只保留最近 50 个
-快照。MoSlide M0–M4、MoSheet M0–M4、MoWrite M0–M3 的既有测试继续作为
-回归门禁。
+快照。M5 的 find query/选项/命中/替换计数/stats 面板与页码 draft 也只
+存在 `WriteState`，不进入 MoSlide 的 Model 顶层或 MoSheet 的
+`SheetState`。MoSlide M0–M5、MoSheet M0–M5、MoWrite M0–M5 的既有测试
+继续作为回归门禁。
+
+## MoWrite M5 文档级查找替换、CJK 统计与跨页导航
+
+M5 仍以 `engines/docx` 为唯一上游边界。开工 spike 通过现有 DTO 与 command
+确认了以下事实：
+
+1. `MoDocParagraph.plain_text` 与逐 `MoDocRun.text` 可稳定组成正文段落/
+   表格 cell 的搜索源；段落/run/cell 地址来自 mutation-safe annotated
+   DTO，表格 cell 段落仍是普通 `p[i]`，同时可由 `cell_for_paragraph`
+   反查 `tbl[i]/tr[j]/tc[k]`。
+2. `replace_run_text` 的 source-pinned splice 只改目标 run 的 `w:t`，
+   未编辑 run 属性、table XML、header/footer parts、显式分页符、单节
+   `w:sectPr` 与其他 ZIP part 按原 bytes 保留；替换后重新 load/reflow，
+   保存/重开可复核文本与保留格式。
+3. `MoDocParagraph` 只直接知道首所在页；跨页 hit 必须查
+   `MoDocPage.items` 中真实 `MoDocTextItem` 的 `paragraph_index` /
+   `run_index` 回映。映射顺序为页面顺序 + 页面内真实 text item 顺序；
+   首受影响 run 未出现在任何页面时退回 `page_for_paragraph` 首页。
+4. 文本切片使用 `String.to_array()` 的 Unicode 标量索引，不用 UTF-8
+   byte offset；CJK 与 emoji 不会出现半字符。保存仍是现有 DOCX engine
+   byte path，不新增第二套 writer。
+
+### 查找 DTO、顺序与页面映射
+
+- `MoWriteFindScope::{Document, Selection}` 与
+  `MoWriteFindOptions{query, replacement, match_case, whole_word, scope,
+  scope_paragraph, include_tables}` 定义在 engine；app/editors 不接触
+  docx2html/pagelayout/OOXML。
+- `MoWriteFindHit` 携带 `paragraph_index`、稳定 `paragraph_address`、
+  `run_start`/`run_end`、Unicode `start_char`/`length_chars`、匹配文本、
+  `page_index`、table/cell/row/column 地址、`replaceable`、`special` 与
+  `diagnostic`。`MoWriteFindSummary` 携带 hits、hit count、current index、
+  replacement count 与 unmatched reason。
+- `find_text` 遍历 annotated 文档顺序：正文段落按段落索引，段内按
+  run 文本拼接，表格 cell 的段落排在表格真实位置之后；同一表格内按
+  行优先 cell 顺序。这个顺序由测试固定，不使用页面坐标重新排序，因此
+  跨页/同页 hit 顺序一致。
+- 从当前选区开始：下一处找同段落更大 `start_char` 或后续段落，上一处
+  反向；末尾/开头 wrap。当前 app 的选区是段落/run 地址，run 起点作为
+  搜索起点，不在 run 内维护独立文本光标。
+- 大小写开关关闭时使用 ASCII 大小写折叠（CJK/emoji 不受影响），开启时
+  按 code point 精确比较。整词只对纯 ASCII 字母/数字/下划线 query 应用
+  ASCII 词边界；CJK 无空格边界时整词明确等于子串匹配，并在 UI/测试中
+  固定该规则，不伪装成 Unicode regex word boundary。
+- 页眉页脚、公式、文本框与不可见 XML 字段不在正文搜索范围。表格 cell
+  默认包含，可显式排除；选区范围把搜索锁定到当前段落/cell，空选区给出
+  可读中文原因。无 query/无匹配也返回 `unmatched_reason`，不伪造 hit。
+
+### 替换 splice、格式与 undo
+
+- `replace_text_range` 校验段落/cell 可编辑性与标量范围，定位所有与命中
+  相交的直接 run，按 run 逆序调用 `replace_run_text`，避免前面 run 的
+  文本变化影响后续索引。一次替换只在 app 接收全部成功 splice 后发布新
+  `MoDoc`；中途失败时原 DTO 不变，因此不会留下半截文档。
+- 单 run 命中完整保留该 run 格式。跨 run 命中把 replacement 写入首个
+  受影响 run，保留其格式；后续覆盖 run 保留容器但清空被覆盖文本。这是
+  明确限制：M5 不做跨 run 字符级格式重建，不把首 run 格式复制给整个
+  replacement，也不删除 run 容器。UI/README 显示该边界。
+- 替换当前与替换全部各自只 push 一个 50 步有界 undo 快照；替换完成后
+  用同一 options 重新查找，下一次查找能找到新文本或显示剩余/无匹配。
+  重复替换、replacement 与命中相同、不可替换 hit 与 pending edit 状态
+  都不写文档、不增长历史。替换全部预先过滤不可替换 hit 并显示 skipped
+  计数；替换失败保留原文档和可读错误。
+- 查找、下一处/上一处、页跳转、字数统计与高亮只读，不 dirty、不入
+  undo；替换/撤销/重做会通过现有 `MoWrite` history 路径刷新 find hits。
+  未命中段落、表格结构、分页、页眉页脚、页面设置与其他 ZIP part 不被
+  替换 splice 触及。
+
+### 字数统计与页码导航
+
+`MoWriteTextStats` 在 adapter `make_document` 时由已构建的 paragraphs、
+tables 与 pages 计算并缓存在 `MoDoc` 内；每次编辑/替换/undo/redo 后
+重新 load，因此统计与当前 DTO 同步。规则固定为：
+
+- `characters == unicode_scalars`：按 Unicode 标量计数，CJK/emoji 各按
+  一个标量计；不使用 UTF-16 code unit 或 UTF-8 byte。
+- CJK Han 统计范围是 `U+3400–U+4DBF`、`U+4E00–U+9FFF`、
+  `U+F900–U+FAFF`、`U+20000–U+2EBEF`；每个汉字同时计一个 word unit。
+- 连续 ASCII 字母/数字/下划线计一个 word；其他标点/空格分隔 word。
+  `words` 是上述 CJK 汉字单位与 ASCII word run 的总和。
+- `paragraphs` 是正文 + 表格 cell 段落数，`tables` 是真实表格数，
+  `pages` 是 `pagelayout` 当前页数。页眉页脚、furniture、不可见 XML
+  字段不进入统计，因此不会把页眉文本重复计入正文。
+
+状态栏在宽屏显示完整统计，720×480 使用 `字/汉/页` 紧凑摘要；完整
+字符/汉字/词/标量/段落/表格/页数放在可展开的字数面板。页码输入和
+上一页/下一页使用现有页面选择命令，跨页查找自动同步页索引、段落/cell
+选择与滚动偏移；跳转本身不写文档、不入 undo。
+
+### UI、fixture 与 wasm-gc 边界
+
+- 工具栏“查找”“字数”均在 `Msg`/`update` 路径上，默认关闭，`Ctrl/Cmd+F`
+  打开查找。面板是画布上的浮层/自身 `ScrollView`，不挤压纸张；窄窗口
+  不把正文区压到不可用。输入框、选项、按钮、命中高亮、disabled 与
+  错误态复用 `app/ui_theme.mbt` tokens；命中高亮读取真实页面
+  `text_rect`，按 run 范围绘制，不从文本长度推算假坐标。
+- `fixtures/mooffice-mowrite-m5.docx` 是检查入真实 DOCX：3 页，含中英文/
+  CJK、大小写/整词/子串/emoji、正文与表格同一词、跨段落重复词、M3 六条
+  header/footer story、A4 portrait、两个显式 page break 与保留的 4×4
+  表格。fixture 统计固定为 445 characters / 220 Han / 245 words /
+  25 paragraphs / 1 table / 3 pages。
+- `tools/screenshot_mowrite_m5/` 只经公开 `Msg`/`update` 加载 fixture 并
+  生成 find/replace/stats/narrow 四张真实 Skia 截图；原始 JSON、尺寸、
+  SHA-256、OCR/语义检查与 inspect-only 警告在
+  `docs/evidence/mowrite-m5*.json` / `.txt` 中记录。
+- `engines/docx_stub/` 为 wasm-gc 提供同形 find/stats DTO/API；搜索与
+  统计可读，DOCX replacement/save 明确返回 native-only 错误，不伪装
+  splice 成功。wasm-gc check 覆盖 DTO/app 外壳；native 八包测试覆盖真实
+  DOCX round-trip。
+- 已知限制：不做跨文档/正则搜索、公式/页眉页脚/文本框搜索、原生文件
+  对话框、批注/修订/协作；高亮为 run 粒度，跨 run replacement 只保留
+  首 run 格式；Unicode 大小写折叠仅保证 ASCII，CJK 整词按子串规则；
+  wasm-gc 替换 native-only。所有降级均在 UI/README 可见且测试固定。
 
 ## MoWrite header/footer story 与 furniture 映射
 
@@ -1452,7 +1569,7 @@ cell/header/selection 绘制路径中跳过，不会创建长期全表 view。
 `engines/xlsx_stub` 的 `find_all/find_next/find_previous/replace_at/
 replace_all/sort_range/filter_values/build_filter_state` 为同形
 native-only 错误；wasm-gc `moon check` 能编译 DTO 预览，但不伪装 XLSX
-I/O。M5 的 native 引擎测试、app 测试和 303 项八包 headless native 门禁
+I/O。M5 的 native 引擎测试、app 测试和 324 项八包 headless native 门禁
 覆盖查找/替换/排序/筛选、拒绝、保存重开、M2/M3/M4 回归与三标签默认
 MoSlide。
 
@@ -2037,12 +2154,13 @@ bytes 但显示诊断，不渲染假图。所有这些降级在 UI/README 可见
 
 - `core/` 将承载跨应用 session、共享命令总线、undo/redo 与 autosave；当前
   MoSlide/MoSheet/MoWrite 三套字节快照历史是以后接入该层的临时实现。
-- MoWrite M3/M4 已在同一 adapter boundary 中交付页眉页脚、显式分页符、单节
-  页面设置与真实表格结构/格式编辑；后续可增加跨 run 范围替换、嵌套表格结构、
-  非矩形 merge、完整边框/主题样式、首页/奇偶变体纯文本编辑、更多 run 属性
-  写回与更精细的 OOXML fidelity。M4 只承诺 fixture 覆盖的 4×4 CJK 表格
-  增删行列/合并拆分/列宽行高/底纹边框对齐、PNG/JPEG 只读图片、M3 furniture
-  与全篇 native PDF；`hRule=exact` 因上游分页限制明确不支持。
+- MoWrite M3/M4/M5 已在同一 adapter boundary 中交付页眉页脚、显式分页符、
+  单节页面设置、真实表格结构/格式、文档查找替换、CJK/Unicode 统计与
+  跨页命中导航；后续可增加正则/跨文档查找、跨 run 字符级格式重建、
+  嵌套表格结构、非矩形 merge、完整边框/主题样式、首页/奇偶变体纯文本编辑、
+  更多 run 属性写回与更精细的 OOXML fidelity。M5 只承诺 fixture 覆盖的
+  正文/表格 cell 查找替换、run 格式保留边界、统计与跨页导航；DOCX 替换
+  在 wasm-gc 下明确 native-only。
 - MoSlide 后续可在同一 OPC chart/table/media 边界增加 chartEx/3D 图表、完整
   表格样式、merge/unmerge、路径动画与完整时间线；M4 的 `pagelayout` 只用于
   native PDF，MoSheet 保持自绘虚拟网格。
@@ -2103,6 +2221,40 @@ PDF evidence after merge/shading/width/height edits is 3 A4 pages, with
 pdftotext table text, pdfimages PNG/JPEG, and a pdftoppm page showing the
 updated borders, merged shading and dimensions. Wasm-gc keeps the same M4
 DTO/API shape and reports native-only for DOCX edits/PDF.
+
+MoWrite M5 keeps `engines/docx` as the only package importing
+docx2html/pagelayout/OOXML. New MoOffice-owned DTOs are
+`MoWriteFindScope`, `MoWriteFindOptions`, `MoWriteFindHit`,
+`MoWriteFindSummary`, and `MoWriteTextStats`. Find is read-only over body
+paragraphs plus table cells by default, ordered by annotated paragraph/run/
+table-row/cell order, starts after the current selection, wraps, supports
+explicit table exclusion, code-point case matching, ASCII whole-word
+boundaries, and documented CJK substring matching. Hits carry stable
+paragraph/cell addresses, run ranges, Unicode-scalar offsets, page indexes,
+replaceability, and diagnostics; page indexes use the actual rendered
+`MoDocTextItem` for the first affected run and fall back to the paragraph's
+first page. Next/previous synchronizes page, selection, scroll offset, and a
+real run-level highlight without dirtying the document or adding history.
+
+Replacement splices only affected run text. A cross-run hit writes the
+replacement into the first affected run with its formatting and clears later
+covered run text while retaining their containers; this explicit boundary is
+shown in the UI. Current/all replacements each use one 50-step-bounded undo
+snapshot, and the app publishes a new `MoDoc` only after every splice
+succeeds, so failures cannot leave a half-edited document. Stats cover body
+and table-cell paragraphs, exclude header/footer and invisible XML fields,
+count Unicode scalars, CJK Han characters in the documented ranges, and one
+ASCII word unit per contiguous letter/digit/underscore run plus one unit per
+Han character. The checked-in three-page fixture fixes stats at 445
+characters, 220 Han, 245 words, 25 paragraphs, one table, and three pages
+while preserving real furniture, A4 setup, explicit breaks, and a 4x4 table.
+The four offscreen Skia captures reproduce `renderer=skia` with capture
+`diagnostics=[]`; `moui agent inspect` separately reports a Skia text-layout
+warning for the stats/narrow states, documented in the checks file. Known
+limits are no regex/cross-document search, header/footer/formula/text-box
+body search, native file dialog, comments/revisions/collaboration,
+run-granularity highlighting, first-run-only formatting for cross-run
+replacement, and native-only DOCX replacement/save under wasm-gc.
 
 MoSlide M3 keeps `engines/pptx` as the only package importing `@pptx`,
 `@chart`, `@notes`, or `pagelayout`. A chart is resolved from the owning
@@ -2284,7 +2436,7 @@ while the wasm-gc stub reports native-only. The M2 baseline kept merged-cell
 geometry read-only and had no row/column/merge/width editing; M4 supersedes
 those limits for the fixture-covered rectangular paths while image editing and
 full DOCX/PDF fidelity stay out of scope. MoSlide M0/M1/M2/M3/M4/M5,
-MoSheet M0/M1/M2/M3/M4/M5, and MoWrite M0/M1/M2/M3/M4 remain
-regression-covered by the eight-package native gate (303/303 in this
-branch); MoSheet M5 adds find/replace, pure-value rectangle sort, and
-view-only header filtering.
+MoSheet M0/M1/M2/M3/M4/M5, and MoWrite M0/M1/M2/M3/M4/M5 remain
+regression-covered by the eight-package native gate (324/324 in this
+branch); MoWrite M5 adds engine-backed find/replace, CJK/Unicode stats, and
+cross-page hit navigation.

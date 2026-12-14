@@ -15,6 +15,7 @@ import {
   "moui-mbt/mooffice_pdf_export" @pdf_engine,
   "moui-mbt/mooffice_xlsx" @xlsx_engine,
   "moui-mbt/mooffice_docx" @docx_engine,
+  "moonbitlang/x/fs",
 }
 
 #cfg(target="wasm-gc")

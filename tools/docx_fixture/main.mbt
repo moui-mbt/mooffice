@@ -49,4 +49,20 @@ fn main {
   println(
     "wrote fixtures/mooffice-mowrite-m4.docx (\{m4_bytes.length()} bytes)",
   )
+
+  let m5_bytes = @engine.demo_m5_bytes() catch {
+    error => {
+      println("M5 fixture generation failed: " + error.to_string())
+      return
+    }
+  }
+  @fs.write_bytes_to_file(
+    "fixtures/mooffice-mowrite-m5.docx",
+    Bytes::from_array(m5_bytes),
+  ) catch {
+    @fs.IOError(message) => println("M5 fixture write failed: " + message)
+  }
+  println(
+    "wrote fixtures/mooffice-mowrite-m5.docx (\{m5_bytes.length()} bytes)",
+  )
 }

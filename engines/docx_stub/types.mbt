@@ -190,6 +190,90 @@ pub fn MoDocParagraph::run_at(
 
 ///|
 #derive(Eq, Debug)
+pub(all) enum MoWriteFindScope {
+  Document
+  Selection
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoWriteFindOptions {
+  query : String
+  replacement : String
+  match_case : Bool
+  whole_word : Bool
+  scope : MoWriteFindScope
+  scope_paragraph : Int32?
+  include_tables : Bool
+}
+
+///|
+pub fn MoWriteFindOptions::new(
+  query : String,
+  replacement~ : String = "",
+  match_case~ : Bool = false,
+  whole_word~ : Bool = false,
+  scope~ : MoWriteFindScope = Document,
+  scope_paragraph~ : Int32? = None,
+  include_tables~ : Bool = true,
+) -> MoWriteFindOptions {
+  {
+    query,
+    replacement,
+    match_case,
+    whole_word,
+    scope,
+    scope_paragraph,
+    include_tables,
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoWriteFindHit {
+  index : Int32
+  paragraph_index : Int32
+  paragraph_address : String
+  run_start : Int32
+  run_end : Int32
+  start_char : Int32
+  length_chars : Int32
+  text : String
+  page_index : Int32?
+  table_index : Int32?
+  table_address : String?
+  cell_address : String?
+  row : Int32?
+  column : Int32?
+  replaceable : Bool
+  special : Bool
+  diagnostic : String?
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoWriteFindSummary {
+  hits : Array[MoWriteFindHit]
+  hit_count : Int32
+  current_index : Int32
+  replacement_count : Int32
+  unmatched_reason : String?
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoWriteTextStats {
+  characters : Int32
+  cjk_characters : Int32
+  unicode_scalars : Int32
+  words : Int32
+  paragraphs : Int32
+  tables : Int32
+  pages : Int32
+}
+
+///|
+#derive(Eq, Debug)
 pub(all) struct MoDocBorder {
   width_pt : Double
   color : MoDocColor
@@ -760,6 +844,7 @@ pub struct MoDoc {
   priv page_setup_data : MoPageSetup
   priv page_breaks_data : Array[MoPageBreak]
   priv furniture_degraded : Bool
+  priv text_stats_data : MoWriteTextStats
 }
 
 ///|
@@ -793,6 +878,11 @@ pub fn MoDoc::paragraphs(self : MoDoc) -> Array[MoDocParagraph] {
 ///|
 pub fn MoDoc::table_count(self : MoDoc) -> Int32 {
   self.tables_data.length()
+}
+
+///|
+pub fn MoDoc::text_stats(self : MoDoc) -> MoWriteTextStats {
+  self.text_stats_data
 }
 
 ///|

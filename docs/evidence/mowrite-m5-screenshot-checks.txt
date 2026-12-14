@@ -1,0 +1,122 @@
+MoWrite M5 screenshot and semantics checks
+
+Artifacts and SHA-256:
+  docs/images/mowrite-m5-find-1440x900.png
+    2880x1800 RGBA PNG, 1440x900 logical @2x
+    SHA-256 26967256774a45424f98118cd551f99b698f4fd5b31079326b183f575858dec8
+    renderer=skia, capture diagnostics=[]
+  docs/images/mowrite-m5-replace-1280x800.png
+    2560x1600 RGBA PNG, 1280x800 logical @2x
+    SHA-256 f5779f3c33bb3c639835134c81bbfab6d8a9493dec30782c861f9009259e1767
+    renderer=skia, capture diagnostics=[]
+  docs/images/mowrite-m5-stats-1280x800.png
+    2560x1600 RGBA PNG, 1280x800 logical @2x
+    SHA-256 008b9d53793ac68ee6165a2627419371576c048328f80e4673c58b5fe8023ff7
+    renderer=skia, capture diagnostics=[]
+  docs/images/mowrite-m5-narrow-720x480.png
+    1440x960 RGBA PNG, 720x480 logical @2x
+    SHA-256 bb85de19933052bfc59ce982baf1098228388cff3d59a8600f016cf569130f2c
+    renderer=skia, capture diagnostics=[]
+
+Screenshot command (local cached Skia release/stub and a local libvulkan.so
+link alias; MOWRITE_M5_SHOT selects find, replace, stats, or narrow):
+
+  ROOT="$PWD"
+  CACHE="/home/chuang/orca/workspaces/MoUI/moui-font-features/moui_skia/.skia-cache/release/dev-6d73578a36/linux-Release-x64-static/package"
+  STUB="/home/chuang/orca/workspaces/MoUI/complete-hot-reload-phase2b/moui_skia/.skia-cache/stub-build/linux-skia-392403-10-283/libmoui_skia_stub.a"
+  mkdir -p /tmp/mooffice-vulkan-dev
+  ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+  MOWRITE_M5_SHOT=find \
+  MOUI_SKIA_SKIA_INCLUDE="$CACHE" \
+  MOUI_SKIA_SKIA_LIB_DIR="$CACHE/out/Release-linux-x64" \
+  MOUI_SKIA_STUB_LIB="$STUB" \
+  MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0 \
+  MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm' \
+  LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+  moui agent screenshot --project "$ROOT" --app tools/screenshot_mowrite_m5 \
+    --out "$ROOT/docs/images/mowrite-m5-find-1440x900.png" \
+    --width 1440 --height 900 --scale 2 --json
+
+  For the other modes use the same environment with MOWRITE_M5_SHOT=replace,
+  stats, or narrow and the corresponding --width/--height and --out. The
+  four fresh captures reproduced the SHA-256 values above.
+
+Capture state (all seeds through public Msg/update only):
+
+  find: initial_path="fixtures/mooffice-mowrite-m5.docx", load the checked-in
+    fixture, ToggleWriteFindPanel, query MoOffice, replacement OfficeM5,
+    advance to the table hit on page 2. It is a real fixture hit, not a
+    screenshot-only overlay.
+  replace: same state, WriteReplaceCurrent on the page-2 table hit; the
+    document is then re-searched and the next hit is page 3 paragraph p[10].
+  stats: open ToggleWriteStatsPanel on the unmodified fixture.
+  narrow: 720x480 logical viewport, open find, search 跨页检索, WriteFindNext
+    twice to the second hit on page 1.
+
+Semantics checks (moui agent inspect --only semantics --compact --json):
+
+  find 1440x900:
+    ok=true, diagnostics=[]
+    label/value "位置 7 / 10"
+    label/value "命中 7/10 · 第 2 页 · tbl[1]/tr[2]/tc[1] · tbl[1]/tr[2]/tc[1]/p[1]"
+    label/value "第 2/3 页" and "单元格 tbl[1]/tr[2]/tc[1]"
+    real table text "项目 A · MoOffice 跨页检索" is still unchanged
+    full stats status "字符 445 · 汉字 220 · 词 245 · 段落 25 · 表格 1 · 页 3"
+    pixel check +/-8 RGB: 549 pixels near the blue highlight fill
+    (#B8DAF5 composite); the canvas is not a placeholder image.
+
+  replace 1280x800:
+    ok=true, diagnostics=[]
+    label/value "位置 7 / 9"
+    label/value "最近替换 1 处"
+    label/value "已替换 1 处 · 命中 7/9 · 第 3 页 · p[10]"
+    table text changed to "项目 A · OfficeM5 跨页检索" and the next hit is
+    page 3 paragraph "替换目标：旧文案 MoOffice 跨页检索…"
+    full stats status remains 445/220/245/25/1/3; the replacement count is
+    real and the hit count dropped from 10 to 9.
+
+  stats 1280x800:
+    label/value "字符 445", "汉字 220", "词/标量 245/445", "页 3"
+    label/value "当前第 1/3 页 · 查找命中会自动同步页码与段落/cell 选择"
+    full status "字符 445 · 汉字 220 · 词 245 · 段落 25 · 表格 1 · 页 3"
+    real page controls and selected paragraph are present.
+    INSPECT CAVEAT: this separate inspect invocation emitted one
+    renderer.unsupported_command warning:
+    "Skia text layout unavailable; skipped text run" (source DrawText).
+    The screenshot capture itself reported diagnostics=[]; the warning is
+    recorded here rather than omitted.
+
+  narrow 720x480:
+    ok=true, find panel is visible inside its scroll area.
+    label/value "位置 2 / 5"
+    label/value "命中 2/5 · 第 1 页 · p[4]"
+    compact status label/value "字 445 · 汉 220 · 页 3"
+    the paper/selection remains visible with the overlay not squeezing the
+    document; no placeholder cells or fake counters are used.
+    INSPECT CAVEAT: this separate inspect invocation also emitted one
+    renderer.unsupported_command "Skia text layout unavailable; skipped text
+    run" warning (source DrawText); capture diagnostics=[].
+
+Fixture and round-trip evidence:
+  fixtures/mooffice-mowrite-m5.docx
+    5052 bytes, SHA-256
+    c3ae300ebde9aa0361835911ab48773d688943f414cdb75b2c34144608584382
+    unzip -t reports no errors; the fixture is a real checked-in DOCX with
+    3 pages, 445 characters, 220 Han, 245 words, 25 paragraphs, one table,
+    six M3 header/footer stories, A4 portrait setup, two explicit page
+    breaks, mixed-format CJK/English runs, emoji, and a retained 4x4 table.
+  Engine/app tests cover find next/previous/wrap, case/whole-word/CJK,
+  paragraph/table order, cross-page mapping, replace current/all counts,
+  mixed-run format preservation, save/reopen, header/footer/page-setup/table/
+  pagination preservation, stale/failed/no-op replacement, one snapshot per
+  command, 50-step history, CJK/emoji scalar boundaries, stats update/reopen,
+  page jump, and scroll visibility. The complete eight-package native gate
+  is 324 passed / 0 failed.
+
+Limits visible here and in README/architecture:
+  body/table-cell search only; header/footer/formula/text-box search is out
+  of scope; ASCII whole-word boundaries; CJK whole-word is substring;
+  run-granularity highlight; cross-run replacement keeps first-run format and
+  clears later covered run text; wasm-gc replacement/save is native-only;
+  no native file dialog, regex, comments/revisions, collaboration, or fake
+  counts.

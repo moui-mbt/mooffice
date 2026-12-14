@@ -15,7 +15,7 @@ pub fn clamp_zoom(Double) -> Double
 
 pub fn content_size(Double, Double, WritePageViewport) -> (Double, Double)
 
-pub fn draw_page(@common.PaintContext, @mooffice_docx.MoDoc, Int32, Int32?, Int32?, WriteCellHit?, WritePageViewport, @core.Rect) -> Unit
+pub fn draw_page(@common.PaintContext, @mooffice_docx.MoDoc, Int32, Int32?, Int32?, WriteCellHit?, WritePageViewport, @core.Rect, find_paragraph? : Int32?, find_run_start? : Int32?, find_run_end? : Int32?) -> Unit
 
 pub fn fit_scale(Double, Double, WritePageViewport) -> Double
 

@@ -26,6 +26,8 @@ pub fn update_with_save(Model, Msg, (String, FixedArray[Byte]) -> Result[Unit, S
 
 pub fn view(Model, @core.Size) -> @core.View[Msg]
 
+pub fn write_m5_fixture_bytes() -> Bytes
+
 // Errors
 
 // Types and methods
@@ -203,6 +205,23 @@ pub fn Model::write_header_footer_variant(Self) -> @mooffice_docx.MoHeaderFooter
 pub fn Model::write_image_count(Self) -> Int32
 pub fn Model::write_is_editing(Self) -> Bool
 pub fn Model::write_m4_diagnostics(Self) -> Array[String]
+pub fn Model::write_m5_find_current_hit(Self) -> @mooffice_docx.MoWriteFindHit?
+pub fn Model::write_m5_find_current_index(Self) -> Int32
+pub fn Model::write_m5_find_error(Self) -> String?
+pub fn Model::write_m5_find_hit_count(Self) -> Int32
+pub fn Model::write_m5_find_hits(Self) -> Array[@mooffice_docx.MoWriteFindHit]
+pub fn Model::write_m5_find_include_tables(Self) -> Bool
+pub fn Model::write_m5_find_match_case(Self) -> Bool
+pub fn Model::write_m5_find_open(Self) -> Bool
+pub fn Model::write_m5_find_query(Self) -> String
+pub fn Model::write_m5_find_replacement(Self) -> String
+pub fn Model::write_m5_find_scope_selection(Self) -> Bool
+pub fn Model::write_m5_find_status(Self) -> String
+pub fn Model::write_m5_find_whole_word(Self) -> Bool
+pub fn Model::write_m5_page_jump_draft(Self) -> String
+pub fn Model::write_m5_replace_count(Self) -> Int32
+pub fn Model::write_m5_stats_open(Self) -> Bool
+pub fn Model::write_m5_text_stats(Self) -> @mooffice_docx.MoWriteTextStats
 pub fn Model::write_merge_anchor_label(Self) -> String?
 pub fn Model::write_merge_policy(Self) -> @mooffice_docx.MoDocMergeContentPolicy
 pub fn Model::write_page_break_count(Self) -> Int32
@@ -220,6 +239,7 @@ pub fn Model::write_pdf_bytes(Self) -> Int32
 pub fn Model::write_pdf_error(Self) -> String?
 pub fn Model::write_pdf_pages(Self) -> Int32
 pub fn Model::write_pdf_path(Self) -> String
+pub fn Model::write_scroll_offset(Self) -> (Double, Double)
 pub fn Model::write_selected_alignment(Self) -> @mooffice_docx.MoDocAlign?
 pub fn Model::write_selected_cell(Self) -> @mooffice_docx.MoDocTableCell?
 pub fn Model::write_selected_cell_address(Self) -> String?
@@ -254,6 +274,7 @@ pub(all) enum Msg {
   LoadWriteDemo
   LoadWriteM3Demo
   LoadWriteM4Demo
+  LoadWriteM5Demo
   LoadWriteBytes(Bytes)
   SwitchDocument(DocKind)
   ToggleUiDetails
@@ -391,6 +412,20 @@ pub(all) enum Msg {
   WriteClearCellBorders
   WriteSetCellHorizontalAlignment(@mooffice_docx.MoDocAlign)
   WriteSetCellVerticalAlignment(@mooffice_docx.MoDocVerticalAlign)
+  ToggleWriteFindPanel
+  ToggleWriteStatsPanel
+  WriteFindQueryChanged(String)
+  WriteFindReplacementChanged(String)
+  WriteToggleFindMatchCase
+  WriteToggleFindWholeWord
+  WriteToggleFindScopeSelection
+  WriteToggleFindIncludeTables
+  WriteFindNext
+  WriteFindPrevious
+  WriteReplaceCurrent
+  WriteReplaceAll
+  WritePageJumpDraftChanged(String)
+  WriteJumpPage
   StartCellEdit
   CellDraftChanged(String)
   CommitCell
