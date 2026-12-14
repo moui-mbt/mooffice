@@ -15,6 +15,10 @@ pub fn draw_selection(@common.PaintContext, @mooffice_pptx.MoShape, Double, Doub
 
 pub fn draw_slide(@common.PaintContext, @mooffice_pptx.MoSlide, Int64, Int64, @core.Rect) -> Unit
 
+pub fn draw_slide_preview(@common.PaintContext, @mooffice_pptx.MoSlide, Int64, Int64, @core.Rect, Int32, Double) -> Unit
+
+pub fn draw_table_cell_selection(@common.PaintContext, @mooffice_pptx.MoTable, Int32, Int32, Double, Double, Double) -> Unit
+
 pub fn draw_thumbnail(@common.PaintContext, @mooffice_pptx.MoSlide, Int64, Int64, @core.Rect) -> Unit
 
 pub fn fit_scale(Int64, Int64, @core.Rect, Double) -> Double
@@ -25,9 +29,13 @@ pub fn hit_test_handle(@mooffice_pptx.MoShape, Double, Double, Double, Double, D
 
 pub fn hit_test_shape(@mooffice_pptx.MoSlide, Double, Double, Double, Double, Double) -> Int32?
 
+pub fn hit_test_table_cell(@mooffice_pptx.MoTable, Double, Double, Double, Double, Double) -> (Int32, Int32)?
+
 pub fn shape_px_rect(@mooffice_pptx.MoShape, Double, Double, Double) -> @core.Rect
 
 pub fn slide_rect(Int64, Int64, @core.Rect) -> @core.Rect
+
+pub fn table_cell_px_rect(@mooffice_pptx.MoTable, Int32, Int32, Double, Double, Double) -> @core.Rect?
 
 pub fn text_font(@mooffice_pptx.MoRun?, Double) -> @core.FontSpec
 

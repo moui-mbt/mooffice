@@ -620,32 +620,33 @@ fn draw_text_in_rect(
 }
 
 ///|
-fn draw_shape_text(
+fn draw_paragraphs_in_rect(
   ctx : @views.PaintContext,
-  shape : @engine.MoShape,
+  paragraphs : Array[@engine.MoParagraph],
   rect : @core.Rect,
   scale : Double,
+  padding : Double,
 ) -> Unit {
-  let paragraph_count = shape.paragraphs.length()
+  let paragraph_count = paragraphs.length()
   if paragraph_count == 0 {
     ()
   } else {
-    let max_width = if rect.size.width > 6.0 {
-      rect.size.width - 4.0
+    let max_width = if rect.size.width > padding * 2.0 + 2.0 {
+      rect.size.width - padding * 2.0
     } else {
       1.0
     }
     @views.push_clip(ctx, rect)
-    let mut cursor_y = rect.origin.y + 2.0
-    for paragraph in shape.paragraphs {
+    let mut cursor_y = rect.origin.y + padding
+    for paragraph in paragraphs {
       let lines = wrap_paragraph(paragraph, max_width, scale)
       for line in lines {
         let height = line_height_of(line, scale)
         let width = line_width_of(line, scale)
         let mut cursor_x = match paragraph.align {
-          @engine.Center => rect.origin.x + 2.0 + (max_width - width) / 2.0
-          @engine.Right => rect.origin.x + 2.0 + max_width - width
-          _ => rect.origin.x + 2.0
+          @engine.Center => rect.origin.x + padding + (max_width - width) / 2.0
+          @engine.Right => rect.origin.x + padding + max_width - width
+          _ => rect.origin.x + padding
         }
         for atom in line {
           let font_px = run_font_px(atom.run, scale)
@@ -694,6 +695,16 @@ fn draw_shape_text(
     }
     @views.pop_clip(ctx)
   }
+}
+
+///|
+fn draw_shape_text(
+  ctx : @views.PaintContext,
+  shape : @engine.MoShape,
+  rect : @core.Rect,
+  scale : Double,
+) -> Unit {
+  draw_paragraphs_in_rect(ctx, shape.paragraphs, rect, scale, 2.0)
 }
 
 ///|
@@ -749,6 +760,11 @@ fn draw_shape(
     None => ()
   }
   match shape.kind {
+    @engine.Table =>
+      match shape.table {
+        Some(table) => draw_table(ctx, table, rect, scale)
+        None => draw_placeholder(ctx, "表格数据缺失", rect)
+      }
     @engine.Chart =>
       match shape.chart {
         Some(chart) => draw_chart(ctx, chart, rect)
@@ -846,6 +862,199 @@ fn slide_background(slide : @engine.MoSlide) -> @core.Color {
 }
 
 ///|
+fn slide_page_rect(
+  slide_width_emu : Int64,
+  slide_height_emu : Int64,
+  frame : @core.Rect,
+  margin : Double,
+) -> @core.Rect {
+  let scale = fit_scale(slide_width_emu, slide_height_emu, frame, margin)
+  let width = slide_width_emu.to_double() * scale
+  let height = slide_height_emu.to_double() * scale
+  @core.Rect::new(
+    x=frame.origin.x + (frame.size.width - width) / 2.0,
+    y=frame.origin.y + (frame.size.height - height) / 2.0,
+    width~,
+    height~,
+  )
+}
+
+///|
+fn preview_offset(
+  direction : @engine.MoTransitionDirection,
+  rect : @core.Rect,
+  progress : Double,
+) -> (Double, Double) {
+  let remaining = (1.0 - progress).max(0.0)
+  match direction {
+    @engine.Left => (-rect.size.width * 0.22 * remaining, 0.0)
+    @engine.Right => (rect.size.width * 0.22 * remaining, 0.0)
+    @engine.Up => (0.0, -rect.size.height * 0.22 * remaining)
+    @engine.Down => (0.0, rect.size.height * 0.22 * remaining)
+  }
+}
+
+///|
+fn wipe_rect(
+  direction : @engine.MoTransitionDirection,
+  rect : @core.Rect,
+  progress : Double,
+) -> @core.Rect {
+  let p = progress.clamp(min=0.0, max=1.0)
+  match direction {
+    @engine.Left =>
+      @core.Rect::new(
+        x=rect.origin.x,
+        y=rect.origin.y,
+        width=rect.size.width * p,
+        height=rect.size.height,
+      )
+    @engine.Right =>
+      @core.Rect::new(
+        x=rect.max_x() - rect.size.width * p,
+        y=rect.origin.y,
+        width=rect.size.width * p,
+        height=rect.size.height,
+      )
+    @engine.Up =>
+      @core.Rect::new(
+        x=rect.origin.x,
+        y=rect.origin.y,
+        width=rect.size.width,
+        height=rect.size.height * p,
+      )
+    @engine.Down =>
+      @core.Rect::new(
+        x=rect.origin.x,
+        y=rect.max_y() - rect.size.height * p,
+        width=rect.size.width,
+        height=rect.size.height * p,
+      )
+  }
+}
+
+///|
+fn shape_first_animation(
+  slide : @engine.MoSlide,
+  shape_id : Int32,
+) -> @engine.MoAnimation? {
+  let mut found : @engine.MoAnimation? = None
+  for animation in slide.animations {
+    if animation.target_shape_id == shape_id {
+      match found {
+        Some(current) =>
+          if animation.step < current.step {
+            found = Some(animation)
+          }
+        None => found = Some(animation)
+      }
+    }
+  }
+  found
+}
+
+///|
+fn draw_shape_preview(
+  ctx : @views.PaintContext,
+  slide : @engine.MoSlide,
+  shape : @engine.MoShape,
+  scale : Double,
+  origin_x : Double,
+  origin_y : Double,
+  step : Int32,
+  progress : Double,
+) -> Unit {
+  let animation = match shape_first_animation(slide, shape.id) {
+    Some(animation) => animation
+    None => return draw_shape(ctx, shape, scale, origin_x, origin_y)
+  }
+  let p = progress.clamp(min=0.0, max=1.0)
+  if animation.step > step {
+    return ()
+  }
+  if animation.step < step {
+    return draw_shape(ctx, shape, scale, origin_x, origin_y)
+  }
+  if p <= 0.0 {
+    return ()
+  }
+  let rect = shape_px_rect(shape, scale, origin_x, origin_y)
+  match animation.effect {
+    @engine.Fade => {
+      @views.push_opacity(ctx, p)
+      draw_shape(ctx, shape, scale, origin_x, origin_y)
+      @views.pop_opacity(ctx)
+    }
+    @engine.Appear =>
+      if p >= 0.5 {
+        draw_shape(ctx, shape, scale, origin_x, origin_y)
+      }
+    @engine.FlyIn(direction) => {
+      let (dx, dy) = preview_offset(direction, rect, p)
+      @views.push_opacity(ctx, p)
+      @views.push_transform(ctx, {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        tx: dx,
+        ty: dy,
+      })
+      draw_shape(ctx, shape, scale, origin_x, origin_y)
+      @views.pop_transform(ctx)
+      @views.pop_opacity(ctx)
+    }
+    @engine.Wipe(direction) => {
+      @views.push_clip(ctx, wipe_rect(direction, rect, p))
+      draw_shape(ctx, shape, scale, origin_x, origin_y)
+      @views.pop_clip(ctx)
+    }
+    @engine.Unsupported(_) => {
+      @views.push_opacity(ctx, p)
+      draw_shape(ctx, shape, scale, origin_x, origin_y)
+      @views.pop_opacity(ctx)
+    }
+  }
+}
+
+///|
+fn draw_slide_content(
+  ctx : @views.PaintContext,
+  slide : @engine.MoSlide,
+  page : @core.Rect,
+  scale : Double,
+  preview : Bool,
+  step : Int32,
+  progress : Double,
+) -> Unit {
+  @views.push_clip(ctx, page)
+  @views.fill_rect(ctx, page, slide_background(slide))
+  for shape in slide.shapes {
+    if preview {
+      draw_shape_preview(
+        ctx,
+        slide,
+        shape,
+        scale,
+        page.origin.x,
+        page.origin.y,
+        step,
+        progress,
+      )
+    } else {
+      draw_shape(ctx, shape, scale, page.origin.x, page.origin.y)
+    }
+  }
+  @views.pop_clip(ctx)
+  @views.stroke_rect(
+    ctx,
+    page,
+    @core.Color::rgba(r=0.72, g=0.76, b=0.82, a=1.0),
+    1.0,
+  )
+}
+
+///|
 /// Draw a slide into `frame`, scaling EMU geometry to the canvas.
 pub fn draw_slide(
   ctx : @views.PaintContext,
@@ -868,39 +1077,29 @@ fn draw_slide_with_margin(
   frame : @core.Rect,
   margin : Double,
 ) -> Unit {
-  let page = @core.Rect::new(
-    x=frame.origin.x +
-      (
-        frame.size.width -
-        slide_width_emu.to_double() *
-        fit_scale(slide_width_emu, slide_height_emu, frame, margin)
-      ) /
-      2.0,
-    y=frame.origin.y +
-      (
-        frame.size.height -
-        slide_height_emu.to_double() *
-        fit_scale(slide_width_emu, slide_height_emu, frame, margin)
-      ) /
-      2.0,
-    width=slide_width_emu.to_double() *
-      fit_scale(slide_width_emu, slide_height_emu, frame, margin),
-    height=slide_height_emu.to_double() *
-      fit_scale(slide_width_emu, slide_height_emu, frame, margin),
-  )
+  let page = slide_page_rect(slide_width_emu, slide_height_emu, frame, margin)
   let scale = fit_scale(slide_width_emu, slide_height_emu, frame, margin)
-  @views.push_clip(ctx, page)
-  @views.fill_rect(ctx, page, slide_background(slide))
-  for shape in slide.shapes {
-    draw_shape(ctx, shape, scale, page.origin.x, page.origin.y)
-  }
-  @views.pop_clip(ctx)
-  @views.stroke_rect(
-    ctx,
-    page,
-    @core.Color::rgba(r=0.72, g=0.76, b=0.82, a=1.0),
-    1.0,
-  )
+  draw_slide_content(ctx, slide, page, scale, false, 0, 1.0)
+}
+
+///|
+/// Draw the editor animation preview. Steps with index below `step` are fully
+/// visible, the `step`-th animation uses `progress` (0..1) for a visible
+/// Fade/FlyIn/Wipe transition, and later steps stay hidden. Non-animated
+/// shapes are always visible. Paint-only: the document is never mutated.
+pub fn draw_slide_preview(
+  ctx : @views.PaintContext,
+  slide : @engine.MoSlide,
+  slide_width_emu : Int64,
+  slide_height_emu : Int64,
+  frame : @core.Rect,
+  step : Int32,
+  progress : Double,
+) -> Unit {
+  let margin = 28.0
+  let page = slide_page_rect(slide_width_emu, slide_height_emu, frame, margin)
+  let scale = fit_scale(slide_width_emu, slide_height_emu, frame, margin)
+  draw_slide_content(ctx, slide, page, scale, true, step, progress)
 }
 
 ///|
