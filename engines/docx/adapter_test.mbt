@@ -735,3 +735,361 @@ test "native export_pdf renders the in-memory DOCX as a full PDF" {
   inspect(result.bytes[4] == b'-', content="true")
   inspect(result.bytes[result.bytes.length() - 1] == b'\n', content="true")
 }
+
+///|
+fn m3_page_text(page : @mooffice_docx.MoDocPage) -> String {
+  let builder = StringBuilder()
+  for item in page.items {
+    match item {
+      @mooffice_docx.MoDocPageItem::Text(text) =>
+        builder.write_string(text.text)
+      _ => ()
+    }
+  }
+  builder.to_string()
+}
+
+///|
+test "M3 fixture reads header/footer variants, page setup, and explicit breaks" {
+  let doc = @mooffice_docx.MoDoc::demo_m3() catch {
+    error => fail("M3 demo load failed: " + error.to_string())
+  }
+  inspect(doc.page_count() >= 3, content="true")
+  let header = match
+    doc.header_footer(@mooffice_docx.Header, @mooffice_docx.Default) {
+    Some(value) => value
+    None => fail("default header missing")
+  }
+  inspect(header.present, content="true")
+  inspect(header.plain_text(), content="MoOffice 机密")
+  let first_header = match
+    doc.header_footer(@mooffice_docx.Header, @mooffice_docx.First) {
+    Some(value) => value
+    None => fail("first header missing")
+  }
+  inspect(first_header.present, content="true")
+  inspect(first_header.plain_text(), content="MoOffice 首页机密")
+  let even_footer = match
+    doc.header_footer(@mooffice_docx.Footer, @mooffice_docx.Even) {
+    Some(value) => value
+    None => fail("even footer missing")
+  }
+  inspect(even_footer.present, content="true")
+  inspect(even_footer.plain_text(), content="偶数页内部文档")
+  let setup = doc.page_setup()
+  inspect(setup.paper == @mooffice_docx.A4, content="true")
+  inspect(setup.orientation == @mooffice_docx.Portrait, content="true")
+  inspect((setup.page_width_pt - 595.3).abs() < 0.01, content="true")
+  inspect((setup.page_height_pt - 841.9).abs() < 0.01, content="true")
+  inspect((setup.margin_top_pt - 72.0).abs() < 0.01, content="true")
+  inspect((setup.margin_right_pt - 54.0).abs() < 0.01, content="true")
+  inspect((setup.margin_bottom_pt - 63.0).abs() < 0.01, content="true")
+  inspect((setup.margin_left_pt - 81.0).abs() < 0.01, content="true")
+  inspect((setup.header_pt - 30.0).abs() < 0.01, content="true")
+  inspect((setup.footer_pt - 27.0).abs() < 0.01, content="true")
+  inspect(setup.multi_section, content="false")
+  inspect(setup.editable, content="true")
+  inspect(doc.page_break_count(), content="2")
+  for page in doc.pages() {
+    let text = m3_page_text(page)
+    let page_number = page.number
+    let expected_header = if page_number == 1 {
+      "MoOffice 首页机密"
+    } else if page_number % 2 == 0 {
+      "MoOffice 偶数页机密"
+    } else {
+      "MoOffice 机密"
+    }
+    let expected_footer = if page_number == 1 {
+      "首页内部文档"
+    } else if page_number % 2 == 0 {
+      "偶数页内部文档"
+    } else {
+      "内部文档"
+    }
+    inspect(text.contains(expected_header), content="true")
+    inspect(text.contains(expected_footer), content="true")
+  }
+}
+
+///|
+test "M3 header/footer edit undo round-trip save and empty text" {
+  let doc = @mooffice_docx.MoDoc::demo_m3() catch {
+    error => fail("M3 demo load failed: " + error.to_string())
+  }
+  let edited = doc.edit_header_footer(
+    @mooffice_docx.Header,
+    @mooffice_docx.Default,
+    ["MoOffice 机密 · 已编辑"],
+  ) catch {
+    error => fail("header edit failed: " + error.to_string())
+  }
+  let header = match
+    edited.header_footer(@mooffice_docx.Header, @mooffice_docx.Default) {
+    Some(value) => value
+    None => fail("header disappeared")
+  }
+  inspect(header.plain_text(), content="MoOffice 机密 · 已编辑")
+  let saved = edited.save() catch {
+    error => fail("save failed: " + error.to_string())
+  }
+  let reopened = @mooffice_docx.MoDoc::load(saved) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let reopened_header = match
+    reopened.header_footer(@mooffice_docx.Header, @mooffice_docx.Default) {
+    Some(value) => value
+    None => fail("reopened header missing")
+  }
+  inspect(reopened_header.plain_text(), content="MoOffice 机密 · 已编辑")
+  let cleared = reopened.edit_header_footer(
+    @mooffice_docx.Footer,
+    @mooffice_docx.Default,
+    [""],
+  ) catch {
+    error => fail("footer clear failed: " + error.to_string())
+  }
+  let footer = match
+    cleared.header_footer(@mooffice_docx.Footer, @mooffice_docx.Default) {
+    Some(value) => value
+    None => fail("footer disappeared")
+  }
+  inspect(footer.plain_text(), content="")
+  inspect(footer.present, content="true")
+  let resaved = cleared.save() catch {
+    error => fail("clear save failed: " + error.to_string())
+  }
+  let rereopened = @mooffice_docx.MoDoc::load(resaved) catch {
+    error => fail("clear reopen failed: " + error.to_string())
+  }
+  let rereopened_footer = match
+    rereopened.header_footer(@mooffice_docx.Footer, @mooffice_docx.Default) {
+    Some(value) => value
+    None => fail("rereopened footer missing")
+  }
+  inspect(rereopened_footer.paragraphs.length(), content="1")
+  inspect(rereopened_footer.plain_text(), content="")
+}
+
+///|
+test "M3 page break insert/delete/save/reopen changes break count" {
+  let doc = @mooffice_docx.MoDoc::demo_m3() catch {
+    error => fail("M3 demo load failed: " + error.to_string())
+  }
+  let before = doc.page_break_count()
+  let pages_before = doc.page_count()
+  let inserted = doc.insert_page_break_after(0) catch {
+    error => fail("break insert failed: " + error.to_string())
+  }
+  inspect(inserted.page_break_count(), content="3")
+  inspect(inserted.page_count() >= pages_before, content="true")
+  let saved = inserted.save() catch {
+    error => fail("save failed: " + error.to_string())
+  }
+  let reopened = @mooffice_docx.MoDoc::load(saved) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  inspect(reopened.page_break_count(), content="3")
+  let deleted = reopened.delete_page_break(0, 0) catch {
+    error => fail("break delete failed: " + error.to_string())
+  }
+  inspect(deleted.page_break_count(), content=before.to_string())
+  let resaved = deleted.save() catch {
+    error => fail("delete save failed: " + error.to_string())
+  }
+  let reread = @mooffice_docx.MoDoc::load(resaved) catch {
+    error => fail("delete reopen failed: " + error.to_string())
+  }
+  inspect(reread.page_break_count(), content="2")
+}
+
+///|
+test "M3 page setup A4 and Letter landscape update and reflow" {
+  let doc = @mooffice_docx.MoDoc::demo_m3() catch {
+    error => fail("M3 demo load failed: " + error.to_string())
+  }
+  let setup = doc.page_setup()
+  let letter = {
+    ..setup,
+    paper: @mooffice_docx.Letter,
+    orientation: @mooffice_docx.Landscape,
+    margin_top_pt: 60.0,
+    margin_right_pt: 48.0,
+    margin_bottom_pt: 60.0,
+    margin_left_pt: 48.0,
+    header_pt: 24.0,
+    footer_pt: 24.0,
+  }
+  let changed = doc.set_page_setup(letter) catch {
+    error => fail("page setup failed: " + error.to_string())
+  }
+  let after = changed.page_setup()
+  inspect(after.paper == @mooffice_docx.Letter, content="true")
+  inspect(after.orientation == @mooffice_docx.Landscape, content="true")
+  inspect((after.page_width_pt - 792.0).abs() < 0.01, content="true")
+  inspect((after.page_height_pt - 612.0).abs() < 0.01, content="true")
+  inspect((after.margin_left_pt - 48.0).abs() < 0.01, content="true")
+  let first_page = match changed.page_at(0) {
+    Some(value) => value
+    None => fail("page missing")
+  }
+  inspect((first_page.width_pt - 792.0).abs() < 0.01, content="true")
+  inspect((first_page.height_pt - 612.0).abs() < 0.01, content="true")
+  let saved = changed.save() catch {
+    error => fail("save failed: " + error.to_string())
+  }
+  let reopened = @mooffice_docx.MoDoc::load(saved) catch {
+    error => fail("reopen failed: " + error.to_string())
+  }
+  let reread = reopened.page_setup()
+  inspect(reread.paper == @mooffice_docx.Letter, content="true")
+  inspect(reread.orientation == @mooffice_docx.Landscape, content="true")
+  inspect((reread.page_width_pt - 792.0).abs() < 0.01, content="true")
+  let back_to_a4 = reopened.set_page_setup({
+    ..reread,
+    paper: @mooffice_docx.A4,
+    orientation: @mooffice_docx.Portrait,
+    margin_top_pt: 72.0,
+    margin_right_pt: 54.0,
+    margin_bottom_pt: 63.0,
+    margin_left_pt: 81.0,
+    header_pt: 30.0,
+    footer_pt: 27.0,
+  }) catch {
+    error => fail("A4 restore failed: " + error.to_string())
+  }
+  inspect(back_to_a4.page_setup().paper == @mooffice_docx.A4, content="true")
+}
+
+///|
+test "M3 multi-section detection disables page setup and preserves sectPr" {
+  let bytes = @mooffice_docx.demo_m3_bytes() catch {
+    error => fail("M3 fixture failed: " + error.to_string())
+  }
+  let archive = @zip.read_all(Bytes::from_array(bytes[:]).exact_view()) catch {
+    error => fail("zip read failed: " + error.to_string())
+  }
+  let document = match archive.get("word/document.xml") {
+    Some(value) => value
+    None => fail("document part missing")
+  }
+  let source = @utf8.decode(document) catch {
+    _ => fail("document part is not UTF-8")
+  }
+  let first_close = match source.find("</w:p>") {
+    Some(value) => value
+    None => fail("first paragraph close missing")
+  }
+  let section_break = "</w:p><w:p><w:pPr><w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\"/></w:sectPr></w:pPr><w:r><w:t>分节符</w:t></w:r></w:p>"
+  let patched = source[0:first_close].to_owned() +
+    section_break +
+    source[first_close + "</w:p>".length():].to_owned()
+  if !archive.replace("word/document.xml", @utf8.encode(patched).exact_view()) {
+    fail("document replace failed")
+  }
+  let with_section = @zip.write(archive, preserve=true) catch {
+    error => fail("zip write failed: " + error.to_string())
+  }
+  let doc = @mooffice_docx.MoDoc::load(with_section.to_fixedarray()) catch {
+    error => fail("multi-section load failed: " + error.to_string())
+  }
+  let setup = doc.page_setup()
+  inspect(setup.multi_section, content="true")
+  inspect(setup.section_count, content="2")
+  inspect(setup.editable, content="false")
+  let refused = try {
+    let _ = doc.set_page_setup({
+      ..setup,
+      paper: @mooffice_docx.Letter,
+      orientation: @mooffice_docx.Landscape,
+    })
+    false
+  } catch {
+    @mooffice_docx.Unsupported(_) => true
+    _ => false
+  }
+  inspect(refused, content="true")
+  let saved = doc.save() catch {
+    error => fail("multi-section save failed: " + error.to_string())
+  }
+  let saved_archive = @zip.read_all(Bytes::from_array(saved[:]).exact_view()) catch {
+    error => fail("saved zip read failed: " + error.to_string())
+  }
+  let saved_doc = match saved_archive.get("word/document.xml") {
+    Some(value) => value
+    None => fail("saved document part missing")
+  }
+  let saved_text = @utf8.decode(saved_doc) catch {
+    _ => fail("saved document part is not UTF-8")
+  }
+  let mut section_count = 0
+  let mut cursor = 0
+  while true {
+    match saved_text[cursor:].find("<w:sectPr") {
+      Some(relative) => {
+        section_count = section_count + 1
+        cursor = cursor + relative + "<w:sectPr".length()
+      }
+      None => break
+    }
+  }
+  inspect(section_count, content="2")
+}
+
+///|
+test "M3 corrupt header part keeps body pages and exposes diagnostic" {
+  let bytes = @mooffice_docx.demo_m3_bytes() catch {
+    error => fail("M3 fixture failed: " + error.to_string())
+  }
+  let archive = @zip.read_all(Bytes::from_array(bytes[:]).exact_view()) catch {
+    error => fail("zip read failed: " + error.to_string())
+  }
+  let broken = "<w:hdr><w:p><w:r><w:t>broken header"
+  if !archive.replace("word/header1.xml", @utf8.encode(broken).exact_view()) {
+    fail("header replace failed")
+  }
+  let corrupted = @zip.write(archive, preserve=true) catch {
+    error => fail("zip write failed: " + error.to_string())
+  }
+  let doc = @mooffice_docx.MoDoc::load(corrupted.to_fixedarray()) catch {
+    error => fail("corrupt header load failed: " + error.to_string())
+  }
+  inspect(doc.furniture_degraded(), content="true")
+  inspect(doc.page_count() >= 3, content="true")
+  inspect(doc.paragraph_count() > 0, content="true")
+  let header = match
+    doc.header_footer(@mooffice_docx.Header, @mooffice_docx.Default) {
+    Some(value) => value
+    None => fail("degraded header DTO missing")
+  }
+  inspect(header.present, content="true")
+  inspect(header.diagnostic is Some(_), content="true")
+  let rejected = try {
+    let _ = doc.edit_header_footer(
+      @mooffice_docx.Header,
+      @mooffice_docx.Default,
+      ["x"],
+    )
+    false
+  } catch {
+    @mooffice_docx.Unsupported(_) => true
+    _ => false
+  }
+  inspect(rejected, content="true")
+}
+
+///|
+test "M3 PDF export uses the same page count and furniture path" {
+  let doc = @mooffice_docx.MoDoc::demo_m3() catch {
+    error => fail("M3 demo load failed: " + error.to_string())
+  }
+  let result = doc.export_pdf() catch {
+    error => fail("M3 PDF export failed: " + error.to_string())
+  }
+  inspect(result.pages, content=doc.page_count().to_string())
+  inspect(result.bytes.length() > 10000, content="true")
+  inspect(result.bytes[0] == b'%', content="true")
+  inspect(result.bytes[1] == b'P', content="true")
+  inspect(result.bytes[2] == b'D', content="true")
+  inspect(result.bytes[3] == b'F', content="true")
+}

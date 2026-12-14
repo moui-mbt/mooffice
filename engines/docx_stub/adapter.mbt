@@ -137,3 +137,49 @@ pub fn MoDoc::delete_paragraph(
   let _ = paragraph_index
   raise EditFailed(wasm_gc_native_only("DOCX paragraph deletion"))
 }
+
+///|
+pub fn MoDoc::edit_header_footer(
+  self : MoDoc,
+  kind : MoHeaderFooterKind,
+  variant : MoHeaderFooterVariant,
+  paragraphs : Array[String],
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = kind
+  let _ = variant
+  let _ = paragraphs
+  raise EditFailed(wasm_gc_native_only("DOCX header/footer editing"))
+}
+
+///|
+pub fn MoDoc::insert_page_break_after(
+  self : MoDoc,
+  paragraph_index : Int32,
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = paragraph_index
+  raise EditFailed(wasm_gc_native_only("DOCX page break insertion"))
+}
+
+///|
+pub fn MoDoc::delete_page_break(
+  self : MoDoc,
+  paragraph_index : Int32,
+  ordinal : Int32,
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = paragraph_index
+  let _ = ordinal
+  raise EditFailed(wasm_gc_native_only("DOCX page break deletion"))
+}
+
+///|
+pub fn MoDoc::set_page_setup(
+  self : MoDoc,
+  setup : MoPageSetup,
+) -> MoDoc raise MoDocxError {
+  let _ = self
+  let _ = setup
+  raise EditFailed(wasm_gc_native_only("DOCX page setup editing"))
+}

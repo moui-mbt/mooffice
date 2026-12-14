@@ -818,6 +818,302 @@ fn collect_document(
 }
 
 ///|
+fn final_section(
+  annotated : @docx.DocxAnnotatedResult,
+) -> @document.DocumentSection? {
+  let sections = annotated.result().sections
+  if sections.length() == 0 {
+    None
+  } else {
+    Some(sections[sections.length() - 1])
+  }
+}
+
+///|
+fn section_ref_for(
+  section : @document.DocumentSection,
+  kind : MoHeaderFooterKind,
+  variant : MoHeaderFooterVariant,
+) -> @document.SectionRef? {
+  let refs = match kind {
+    Header => section.headers
+    Footer => section.footers
+  }
+  let variant_name = variant.ooxml()
+  for reference in refs {
+    if reference.variant == variant_name {
+      return Some(reference)
+    }
+  }
+  None
+}
+
+///|
+fn header_footer_part(
+  annotated : @docx.DocxAnnotatedResult,
+  kind : MoHeaderFooterKind,
+  reference : @document.SectionRef,
+) -> @document.HeaderFooterPart? {
+  let parts = match kind {
+    Header => annotated.result().headers
+    Footer => annotated.result().footers
+  }
+  if reference.part < 0 || reference.part >= parts.length() {
+    None
+  } else {
+    Some(parts[reference.part])
+  }
+}
+
+///|
+fn story_plain_paragraphs(
+  body : Array[@document.DocumentElement],
+) -> Array[String] {
+  let paragraphs : Array[String] = []
+  for child in body {
+    match child {
+      @document.Paragraph(children=contents, ..) => {
+        let builder = StringBuilder()
+        for content in contents {
+          match content {
+            @document.Run(children=run_children, ..) =>
+              for run_child in run_children {
+                match run_child {
+                  @document.Text(value) => builder.write_string(value)
+                  _ => ()
+                }
+              }
+            @document.Text(value) => builder.write_string(value)
+            _ => ()
+          }
+        }
+        paragraphs.push(builder.to_string())
+      }
+      _ => ()
+    }
+  }
+  paragraphs
+}
+
+///|
+fn header_footer_dto(
+  annotated : @docx.DocxAnnotatedResult,
+  kind : MoHeaderFooterKind,
+  variant : MoHeaderFooterVariant,
+  furniture_diagnostic : String?,
+  title_page : Bool,
+  even_and_odd : Bool,
+) -> MoHeaderFooter {
+  let section = match final_section(annotated) {
+    Some(value) => value
+    None =>
+      return {
+        kind,
+        variant,
+        paragraphs: [],
+        present: false,
+        diagnostic: Some("DOCX 没有可读取的 section"),
+      }
+  }
+  let reference = section_ref_for(section, kind, variant)
+  match reference {
+    None => {
+      let diagnostic = match furniture_diagnostic {
+        Some(message) => Some(message)
+        None =>
+          match variant {
+            Default => None
+            First => Some("当前 section 未设置首页变体")
+            Even => Some("当前 section 未设置偶数页变体")
+          }
+      }
+      { kind, variant, paragraphs: [], present: false, diagnostic, }
+    }
+    Some(reference) =>
+      match header_footer_part(annotated, kind, reference) {
+        None => {
+          let diagnostic = match furniture_diagnostic {
+            Some(message) => Some(message)
+            None => Some("页眉/页脚引用指向缺失的 part")
+          }
+          { kind, variant, paragraphs: [], present: true, diagnostic, }
+        }
+        Some(part) => {
+          let paragraphs = story_plain_paragraphs(part.body)
+          let mut diagnostic : String? = None
+          match furniture_diagnostic {
+            Some(message) => diagnostic = Some(message)
+            None =>
+              if paragraphs.length() == 0 {
+                diagnostic = Some(
+                  "该页眉/页脚仅含表格、图片等非段落内容",
+                )
+              } else if variant == First && !title_page {
+                diagnostic = Some(
+                  "首页变体已定义，但文档没有 w:titlePg，不会按首页渲染",
+                )
+              } else if variant == Even && !even_and_odd {
+                diagnostic = Some(
+                  "偶数页变体已定义，但文档没有 w:evenAndOddHeaders，不会按偶数页渲染",
+                )
+              }
+          }
+          { kind, variant, paragraphs, present: true, diagnostic, }
+        }
+      }
+  }
+}
+
+///|
+fn header_footer_dtos(
+  annotated : @docx.DocxAnnotatedResult,
+  furniture_diagnostic : String?,
+  title_page : Bool,
+  even_and_odd : Bool,
+) -> Array[MoHeaderFooter] {
+  let stories : Array[MoHeaderFooter] = []
+  for kind in [Header, Footer] {
+    for variant in [Default, First, Even] {
+      stories.push(
+        header_footer_dto(
+          annotated, kind, variant, furniture_diagnostic, title_page, even_and_odd,
+        ),
+      )
+    }
+  }
+  stories
+}
+
+///|
+fn close_enough(left : Double, right : Double) -> Bool {
+  (left - right).abs() <= 0.8
+}
+
+///|
+fn paper_for_section(section : @pagelayout_paginate.SectionProps) -> MoPaper {
+  let width = section.page_width_pt
+  let height = section.page_height_pt
+  let a4 = (close_enough(width, 595.3) && close_enough(height, 841.9)) ||
+    (close_enough(width, 841.9) && close_enough(height, 595.3))
+  let letter = (close_enough(width, 612.0) && close_enough(height, 792.0)) ||
+    (close_enough(width, 792.0) && close_enough(height, 612.0))
+  if a4 {
+    A4
+  } else if letter {
+    Letter
+  } else {
+    Custom
+  }
+}
+
+///|
+fn page_setup_dto(
+  annotated : @docx.DocxAnnotatedResult,
+  section : @pagelayout_paginate.SectionProps,
+  has_body_sectpr : Bool,
+) -> MoPageSetup {
+  let section_count = annotated.result().sections.length().max(1)
+  let multi_section = section_count > 1
+  let paper = paper_for_section(section)
+  let orientation = if section.page_width_pt > section.page_height_pt {
+    Landscape
+  } else {
+    Portrait
+  }
+  let diagnostic = if multi_section {
+    Some(
+      "文档含 " +
+      section_count.to_string() +
+      " 个 section；M3 页面设置仅允许单节，UI 已禁用并保留所有原有 sectPr",
+    )
+  } else if !has_body_sectpr {
+    Some("文档没有正文 w:sectPr；页面设置只读")
+  } else {
+    None
+  }
+  {
+    paper,
+    orientation,
+    page_width_pt: section.page_width_pt,
+    page_height_pt: section.page_height_pt,
+    margin_top_pt: section.margin_top_pt,
+    margin_right_pt: section.margin_right_pt,
+    margin_bottom_pt: section.margin_bottom_pt,
+    margin_left_pt: section.margin_left_pt,
+    header_pt: section.header_pt,
+    footer_pt: section.footer_pt,
+    multi_section,
+    section_count,
+    editable: !multi_section && has_body_sectpr,
+    diagnostic,
+  }
+}
+
+///|
+fn collect_page_breaks(
+  annotated : @docx.DocxAnnotatedResult,
+  source_bytes : FixedArray[Byte],
+  paragraphs : Array[MoDocParagraph],
+) -> Array[MoPageBreak] raise MoDocxError {
+  let (_part, data) = main_story_bytes(annotated, source_bytes)
+  let breaks : Array[MoPageBreak] = []
+  for paragraph in paragraphs {
+    if paragraph.address.has_prefix("tbl[") {
+      continue
+    }
+    let span = match annotated.body_paragraph_span(paragraph.address) {
+      Some(value) => value
+      None => continue
+    }
+    let count = page_break_count_in_span(
+      data,
+      span.byte_start(),
+      span.byte_end(),
+    )
+    let mut ordinal = 0
+    while ordinal < count {
+      breaks.push({
+        paragraph_index: paragraph.index,
+        anchor_address: paragraph.address,
+        ordinal,
+        kind: Explicit,
+      })
+      ordinal = ordinal + 1
+    }
+  }
+  breaks
+}
+
+///|
+fn sanitize_header_footer_copy(bytes : FixedArray[Byte]) -> FixedArray[Byte]? {
+  let archive = @zip.read_all(bytes_view(bytes)) catch { _ => return None }
+  let names : Array[String] = []
+  for entry in archive.entries() {
+    let name = entry.name()
+    if (name.has_prefix("word/header") || name.has_prefix("word/footer")) &&
+      name.has_suffix(".xml") {
+      names.push(name)
+    }
+  }
+  if names.length() == 0 {
+    return None
+  }
+  for name in names {
+    let root = if name.has_prefix("word/header") { "w:hdr" } else { "w:ftr" }
+    let xml = "<" +
+      root +
+      " xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"></" +
+      root +
+      ">"
+    if !archive.replace(name, @utf8.encode(xml).exact_view()) {
+      return None
+    }
+  }
+  let output = @zip.write(archive, preserve=true) catch { _ => return None }
+  Some(output.to_fixedarray())
+}
+
+///|
 fn page_text_runs(model : @pagelayout.PageModel) -> Array[@pagelayout.GlyphRun] {
   let runs : Array[@pagelayout.GlyphRun] = []
   for page in model.pages {
@@ -934,11 +1230,12 @@ fn text_item(
 ///|
 fn convert_pages(
   model : @pagelayout.PageModel,
+  body_model : @pagelayout.PageModel,
   paragraphs : Array[MoDocParagraph],
   media : Array[DocxMediaPart],
 ) -> (Array[MoDocPage], Array[String]) {
   let (paragraph_indexes, run_indexes, mapping_notes) = run_source_indexes(
-    paragraphs, model,
+    paragraphs, body_model,
   )
   let pages : Array[MoDocPage] = []
   let notes : Array[String] = mapping_notes
@@ -946,15 +1243,22 @@ fn convert_pages(
   let mut graphic_note = false
   for page_index, page in model.pages {
     let items : Array[MoDocPageItem] = []
+    let body_item_count = match body_model.pages.get(page_index) {
+      Some(body_page) => body_page.items.length()
+      None => 0
+    }
+    let mut item_index = 0
     for item in page.items {
       match item {
         @pagelayout.PageItem::Text(run) => {
-          let paragraph_index = if text_run_index < paragraph_indexes.length() {
+          let is_body = item_index < body_item_count
+          let paragraph_index = if is_body &&
+            text_run_index < paragraph_indexes.length() {
             paragraph_indexes[text_run_index]
           } else {
             None
           }
-          let run_index = if text_run_index < run_indexes.length() {
+          let run_index = if is_body && text_run_index < run_indexes.length() {
             run_indexes[text_run_index]
           } else {
             None
@@ -969,7 +1273,9 @@ fn convert_pages(
               }),
             )
           }
-          text_run_index = text_run_index + 1
+          if is_body {
+            text_run_index = text_run_index + 1
+          }
         }
         @pagelayout.PageItem::Rect(rect) =>
           items.push(
@@ -1019,6 +1325,7 @@ fn convert_pages(
         }
         @pagelayout.PageItem::Link(_) | @pagelayout.PageItem::Anchor(_) => ()
       }
+      item_index = item_index + 1
     }
     pages.push({
       number: page_index + 1,
@@ -1035,6 +1342,9 @@ fn make_document(
   bytes : FixedArray[Byte],
   annotated : @docx.DocxAnnotatedResult,
   rendered : @pagelayout.PageModel,
+  parsed : @pagelayout_docx.DocxDocument,
+  has_body_sectpr : Bool,
+  furniture_diagnostic : String?,
 ) -> MoDoc raise MoDocxError {
   if rendered.pages.length() == 0 {
     raise RenderFailed("pagelayout returned no pages for this DOCX")
@@ -1051,8 +1361,21 @@ fn make_document(
   for note in paragraph_notes {
     unsupported.push(note)
   }
+  for note in parsed.unsupported {
+    unsupported.push("pagelayout: " + note)
+  }
+  match furniture_diagnostic {
+    Some(message) => unsupported.push(message)
+    None => ()
+  }
   let media = collect_media_parts(bytes)
-  let (base_pages, page_notes) = convert_pages(rendered, paragraphs, media)
+  let body_model = @pagelayout_paginate.paginate(
+    parsed.blocks,
+    section=parsed.section,
+  )
+  let (base_pages, page_notes) = convert_pages(
+    rendered, body_model, paragraphs, media,
+  )
   for note in page_notes {
     unsupported.push(note)
   }
@@ -1072,7 +1395,41 @@ fn make_document(
     tables_data: tables,
     pages_data: pages,
     unsupported_data: unsupported,
+    header_footer_data: header_footer_dtos(
+      annotated,
+      furniture_diagnostic,
+      parsed.furniture.title_page,
+      parsed.furniture.even_and_odd,
+    ),
+    page_setup_data: page_setup_dto(annotated, parsed.section, has_body_sectpr),
+    page_breaks_data: collect_page_breaks(annotated, bytes, paragraphs),
+    furniture_degraded: furniture_diagnostic is Some(_),
   }
+}
+
+///|
+fn read_docx_components(
+  bytes : FixedArray[Byte],
+) -> (
+  @docx.DocxAnnotatedResult,
+  @pagelayout_docx.DocxDocument,
+  @pagelayout.PageModel,
+  String?,
+) raise MoDocxError {
+  let view = bytes_view(bytes)
+  let annotated = @docx.read_docx_annotated(view) catch {
+    error =>
+      raise LoadFailed("DOCX 注解读取失败：" + @debug.to_string(error))
+  }
+  let parsed = @pagelayout_docx.read_docx(Bytes::from_array(bytes[:])) catch {
+    error =>
+      raise RenderFailed("DOCX 结构读取失败：" + @debug.to_string(error))
+  }
+  let rendered = @pagelayout_docx.render_docx(Bytes::from_array(bytes[:])) catch {
+    error =>
+      raise RenderFailed("DOCX 分页渲染失败：" + @debug.to_string(error))
+  }
+  (annotated, parsed, rendered, None)
 }
 
 ///|
@@ -1080,14 +1437,44 @@ pub fn MoDoc::load(bytes : FixedArray[Byte]) -> MoDoc raise MoDocxError {
   if bytes.length() == 0 {
     raise LoadFailed("DOCX bytes are empty")
   }
-  let view = bytes_view(bytes)
-  let annotated = @docx.read_docx_annotated(view) catch {
-    error => raise LoadFailed(@debug.to_string(error))
+  let (annotated, parsed, rendered, furniture_diagnostic) = read_docx_components(
+    bytes,
+  ) catch {
+    error => {
+      let sanitized = match sanitize_header_footer_copy(bytes) {
+        Some(value) => value
+        None =>
+          raise RenderFailed(
+            "DOCX 读取失败，且无法生成页眉/页脚清理副本：" +
+            error.to_string(),
+          )
+      }
+      let (annotated, parsed, rendered, _) = read_docx_components(sanitized) catch {
+        fallback_error =>
+          raise RenderFailed(
+            "页眉/页脚 part 损坏；清理副本仍无法读取正文：" +
+            error.to_string() +
+            " / " +
+            fallback_error.to_string(),
+          )
+      }
+      let detail = error.to_string()
+      (
+        annotated,
+        parsed,
+        rendered,
+        Some(
+          "页眉/页脚 part 损坏，已从渲染副本剔除；正文仍可打开：" +
+          detail,
+        ),
+      )
+    }
   }
-  let rendered = @pagelayout_docx.render_docx(Bytes::from_array(bytes[:])) catch {
-    error => raise RenderFailed(@debug.to_string(error))
-  }
-  make_document(bytes, annotated, rendered)
+  let (_part, main_data) = main_story_bytes(annotated, bytes)
+  let has_body_sectpr = has_final_body_section(main_data)
+  make_document(
+    bytes, annotated, rendered, parsed, has_body_sectpr, furniture_diagnostic,
+  )
 }
 
 ///|
@@ -1544,4 +1931,356 @@ pub fn MoDoc::delete_paragraph(
     error => raise EditFailed(@debug.to_string(error))
   }
   MoDoc::load(spliced.to_fixedarray())
+}
+
+///|
+fn MoDoc::require_header_footer_source(
+  self : MoDoc,
+  kind : MoHeaderFooterKind,
+  variant : MoHeaderFooterVariant,
+) -> (@document.SectionRef, @docx.DocxStoryPartSource) raise MoDocxError {
+  if self.furniture_degraded {
+    raise Unsupported(
+      "页眉/页脚 part 损坏，当前会话只读；请修复 part 后重新打开文档",
+    )
+  }
+  let section = match final_section(self.annotated) {
+    Some(value) => value
+    None => raise Unsupported("DOCX 没有可编辑的 section")
+  }
+  let reference = match section_ref_for(section, kind, variant) {
+    Some(value) => value
+    None =>
+      raise Unsupported(
+        variant.label() + "页眉/页脚不存在，不能新建 part",
+      )
+  }
+  let _part = match header_footer_part(self.annotated, kind, reference) {
+    Some(value) => value
+    None => raise Unsupported("页眉/页脚引用指向缺失的 part")
+  }
+  let sources = match kind {
+    Header => self.annotated.header_story_sources()
+    Footer => self.annotated.footer_story_sources()
+  }
+  if reference.part < 0 || reference.part >= sources.length() {
+    raise Unsupported("页眉/页脚 story source 缺失")
+  }
+  (reference, sources[reference.part])
+}
+
+///|
+fn header_footer_text_run_xml(text : String) -> String {
+  "<w:r><w:t xml:space=\"preserve\">" + xml_text_escape(text) + "</w:t></w:r>"
+}
+
+///|
+/// Replace the plain text of each paragraph in one header/footer story.
+/// Paragraph count is preserved; the first `w:t` keeps its run properties,
+/// additional text nodes are cleared, and media/tables/relationships are
+/// never rewritten.
+pub fn MoDoc::edit_header_footer(
+  self : MoDoc,
+  kind : MoHeaderFooterKind,
+  variant : MoHeaderFooterVariant,
+  paragraphs : Array[String],
+) -> MoDoc raise MoDocxError {
+  let (reference, source) = self.require_header_footer_source(kind, variant)
+  let part = match header_footer_part(self.annotated, kind, reference) {
+    Some(value) => value
+    None => raise Unsupported("页眉/页脚引用指向缺失的 part")
+  }
+  let current = story_plain_paragraphs(part.body)
+  if current.length() != paragraphs.length() {
+    raise Unsupported(
+      "M3 只替换现有页眉/页脚段落文本；现有 " +
+      current.length().to_string() +
+      " 段，提交 " +
+      paragraphs.length().to_string() +
+      " 段",
+    )
+  }
+  let mut changed = false
+  for index, paragraph in paragraphs {
+    if current[index] != paragraph {
+      changed = true
+    }
+  }
+  if !changed {
+    return self
+  }
+  let part_name = source.part()
+  let story_key = match kind {
+    Header => "/header[\{(reference.part + 1).to_string()}]"
+    Footer => "/footer[\{(reference.part + 1).to_string()}]"
+  }
+  let story_bytes = match archive_part_bytes(self.source_bytes, part_name) {
+    Some(value) => value
+    None =>
+      raise EditFailed("页眉/页脚 part 不在 ZIP 包中：" + part_name)
+  }
+  let story_data = story_bytes
+  let plan = @splice.SplicePlan::new()
+  let mut paragraph_index = 0
+  for child in part.body {
+    match child {
+      @document.Paragraph(..) => {
+        let relative = "p[\{(paragraph_index + 1).to_string()}]"
+        let span = match
+          self.annotated.story_paragraph_span(story_key, relative) {
+          Some(value) => value
+          None =>
+            raise EditFailed(
+              "页眉/页脚段落字节范围缺失：" +
+              story_key +
+              "/" +
+              relative,
+            )
+        }
+        let text_nodes = text_node_spans(
+          story_data,
+          span.byte_start(),
+          span.byte_end(),
+        )
+        if text_nodes.length() > 0 {
+          let mut text_index = 0
+          for tag in text_nodes {
+            let text = if text_index == 0 {
+              paragraphs[paragraph_index]
+            } else {
+              ""
+            }
+            replace_text_node(plan, part_name, story_data, tag, text)
+            text_index = text_index + 1
+          }
+        } else if span.self_closing() {
+          let tag = match
+            find_open_tag(story_data, "w:p", span.byte_start(), span.byte_end()) {
+            Some(value) => value
+            None => raise EditFailed("页眉/页脚段落开标签缺失")
+          }
+          open_self_closing_container(
+            plan,
+            part_name,
+            "w:p",
+            tag,
+            header_footer_text_run_xml(paragraphs[paragraph_index]),
+          )
+        } else {
+          let close = match span.close_tag_start() {
+            Some(value) => value
+            None => raise EditFailed("页眉/页脚段落缺少闭合标签")
+          }
+          add_xml_edit(
+            plan,
+            part_name,
+            close,
+            close,
+            header_footer_text_run_xml(paragraphs[paragraph_index]),
+          )
+        }
+        paragraph_index = paragraph_index + 1
+      }
+      _ => ()
+    }
+  }
+  let spliced = @splice.splice_docx(bytes_view(self.source_bytes), plan) catch {
+    error => raise EditFailed(@debug.to_string(error))
+  }
+  let reopened = MoDoc::load(spliced.to_fixedarray())
+  let after = match reopened.header_footer(kind, variant) {
+    Some(value) => value
+    None =>
+      raise EditFailed(
+        "写回后无法读回页眉/页脚 " + kind.label() + variant.label(),
+      )
+  }
+  if after.paragraphs.length() != paragraphs.length() {
+    raise EditFailed("写回后页眉/页脚段落数不一致")
+  }
+  for index, paragraph in paragraphs {
+    if after.paragraphs[index] != paragraph {
+      raise EditFailed(
+        "写回后页眉/页脚文本不一致（段落 \{index}）",
+      )
+    }
+  }
+  reopened
+}
+
+///|
+pub fn MoDoc::insert_page_break_after(
+  self : MoDoc,
+  paragraph_index : Int32,
+) -> MoDoc raise MoDocxError {
+  let paragraph = match self.paragraph_at(paragraph_index) {
+    Some(value) => value
+    None =>
+      raise EditFailed("paragraph index \{paragraph_index} is out of range")
+  }
+  if paragraph.address.has_prefix("tbl[") {
+    raise Unsupported(
+      "表格单元格内不插入显式分页符；M2 表格分页行为保持不变",
+    )
+  }
+  let (part, data) = main_story_bytes(self.annotated, self.source_bytes)
+  let span = match self.annotated.body_paragraph_span(paragraph.address) {
+    Some(value) => value
+    None => raise EditFailed("paragraph byte span is missing")
+  }
+  let plan = insert_page_break_before_paragraph_close(part, span)
+  let patched = apply_main_part_patch(self.source_bytes, part, data, plan)
+  let reopened = MoDoc::load(patched)
+  if reopened.page_break_count() != self.page_break_count() + 1 {
+    raise EditFailed("显式分页符插入后读回数量不一致")
+  }
+  reopened
+}
+
+///|
+pub fn MoDoc::delete_page_break(
+  self : MoDoc,
+  paragraph_index : Int32,
+  ordinal : Int32,
+) -> MoDoc raise MoDocxError {
+  let paragraph = match self.paragraph_at(paragraph_index) {
+    Some(value) => value
+    None =>
+      raise EditFailed("paragraph index \{paragraph_index} is out of range")
+  }
+  let (part, data) = main_story_bytes(self.annotated, self.source_bytes)
+  let span = match self.annotated.body_paragraph_span(paragraph.address) {
+    Some(value) => value
+    None => raise EditFailed("paragraph byte span is missing")
+  }
+  let plan = remove_nth_page_break(data, part, span, ordinal)
+  let patched = apply_main_part_patch(self.source_bytes, part, data, plan)
+  let reopened = MoDoc::load(patched)
+  if reopened.page_break_count() + 1 != self.page_break_count() {
+    raise EditFailed("显式分页符删除后读回数量不一致")
+  }
+  reopened
+}
+
+///|
+fn validate_page_setup(
+  setup : MoPageSetup,
+) -> (Double, Double, MoOrientation) raise MoDocxError {
+  let mut width = setup.page_width_pt
+  let mut height = setup.page_height_pt
+  match setup.paper.size_pt(setup.orientation) {
+    Some(size) => {
+      let (canonical_width, canonical_height) = size
+      width = canonical_width
+      height = canonical_height
+    }
+    None => ()
+  }
+  if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+    raise Unsupported("页面宽高必须是有限正数")
+  }
+  let margins = [
+    ("上边距", setup.margin_top_pt),
+    ("右边距", setup.margin_right_pt),
+    ("下边距", setup.margin_bottom_pt),
+    ("左边距", setup.margin_left_pt),
+    ("页眉距离", setup.header_pt),
+    ("页脚距离", setup.footer_pt),
+  ]
+  for pair in margins {
+    let (label, value) = pair
+    if !value.is_finite() || value < 0.0 {
+      raise Unsupported(label + " 必须是有限的非负数")
+    }
+  }
+  if width - setup.margin_left_pt - setup.margin_right_pt <= 0.0 {
+    raise Unsupported("左右边距之和不小于页宽")
+  }
+  if height - setup.margin_top_pt - setup.margin_bottom_pt <= 0.0 {
+    raise Unsupported("上下边距之和不小于页高")
+  }
+  if setup.header_pt > setup.margin_top_pt {
+    raise Unsupported(
+      "页眉距离不能大于上边距，否则会落入正文",
+    )
+  }
+  if setup.footer_pt > setup.margin_bottom_pt {
+    raise Unsupported(
+      "页脚距离不能大于下边距，否则会落入正文",
+    )
+  }
+  let orientation = if width > height { Landscape } else { Portrait }
+  match setup.paper.size_pt(setup.orientation) {
+    Some(size) => {
+      let (expected_width, expected_height) = size
+      if (width - expected_width).abs() > 0.01 ||
+        (height - expected_height).abs() > 0.01 {
+        raise Unsupported("纸张与方向组合后的页面尺寸不一致")
+      }
+    }
+    None => ()
+  }
+  (width, height, orientation)
+}
+
+///|
+/// Update only `w:pgSz`/`w:pgMar` of the final body-level `w:sectPr`.
+/// Multiple sections and documents without a body sectPr are refused.
+pub fn MoDoc::set_page_setup(
+  self : MoDoc,
+  setup : MoPageSetup,
+) -> MoDoc raise MoDocxError {
+  let current = self.page_setup()
+  if current.multi_section {
+    raise Unsupported(
+      "文档含多个 section；M3 页面设置只读并保留所有原有 sectPr",
+    )
+  }
+  if !current.editable {
+    raise Unsupported("文档没有可写回的正文 w:sectPr")
+  }
+  let (width, height, orientation) = validate_page_setup(setup)
+  let unchanged = (current.page_width_pt - width).abs() <= 0.01 &&
+    (current.page_height_pt - height).abs() <= 0.01 &&
+    (current.margin_top_pt - setup.margin_top_pt).abs() <= 0.01 &&
+    (current.margin_right_pt - setup.margin_right_pt).abs() <= 0.01 &&
+    (current.margin_bottom_pt - setup.margin_bottom_pt).abs() <= 0.01 &&
+    (current.margin_left_pt - setup.margin_left_pt).abs() <= 0.01 &&
+    (current.header_pt - setup.header_pt).abs() <= 0.01 &&
+    (current.footer_pt - setup.footer_pt).abs() <= 0.01 &&
+    current.orientation == orientation
+  if unchanged {
+    return self
+  }
+  let (part, data) = main_story_bytes(self.annotated, self.source_bytes)
+  let plan = patch_page_setup_bytes(
+    data,
+    part,
+    width,
+    height,
+    orientation == Landscape,
+    setup.margin_top_pt,
+    setup.margin_right_pt,
+    setup.margin_bottom_pt,
+    setup.margin_left_pt,
+    setup.header_pt,
+    setup.footer_pt,
+  )
+  let patched = apply_main_part_patch(self.source_bytes, part, data, plan)
+  let reopened = MoDoc::load(patched)
+  let after = reopened.page_setup()
+  if !close_enough(after.page_width_pt, width) ||
+    !close_enough(after.page_height_pt, height) ||
+    after.orientation != orientation {
+    raise EditFailed("页面尺寸写回后读回不一致")
+  }
+  if !close_enough(after.margin_top_pt, setup.margin_top_pt) ||
+    !close_enough(after.margin_right_pt, setup.margin_right_pt) ||
+    !close_enough(after.margin_bottom_pt, setup.margin_bottom_pt) ||
+    !close_enough(after.margin_left_pt, setup.margin_left_pt) ||
+    !close_enough(after.header_pt, setup.header_pt) ||
+    !close_enough(after.footer_pt, setup.footer_pt) {
+    raise EditFailed("页边距写回后读回不一致")
+  }
+  reopened
 }
