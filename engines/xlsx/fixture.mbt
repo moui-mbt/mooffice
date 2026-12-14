@@ -565,3 +565,149 @@ pub fn sheet_m3_fixture_bytes() -> FixedArray[Byte] raise MoXlsxError {
   }
   bytes.to_fixedarray()
 }
+
+///|
+fn fixture_m4_evidence_sheet(
+  workbook : @xlsx.Workbook,
+) -> Int32 raise MoXlsxError {
+  let sheet = workbook.add_sheet("M4 合并验证批注") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  let index = workbook.sheets().length() - 1
+  let header_style = fixture_header_style(workbook)
+  let note_style = fixture_note_style(workbook)
+
+  sheet.set_cell("A1", "MoOffice MoSheet M4 合并标题（CJK）") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_cell_style("A1", header_style) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.merge_cells("A1:C1") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  let headers = [("A3", "项目"), ("B3", "状态"), ("C3", "负责人")]
+  for pair in headers {
+    let (reference, text) = pair
+    sheet.set_cell(reference, text) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    sheet.set_cell_style(reference, header_style) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+  }
+  let rows : Array[(String, String, String)] = [
+    ("华东", "进行中", "林一"),
+    ("华南", "未开始", "陈二"),
+    ("华北", "已完成", "周三"),
+  ]
+  let mut row = 4
+  for values in rows {
+    let (project, status, owner) = values
+    sheet.set_cell("A\{row}", project) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    sheet.set_cell("B\{row}", status) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    sheet.set_cell("C\{row}", owner) catch {
+      error => raise BuildFailed(xlsx_error(error))
+    }
+    row = row + 1
+  }
+
+  sheet.add_data_validation_list(
+    "B4:B6",
+    ["未开始", "进行中", "已完成"],
+    allow_blank=true,
+  ) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.add_data_validation_list("D4:D5", ["是", "否"], allow_blank=false) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  let unsupported = @xlsx.DataValidation::new(true)
+  unsupported.set_sqref("E4:E5") catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  unsupported.set_sqref_drop_list("'M4 合并验证批注'!$A$1:$A$2")
+  workbook.add_data_validation(sheet.name, unsupported) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  workbook.add_comment(sheet.name, {
+    cell: "A4",
+    author: "wzzc-dev",
+    author_id: None,
+    text: "华东项目首批交付。\n下周复核库存。",
+    paragraph: [],
+    width: None,
+    height: None,
+  }) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  workbook.add_comment(sheet.name, {
+    cell: "C4",
+    author: "reviewer",
+    author_id: None,
+    text: "负责人已确认，保留真实批注 round-trip。",
+    paragraph: [],
+    width: None,
+    height: None,
+  }) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  sheet.set_cell(
+    "A8", "只支持矩形合并且 origin 文本跨区域居中绘制。",
+  ) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_cell_style("A8", note_style) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_cell(
+    "A9", "数据验证仅支持 inline list；批注为纯文本。",
+  ) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_cell_style("A9", note_style) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+
+  sheet.set_row_height(1, 34.0) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_row_height(3, 28.0) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_col_width(1, 18.0) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_col_width(2, 14.0) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_col_width(3, 14.0) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  sheet.set_col_width(4, 12.0) catch {
+    error => raise BuildFailed(xlsx_error(error))
+  }
+  index
+}
+
+///|
+/// Full M4 fixture: M0-M3 evidence plus a fifth sheet with a real three-column
+/// CJK merged title, two inline-list validations, and two classic comments.
+/// The M3 chart/conditional-format/freeze sheet remains in the same workbook.
+pub fn sheet_m4_fixture_bytes() -> FixedArray[Byte] raise MoXlsxError {
+  let workbook = fixture_raw_workbook()
+  ignore(fixture_m3_evidence_sheet(workbook))
+  let index = fixture_m4_evidence_sheet(workbook)
+  workbook.set_active_sheet(index)
+  let bytes = @mbtexcel.write(workbook) catch {
+    error => raise SaveFailed(xlsx_error(error))
+  }
+  bytes.to_fixedarray()
+}

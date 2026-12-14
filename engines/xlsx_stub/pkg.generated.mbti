@@ -57,6 +57,20 @@ pub fn MoCellAddress::new(Int32, Int32) -> Self
 pub fn MoCellAddress::ref_name(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct MoCellComment {
+  cell : MoCellAddress?
+  cell_ref : String
+  author : String
+  text : String
+  width : Int32?
+  height : Int32?
+  diagnostic : String?
+}
+pub fn MoCellComment::anchor_ref(Self) -> String
+pub fn MoCellComment::has_diagnostic(Self) -> Bool
+pub fn MoCellComment::preview(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) enum MoCellKind {
   Empty
   Text
@@ -177,6 +191,33 @@ pub(all) enum MoConditionalThresholdKind {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct MoDataValidation {
+  sqref : String
+  range : MoCellRange
+  ranges : Array[MoCellRange]
+  kind : MoDataValidationKind
+  items : Array[String]
+  allow_blank : Bool
+  show_drop_down : Bool
+  prompt : String?
+  error : String?
+  diagnostic : String?
+}
+pub fn MoDataValidation::accepts(Self, String) -> Bool
+pub fn MoDataValidation::applies_to(Self, Int32, Int32) -> Bool
+pub fn MoDataValidation::has_diagnostic(Self) -> Bool
+pub fn MoDataValidation::is_list(Self) -> Bool
+pub fn MoDataValidation::range_address(Self) -> String
+pub fn MoDataValidation::summary(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoDataValidationKind {
+  DataValidationList
+  DataValidationUnsupported
+}
+pub fn MoDataValidationKind::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) struct MoFreezePanes {
   frozen_rows : Int32
   frozen_cols : Int32
@@ -189,6 +230,26 @@ pub(all) struct MoFreezePanes {
 pub fn MoFreezePanes::is_frozen(Self) -> Bool
 pub fn MoFreezePanes::label(Self) -> String
 pub fn MoFreezePanes::none() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoMergedRange {
+  sheet_index : Int32
+  sheet_name : String
+  start_row : Int32
+  start_col : Int32
+  end_row : Int32
+  end_col : Int32
+  origin_text : String?
+  source_range : String
+  diagnostic : String?
+}
+pub fn MoMergedRange::address(Self) -> String
+pub fn MoMergedRange::contains(Self, Int32, Int32) -> Bool
+pub fn MoMergedRange::is_covered(Self, Int32, Int32) -> Bool
+pub fn MoMergedRange::is_origin(Self, Int32, Int32) -> Bool
+pub fn MoMergedRange::is_read_only(Self) -> Bool
+pub fn MoMergedRange::origin_ref(Self) -> String
+pub fn MoMergedRange::range(Self) -> MoCellRange
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MoNumberFormat {
@@ -239,17 +300,30 @@ pub(all) struct MoSheet {
   charts : Array[MoSheetChart]
   conditional_formats : Array[MoConditionalFormat]
   freeze_panes : MoFreezePanes
+  merged_cells : Array[MoMergedRange]
+  data_validations : Array[MoDataValidation]
+  comments : Array[MoCellComment]
+  m4_diagnostics : Array[String]
 }
 pub fn MoSheet::cell(Self, Int32, Int32) -> MoCell?
 pub fn MoSheet::cell_count(Self) -> Int32
+pub fn MoSheet::cell_is_covered(Self, Int32, Int32) -> Bool
 pub fn MoSheet::chart_count(Self) -> Int32
 pub fn MoSheet::col_width(Self, Int32) -> Double
+pub fn MoSheet::comment_at(Self, Int32, Int32) -> MoCellComment?
+pub fn MoSheet::comment_count(Self) -> Int32
+pub fn MoSheet::comment_for_cell(Self, Int32, Int32) -> MoCellComment?
 pub fn MoSheet::conditional_format_count(Self) -> Int32
 pub fn MoSheet::freeze_cols(Self) -> Int32
 pub fn MoSheet::freeze_rows(Self) -> Int32
 pub fn MoSheet::last_used_col(Self) -> Int32
 pub fn MoSheet::last_used_row(Self) -> Int32
+pub fn MoSheet::merge_at(Self, Int32, Int32) -> MoMergedRange?
+pub fn MoSheet::merge_count(Self) -> Int32
+pub fn MoSheet::merge_origin(Self, Int32, Int32) -> MoCellAddress?
 pub fn MoSheet::row_height(Self, Int32) -> Double
+pub fn MoSheet::validation_at(Self, Int32, Int32) -> MoDataValidation?
+pub fn MoSheet::validation_count(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MoSheetChart {
@@ -320,25 +394,31 @@ pub struct MoWorkbook {
   // private fields
 }
 pub fn MoWorkbook::active_sheet_index(Self) -> Int32
+pub fn MoWorkbook::add_cell_comment(Self, Int32, Int32, Int32, String, String) -> Unit raise MoXlsxError
 pub fn MoWorkbook::add_sheet(Self, String) -> Int32 raise MoXlsxError
 pub fn MoWorkbook::add_sheet_default(Self) -> Int32 raise MoXlsxError
+pub fn MoWorkbook::apply_list_validation(Self, Int32, Int32, Int32, Int32, Int32, Array[String], Bool) -> Unit raise MoXlsxError
 pub fn MoWorkbook::cell_at(Self, Int32, Int32, Int32) -> MoCell?
 pub fn MoWorkbook::cell_style_at(Self, Int32, Int32, Int32) -> MoCellStyle
 pub fn MoWorkbook::cell_value_at(Self, Int32, Int32, Int32) -> MoCellValue
 pub fn MoWorkbook::clear_conditional_formats_range(Self, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::clear_freeze_panes(Self, Int32) -> Unit raise MoXlsxError
+pub fn MoWorkbook::clear_list_validations(Self, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::clear_range(Self, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::col_width(Self, Int32, Int32) -> Double raise MoXlsxError
+pub fn MoWorkbook::delete_cell_comment(Self, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::delete_chart_at(Self, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::delete_sheet(Self, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::demo() -> Self raise MoXlsxError
 pub fn MoWorkbook::insert_chart_from_selection(Self, Int32, MoSheetChartKind, Int32, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::load(FixedArray[Byte]) -> Self raise MoXlsxError
 pub fn MoWorkbook::load_path(String) -> Self raise MoXlsxError
+pub fn MoWorkbook::merge_range(Self, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 pub fn MoWorkbook::recalc_info(Self) -> MoRecalcInfo
 pub fn MoWorkbook::recalculate_all(Self) -> MoRecalcInfo
 pub fn MoWorkbook::recalculate_with_limit(Self, Int32) -> MoRecalcInfo
 pub fn MoWorkbook::rename_sheet(Self, Int32, String) -> Unit raise MoXlsxError
+pub fn MoWorkbook::replace_cell_comment(Self, Int32, Int32, Int32, String, String) -> Unit raise MoXlsxError
 pub fn MoWorkbook::row_height(Self, Int32, Int32) -> Double raise MoXlsxError
 pub fn MoWorkbook::save(Self) -> FixedArray[Byte] raise MoXlsxError
 pub fn MoWorkbook::save_path(Self, String) -> Unit raise MoXlsxError
@@ -358,6 +438,7 @@ pub fn MoWorkbook::sheet_count(Self) -> Int32
 pub fn MoWorkbook::sheet_name_in_formulas(Self, String) -> Bool
 pub fn MoWorkbook::sheet_names(Self) -> Array[String]
 pub fn MoWorkbook::sheets(Self) -> Array[MoSheet]
+pub fn MoWorkbook::unmerge_range(Self, Int32, Int32, Int32, Int32, Int32) -> Unit raise MoXlsxError
 
 // Type aliases
 

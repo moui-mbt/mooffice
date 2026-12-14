@@ -6,6 +6,132 @@ fn wasm_gc_native_only(operation : String) -> String {
 }
 
 ///|
+pub fn MoWorkbook::merge_range(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  first_row : Int32,
+  first_col : Int32,
+  last_row : Int32,
+  last_col : Int32,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = first_row
+  let _ = first_col
+  let _ = last_row
+  let _ = last_col
+  raise EditFailed(wasm_gc_native_only("合并单元格"))
+}
+
+///|
+pub fn MoWorkbook::unmerge_range(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  first_row : Int32,
+  first_col : Int32,
+  last_row : Int32,
+  last_col : Int32,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = first_row
+  let _ = first_col
+  let _ = last_row
+  let _ = last_col
+  raise EditFailed(wasm_gc_native_only("取消合并单元格"))
+}
+
+///|
+pub fn MoWorkbook::apply_list_validation(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  first_row : Int32,
+  first_col : Int32,
+  last_row : Int32,
+  last_col : Int32,
+  items : Array[String],
+  allow_blank : Bool,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = first_row
+  let _ = first_col
+  let _ = last_row
+  let _ = last_col
+  let _ = items
+  let _ = allow_blank
+  raise EditFailed(wasm_gc_native_only("数据验证"))
+}
+
+///|
+pub fn MoWorkbook::clear_list_validations(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  first_row : Int32,
+  first_col : Int32,
+  last_row : Int32,
+  last_col : Int32,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = first_row
+  let _ = first_col
+  let _ = last_row
+  let _ = last_col
+  raise EditFailed(wasm_gc_native_only("数据验证清除"))
+}
+
+///|
+pub fn MoWorkbook::add_cell_comment(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  row : Int32,
+  col : Int32,
+  author : String,
+  text : String,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = row
+  let _ = col
+  let _ = author
+  let _ = text
+  raise EditFailed(wasm_gc_native_only("批注添加"))
+}
+
+///|
+pub fn MoWorkbook::replace_cell_comment(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  row : Int32,
+  col : Int32,
+  author : String,
+  text : String,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = row
+  let _ = col
+  let _ = author
+  let _ = text
+  raise EditFailed(wasm_gc_native_only("批注编辑"))
+}
+
+///|
+pub fn MoWorkbook::delete_cell_comment(
+  self : MoWorkbook,
+  sheet_index : Int32,
+  row : Int32,
+  col : Int32,
+) -> Unit raise MoXlsxError {
+  let _ = self
+  let _ = sheet_index
+  let _ = row
+  let _ = col
+  raise EditFailed(wasm_gc_native_only("批注删除"))
+}
+
+///|
 pub fn MoWorkbook::load(
   bytes : FixedArray[Byte],
 ) -> MoWorkbook raise MoXlsxError {
@@ -663,6 +789,10 @@ fn stub_empty_sheet(name : String, index : Int32) -> MoSheet {
       split_mode: false,
       diagnostic: None,
     },
+    merged_cells: [],
+    data_validations: [],
+    comments: [],
+    m4_diagnostics: [],
     used_range: {
       first_row: 0,
       first_col: 0,
