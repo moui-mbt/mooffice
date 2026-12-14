@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "tool": "agent.screenshot",
+  "toolVersion": "0.10.7",
+  "project": {
+    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-ui-overhaul",
+    "module": "moui-mbt/mooffice",
+    "app": "tools/screenshot_ui_overhaul"
+  },
+  "artifact": {
+    "path": "/home/chuang/orca/workspaces/mooffice/mooffice-ui-overhaul/docs/images/ui-mowrite-720x480.png",
+    "width": 1440,
+    "height": 960,
+    "renderer": "skia",
+    "scheme": "light"
+  },
+  "diagnostics": []
+}

@@ -256,6 +256,7 @@ pub(all) enum Msg {
   LoadWriteM4Demo
   LoadWriteBytes(Bytes)
   SwitchDocument(DocKind)
+  ToggleUiDetails
   SelectSheet(Int32)
   SelectCell(Int32, Int32)
   SheetPointer(SheetPointerInput)

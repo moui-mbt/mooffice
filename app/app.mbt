@@ -52,6 +52,7 @@ pub struct Model {
   priv selected_run : (Int32, Int32)?
   priv run_draft : String
   priv inspector_open : Bool
+  priv ui_details_open : Bool
   priv chart_inspector_open : Bool
   priv transition_inspector_open : Bool
   priv notes_inspector_open : Bool
@@ -335,6 +336,7 @@ pub(all) enum Msg {
   LoadWriteM4Demo
   LoadWriteBytes(Bytes)
   SwitchDocument(DocKind)
+  ToggleUiDetails
   SelectSheet(Int32)
   SelectCell(Int32, Int32)
   SheetPointer(SheetPointerInput)
@@ -715,6 +717,7 @@ fn empty_model() -> Model {
     selected_run: None,
     run_draft: "",
     inspector_open: true,
+    ui_details_open: false,
     chart_inspector_open: false,
     transition_inspector_open: false,
     notes_inspector_open: false,
@@ -2795,34 +2798,6 @@ fn selected_slide_title(model : Model) -> String {
       slide_title(slide, model.selected)
     }
     None => "无幻灯片"
-  }
-}
-
-///|
-fn document_label(model : Model) -> String {
-  if model.source_path != "" {
-    model.source_path
-  } else {
-    "内置演示 · mooffice-demo.pptx"
-  }
-}
-
-///|
-fn active_document_label(model : Model) -> String {
-  match model.kind {
-    MoSlide => document_label(model)
-    MoSheet =>
-      if model.sheet_state.source_path != "" {
-        model.sheet_state.source_path
-      } else {
-        "内置演示 · mooffice-demo.xlsx"
-      }
-    MoWrite =>
-      if model.write_state.source_path != "" {
-        model.write_state.source_path
-      } else {
-        "内置演示 · mooffice-demo.docx"
-      }
   }
 }
 
@@ -11940,6 +11915,7 @@ pub fn update_with_save(
     LoadWriteM4Demo => model.load_write_m4_demo()
     LoadWriteBytes(bytes) => model.load_write_initial_bytes(bytes, "")
     SwitchDocument(kind) => model.switch_document(kind)
+    ToggleUiDetails => { ..model, ui_details_open: !model.ui_details_open, }
     SelectSheet(index) => model.select_sheet(index)
     SelectCell(row, col) => model.select_sheet_cell(row, col)
     SheetPointer(input) => model.sheet_pointer(input)
@@ -12800,9 +12776,14 @@ fn action_button(
   enabled~ : Bool = true,
   variant~ : @views.ButtonVariant = @views.ButtonVariant::Outline,
 ) -> @moui.View[Msg] {
-  @views.button(label, on_click=message, variant~, width~, height=32.0).disabled(
-    disabled=!enabled,
-  )
+  @views.button(
+    label,
+    on_click=message,
+    variant~,
+    width~,
+    height=32.0,
+    ellipsis=true,
+  ).disabled(disabled=!enabled)
 }
 
 ///|
@@ -12819,7 +12800,7 @@ fn format_button(
     width,
     enabled~,
     variant=if active {
-      @views.ButtonVariant::Primary
+      @views.ButtonVariant::Tonal
     } else {
       @views.ButtonVariant::Outline
     },
@@ -12828,26 +12809,77 @@ fn format_button(
 
 ///|
 fn title_bar(model : Model, width : Double) -> @moui.View[Msg] {
-  let dirty = model.is_dirty()
-  let dirty_label = if dirty { "● 未保存" } else { "● 已保存" }
   let kind_id = match model.kind {
     MoSlide => "slide"
     MoSheet => "sheet"
     MoWrite => "write"
   }
-  let document_width = if width > 900.0 { width - 560.0 } else { 180.0 }
+  let narrow = ui_narrow(width)
+  let compact = ui_compact(width)
+  let brand_width = if narrow { 26.0 } else if compact { 82.0 } else { 98.0 }
+  let switch_width = if narrow {
+    196.0
+  } else if compact {
+    216.0
+  } else {
+    240.0
+  }
+  let right_width = if narrow { 126.0 } else { 184.0 }
+  let document_width = (width - brand_width - switch_width - right_width - 48.0).max(
+    96.0,
+  )
+  let save_label = ui_save_status_label(model)
+  let brand = if narrow {
+    @views.container(
+      @views.text(
+        "M",
+        role=@views.TextRole::Title,
+        width=24.0,
+        height=24.0,
+        align=@core.TextAlign::TextCenter,
+      ).foreground(@core.Color::white()),
+      width=26.0,
+      height=26.0,
+      background=ui_accent(),
+      corner_radius=6.0,
+      padding=1.0,
+    )
+  } else {
+    @views.row(
+      [
+        @views.container(
+          @views.text(
+            "M",
+            role=@views.TextRole::Title,
+            width=24.0,
+            height=24.0,
+            align=@core.TextAlign::TextCenter,
+          ).foreground(@core.Color::white()),
+          width=26.0,
+          height=26.0,
+          background=ui_accent(),
+          corner_radius=6.0,
+          padding=1.0,
+        ),
+        @views.text(
+          "MoOffice",
+          role=@views.TextRole::Title,
+          width=(brand_width - 34.0).max(48.0),
+          height=28.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(ui_text()),
+      ],
+      spacing=8.0,
+      align=@views.CrossAlign::Center,
+    )
+  }
   @views.container(
     @views.row(
       [
         @views.row(
           [
-            @views.text(
-              "MoOffice",
-              role=@views.TextRole::Title,
-              width=92.0,
-              height=30.0,
-              align=@core.TextAlign::TextStart,
-            ).foreground(@core.Color::white()),
+            brand,
             @views.segmented_control(
               [
                 @views.choice_item("slide", "MoSlide"),
@@ -12866,41 +12898,79 @@ fn title_bar(model : Model, width : Double) -> @moui.View[Msg] {
                   },
                 )
               },
-              width=252.0,
+              size=@views.SegmentedControlSize::Compact,
+              width=switch_width,
             ),
-            @views.text(
-              active_document_label(model),
-              role=@views.TextRole::Body,
-              width=document_width,
-              height=28.0,
-              align=@core.TextAlign::TextStart,
-              ellipsis=true,
-            ).foreground(@core.Color::rgba(r=0.78, g=0.84, b=0.94)),
           ],
-          spacing=10.0,
+          spacing=8.0,
           align=@views.CrossAlign::Center,
         ),
-        @views.text(
-          dirty_label,
-          role=@views.TextRole::Caption,
-          width=84.0,
-          height=24.0,
-          align=@core.TextAlign::TextEnd,
-        ).foreground(
-          if dirty {
-            @core.Color::rgba(r=1.0, g=0.77, b=0.38)
-          } else {
-            @core.Color::rgba(r=0.62, g=0.82, b=0.72)
-          },
+        @views.container(
+          @views.column(
+            [
+              @views.text(
+                ui_truncate_chars(ui_document_display_name(model), 64),
+                role=@views.TextRole::Body,
+                width=document_width,
+                height=22.0,
+                align=@core.TextAlign::TextStart,
+                ellipsis=true,
+              ).foreground(ui_text()),
+              @views.text(
+                ui_workspace_subtitle(model),
+                role=@views.TextRole::Caption,
+                width=document_width,
+                height=18.0,
+                align=@core.TextAlign::TextStart,
+                ellipsis=true,
+              ).foreground(ui_text_muted()),
+            ],
+            spacing=0.0,
+            align=@views.CrossAlign::Start,
+          ),
+          width=document_width,
+          padding=0.0,
+        ),
+        @views.row(
+          [
+            @views.container(
+              @views.text(
+                save_label,
+                role=@views.TextRole::Caption,
+                width=if narrow { 54.0 } else { 64.0 },
+                height=22.0,
+                align=@core.TextAlign::TextCenter,
+                ellipsis=true,
+              ).foreground(ui_save_status_color(model)),
+              width=if narrow { 58.0 } else { 68.0 },
+              height=26.0,
+              background=ui_save_status_bg(model),
+              corner_radius=6.0,
+              padding=2.0,
+            ),
+            action_button(
+              "保存",
+              Save,
+              if narrow {
+                48.0
+              } else {
+                54.0
+              },
+              variant=@views.ButtonVariant::Primary,
+            ),
+          ],
+          spacing=6.0,
+          align=@views.CrossAlign::Center,
         ),
       ],
       justify=@views.MainAlign::Between,
       align=@views.CrossAlign::Center,
     ),
     width~,
-    height=46.0,
-    background=@core.Color::rgba(r=0.08, g=0.12, b=0.19),
-    padding=12.0,
+    height=ui_title_height(),
+    background=ui_surface(),
+    border=Some(ui_border_style()),
+    padding=8.0,
   )
 }
 
@@ -12910,72 +12980,184 @@ fn toolbar(model : Model, width : Double) -> @moui.View[Msg] {
   let can_slide_up = model.selected > 0
   let can_slide_down = model.selected + 1 < document_slide_count(model)
   let pdf_available = model.pdf_available_value()
-  @views.container(
-    @views.toolbar(
-      [
-        action_button("打开演示", LoadDemo, 78.0),
-        action_button("从头播放", StartPresentation(true), 78.0),
-        action_button("从当前页播放", StartPresentation(false), 106.0),
-        action_button("编辑文本", StartTextEditSelected, 72.0),
-        action_button("插入图片", InsertPicture, 72.0),
-        action_button(
-          "保存",
-          Save,
-          54.0,
-          variant=@views.ButtonVariant::Primary,
-        ),
-        action_button(
-          if pdf_available {
-            "导出 PDF"
-          } else {
-            "PDF 仅 native"
-          },
-          ExportPdf,
-          if pdf_available {
-            76.0
-          } else {
-            96.0
-          },
-          enabled=pdf_available,
-        ),
-        action_button("撤销", Undo, 50.0),
-        action_button("重做", Redo, 50.0),
-        action_button("复制", DuplicateShape, 50.0, enabled=has_shape),
-        action_button("前移", BringForward, 50.0, enabled=has_shape),
-        action_button("后移", SendBackward, 50.0, enabled=has_shape),
-        action_button("文本框", InsertShape(@engine.InsertTextBox), 62.0),
-        action_button("插入表格", InsertTable, 74.0),
-        action_button("矩形", InsertShape(@engine.InsertRectangle), 50.0),
-        action_button("椭圆", InsertShape(@engine.InsertEllipse), 50.0),
-        action_button("线条", InsertShape(@engine.InsertLine), 50.0),
-        action_button(
-          "插入柱图",
-          InsertChart(@engine.MoChartKind::Bar),
-          74.0,
-        ),
-        action_button(
-          "插入折线",
-          InsertChart(@engine.MoChartKind::Line),
-          82.0,
-        ),
-        action_button(
-          "插入饼图",
-          InsertChart(@engine.MoChartKind::Pie),
-          74.0,
-        ),
-        action_button("加页", AddSlide, 50.0),
-        action_button("复页", DuplicateSlide, 50.0),
-        action_button("删页", DeleteSlide, 50.0),
-        action_button("上移", MoveSlideUp, 50.0, enabled=can_slide_up),
-        action_button("下移", MoveSlideDown, 50.0, enabled=can_slide_down),
-      ],
-      width=if width > 24.0 { width - 24.0 } else { width },
-      height=40.0,
+  let narrow = ui_narrow(width)
+  let show_details = ui_details_visible(model, width)
+  let primary : Array[@moui.View[Msg]] = [
+    ui_group_label("文件", 30.0),
+    action_button("加载示例", LoadDemo, 66.0),
+  ]
+  if !narrow {
+    primary.push(
+      action_button("保存", Save, 50.0, variant=@views.ButtonVariant::Primary),
+    )
+  }
+  let commands : Array[@moui.View[Msg]] = [
+    action_button(
+      if pdf_available {
+        "导出 PDF"
+      } else {
+        "PDF 仅 native"
+      },
+      ExportPdf,
+      if pdf_available {
+        if narrow {
+          66.0
+        } else {
+          76.0
+        }
+      } else if narrow {
+        82.0
+      } else {
+        94.0
+      },
+      enabled=pdf_available,
     ),
+    ui_group_divider(),
+    ui_group_label("演示", 30.0),
+    action_button(
+      "从头播放",
+      StartPresentation(true),
+      if narrow {
+        58.0
+      } else {
+        68.0
+      },
+    ),
+    action_button(
+      "当前页",
+      StartPresentation(false),
+      if narrow {
+        54.0
+      } else {
+        64.0
+      },
+    ),
+    ui_group_divider(),
+    action_button("撤销", Undo, 46.0),
+    action_button("重做", Redo, 46.0),
+    action_button(
+      "编辑文本",
+      StartTextEditSelected,
+      if narrow {
+        66.0
+      } else {
+        74.0
+      },
+    ),
+  ]
+  for command in commands {
+    primary.push(command)
+  }
+  primary.push(
+    action_button(
+      if model.ui_details_open {
+        "收起工具"
+      } else {
+        "更多工具"
+      },
+      ToggleUiDetails,
+      66.0,
+    ),
+  )
+  let advanced : Array[@moui.View[Msg]] = [
+    ui_group_label("插入", 30.0),
+    action_button("文本框", InsertShape(@engine.InsertTextBox), 58.0),
+    action_button("插入表格", InsertTable, 66.0),
+    action_button("插入图片", InsertPicture, 66.0),
+    action_button("矩形", InsertShape(@engine.InsertRectangle), 44.0),
+    action_button("椭圆", InsertShape(@engine.InsertEllipse), 44.0),
+    action_button("线条", InsertShape(@engine.InsertLine), 44.0),
+    action_button("柱图", InsertChart(@engine.MoChartKind::Bar), 50.0),
+    action_button("折线", InsertChart(@engine.MoChartKind::Line), 50.0),
+    action_button("饼图", InsertChart(@engine.MoChartKind::Pie), 50.0),
+    ui_group_divider(),
+    ui_group_label("排列", 30.0),
+    action_button("复制", DuplicateShape, 46.0, enabled=has_shape),
+    action_button("前移", BringForward, 46.0, enabled=has_shape),
+    action_button("后移", SendBackward, 46.0, enabled=has_shape),
+    ui_group_divider(),
+    ui_group_label("页面", 30.0),
+    action_button("加页", AddSlide, 46.0),
+    action_button("复页", DuplicateSlide, 46.0),
+    action_button(
+      "删页",
+      DeleteSlide,
+      46.0,
+      enabled=document_slide_count(model) > 1,
+    ),
+    action_button("上移", MoveSlideUp, 46.0, enabled=can_slide_up),
+    action_button("下移", MoveSlideDown, 46.0, enabled=can_slide_down),
+    ui_group_divider(),
+    ui_group_label("属性", 30.0),
+    format_button(
+      "文字",
+      ToggleTextInspector,
+      50.0,
+      model.text_inspector_open(),
+    ),
+    format_button(
+      "表格",
+      ToggleTableInspector,
+      50.0,
+      model.table_inspector_open,
+    ),
+    format_button(
+      "图表",
+      ToggleChartInspector,
+      50.0,
+      model.chart_inspector_open,
+    ),
+    format_button(
+      "动画",
+      ToggleAnimationInspector,
+      50.0,
+      model.animation_inspector_open,
+    ),
+    format_button(
+      "切换",
+      ToggleTransitionInspector,
+      50.0,
+      model.transition_inspector_open,
+    ),
+    format_button(
+      "备注",
+      ToggleNotesInspector,
+      50.0,
+      model.notes_inspector_open,
+    ),
+  ]
+  let children : Array[@moui.View[Msg]] = [
+    @views.container(
+      @views.row(primary, spacing=6.0, align=@views.CrossAlign::Center),
+      width~,
+      height=ui_toolbar_height(),
+      background=ui_surface(),
+      border=Some(ui_border_style()),
+      padding=6.0,
+    ),
+  ]
+  if show_details {
+    children.push(
+      @views.container(
+        @views.wrap(
+          advanced,
+          width=(width - 12.0).max(200.0),
+          spacing=4.0,
+          row_spacing=4.0,
+        ),
+        width~,
+        height=ui_details_height(width),
+        background=ui_surface_alt(),
+        border=Some(ui_border_style()),
+        padding=6.0,
+      ),
+    )
+  }
+  @views.container(
+    @views.column(children, spacing=0.0, align=@views.CrossAlign::Stretch),
     width~,
-    height=50.0,
-    background=@core.Color::rgba(r=0.97, g=0.98, b=0.99),
-    padding=8.0,
+    background=ui_surface(),
+    padding=0.0,
   )
 }
 
@@ -12985,129 +13167,82 @@ fn format_bar(model : Model, width : Double) -> @moui.View[Msg] {
     Some(shape) => shape_is_text(shape)
     None => false
   }
-  let label = match model.selected_shape() {
-    Some(shape) =>
-      "#\{shape.id.to_string()} " +
-      shape.plain_text().replace_all(old="\n", new=" ")
-    None => "未选择形状"
+  let narrow = ui_narrow(width)
+  let selection_label = match model.selected_shape() {
+    Some(shape) => {
+      let text = shape.plain_text().replace_all(old="\n", new=" ")
+      let preview = if text == "" { "无文本" } else { text }
+      shape_kind_label(shape.kind) + " · " + preview
+    }
+    None => "未选择对象"
   }
   let run_label = match model.selected_run_address() {
     Some((paragraph_index, run_index)) =>
-      " · run p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}"
-    None => " · run 级"
+      " · p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}"
+    None => ""
   }
   @views.container(
     @views.row(
       [
-        @views.text(
-          "格式",
-          role=@views.TextRole::Overline,
-          width=34.0,
-          height=28.0,
-          align=@core.TextAlign::TextStart,
-        ),
+        ui_group_label("格式", 34.0),
         action_button("B", ToggleBold, 34.0, enabled=text_shape),
         action_button("I", ToggleItalic, 34.0, enabled=text_shape),
         action_button("U", ToggleUnderline, 34.0, enabled=text_shape),
-        action_button("-", ChangeFontSize(-2.0), 34.0, enabled=text_shape),
-        action_button("+", ChangeFontSize(2.0), 34.0, enabled=text_shape),
-        action_button("黑", SetTextColor(0), 34.0, enabled=text_shape),
-        action_button("红", SetTextColor(1), 34.0, enabled=text_shape),
-        action_button("蓝", SetTextColor(2), 34.0, enabled=text_shape),
-        action_button("绿", SetTextColor(3), 34.0, enabled=text_shape),
+        action_button("-", ChangeFontSize(-2.0), 30.0, enabled=text_shape),
+        action_button("+", ChangeFontSize(2.0), 30.0, enabled=text_shape),
+        action_button("黑", SetTextColor(0), 32.0, enabled=text_shape),
+        action_button("红", SetTextColor(1), 32.0, enabled=text_shape),
+        action_button("蓝", SetTextColor(2), 32.0, enabled=text_shape),
+        action_button("绿", SetTextColor(3), 32.0, enabled=text_shape),
         action_button(
           "左",
           SetAlignment(@engine.Left),
-          34.0,
+          32.0,
           enabled=text_shape,
         ),
         action_button(
           "中",
           SetAlignment(@engine.Center),
-          34.0,
+          32.0,
           enabled=text_shape,
         ),
         action_button(
           "右",
           SetAlignment(@engine.Right),
-          34.0,
+          32.0,
           enabled=text_shape,
         ),
-        action_button(
-          if model.text_inspector_open() {
-            "文字 ▾"
-          } else {
-            "文字 ▸"
-          },
-          ToggleTextInspector,
-          58.0,
-        ),
-        action_button(
-          if model.chart_inspector_open {
-            "图表数据 ▾"
-          } else {
-            "图表数据 ▸"
-          },
-          ToggleChartInspector,
-          86.0,
-        ),
-        action_button(
-          if model.transition_inspector_open {
-            "切换 ▾"
-          } else {
-            "切换 ▸"
-          },
-          ToggleTransitionInspector,
-          62.0,
-        ),
-        action_button(
-          if model.notes_inspector_open {
-            "备注 ▾"
-          } else {
-            "备注 ▸"
-          },
-          ToggleNotesInspector,
-          62.0,
-        ),
-        action_button(
-          if model.table_inspector_open {
-            "表格 ▾"
-          } else {
-            "表格 ▸"
-          },
-          ToggleTableInspector,
-          62.0,
-        ),
-        action_button(
-          if model.animation_inspector_open {
-            "动画 ▾"
-          } else {
-            "动画 ▸"
-          },
-          ToggleAnimationInspector,
-          62.0,
-        ),
-        @views.text(
-          label + run_label,
-          role=@views.TextRole::Caption,
-          width=if width > 1050.0 { width - 840.0 } else { 160.0 },
-          height=26.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ),
+        if narrow {
+          @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
+        } else {
+          @views.text(
+            selection_label + run_label,
+            role=@views.TextRole::Caption,
+            width=(width - 610.0).max(90.0),
+            height=26.0,
+            align=@core.TextAlign::TextStart,
+            ellipsis=true,
+          )
+        },
       ],
-      spacing=5.0,
+      spacing=4.0,
       align=@views.CrossAlign::Center,
     ),
     width~,
-    height=44.0,
-    background=@core.Color::rgba(r=1.0, g=0.98, b=0.92),
+    height=ui_format_bar_height(),
+    background=ui_surface(),
+    border=Some(ui_border_style()),
     padding=6.0,
   )
 }
 
 ///|
-fn slide_thumbnail(model : Model, index : Int32) -> @moui.View[Msg] {
+fn slide_thumbnail(
+  model : Model,
+  index : Int32,
+  thumb_width : Double,
+  thumb_height : Double,
+) -> @moui.View[Msg] {
   let slide = model.thumbnail_slide(index)
   let draw : (@views.PaintContext, @core.Rect) -> Unit = (ctx, frame) => {
     match slide {
@@ -13128,7 +13263,9 @@ fn slide_thumbnail(model : Model, index : Int32) -> @moui.View[Msg] {
   }
   @views.canvas(
     measure=constraints => {
-      constraints.constrain(@core.Size::new(width=184.0, height=100.0))
+      constraints.constrain(
+        @core.Size::new(width=thumb_width, height=thumb_height),
+      )
     },
     draw~,
     semantics_label="幻灯片缩略图",
@@ -13136,7 +13273,25 @@ fn slide_thumbnail(model : Model, index : Int32) -> @moui.View[Msg] {
 }
 
 ///|
-fn slide_list(model : Model) -> @moui.View[Msg] {
+fn slide_list(
+  model : Model,
+  width : Double,
+  height : Double,
+) -> @moui.View[Msg] {
+  let inner_width = (width - 16.0).max(88.0)
+  let thumb_width = (inner_width - 12.0).max(64.0)
+  let aspect = match model.document {
+    Some(document) =>
+      if document.slide_width_emu() > 0L {
+        document.slide_height_emu().to_double() /
+        document.slide_width_emu().to_double()
+      } else {
+        0.5625
+      }
+    None => 0.5625
+  }
+  let thumb_height = (thumb_width * aspect).max(44.0)
+  let card_height = thumb_height + 38.0
   let entries : Array[@moui.View[Msg]] = []
   let count = document_slide_count(model)
   for index in 0..<count {
@@ -13144,16 +13299,17 @@ fn slide_list(model : Model) -> @moui.View[Msg] {
       Some(value) => value
       None => continue
     }
-    let label = "\{(index + 1).to_string()}. " + slide_title(slide, index)
+    let label = "\{(index + 1).to_string()}  " + slide_title(slide, index)
+    let selected = index == model.selected
     entries.push(
       @views.container(
         @views.column(
           [
-            slide_thumbnail(model, index),
+            slide_thumbnail(model, index, thumb_width, thumb_height),
             @views.text(
               label,
               role=@views.TextRole::Caption,
-              width=184.0,
+              width=thumb_width,
               height=22.0,
               align=@core.TextAlign::TextStart,
               ellipsis=true,
@@ -13162,41 +13318,84 @@ fn slide_list(model : Model) -> @moui.View[Msg] {
           spacing=4.0,
           align=@views.CrossAlign::Start,
         ),
-        width=192.0,
-        height=134.0,
-        background=if index == model.selected {
-          @core.Color::rgba(r=0.82, g=0.90, b=0.99)
-        } else {
-          @core.Color::rgba(r=0.93, g=0.95, b=0.98)
-        },
-        padding=4.0,
+        width=inner_width,
+        height=card_height,
+        background=if selected { ui_selected() } else { ui_surface() },
+        corner_radius=6.0,
+        border=Some(
+          if selected {
+            ui_colored_border_style(ui_accent())
+          } else {
+            ui_border_style()
+          },
+        ),
+        padding=6.0,
       ).on_tap(SelectSlide(index)),
     )
   }
+  let use_labels = width >= 184.0
+  let controls = [
+    action_button("新增", AddSlide, if use_labels { 52.0 } else { 32.0 }),
+    action_button(
+      "复制",
+      DuplicateSlide,
+      if use_labels {
+        52.0
+      } else {
+        32.0
+      },
+    ),
+    action_button(
+      "删除",
+      DeleteSlide,
+      if use_labels {
+        52.0
+      } else {
+        32.0
+      },
+      enabled=count > 1,
+    ),
+  ]
+  let scroll_height = (height - 84.0).max(96.0)
   @views.container(
     @views.column(
       [
-        @views.text(
-          "幻灯片",
-          role=@views.TextRole::Overline,
-          width=184.0,
-          height=22.0,
-          align=@core.TextAlign::TextStart,
+        @views.row(
+          [
+            ui_group_label("幻灯片", (inner_width - 44.0).max(40.0)),
+            @views.text(
+              count.to_string(),
+              role=@views.TextRole::Caption,
+              width=34.0,
+              height=22.0,
+              align=@core.TextAlign::TextEnd,
+            ).foreground(ui_text_muted()),
+          ],
+          spacing=4.0,
+          justify=@views.MainAlign::Between,
+          align=@views.CrossAlign::Center,
         ),
-        ..entries,
+        @views.row(controls, spacing=4.0, align=@views.CrossAlign::Center),
+        @views.scroll_view(
+          @views.column(entries, spacing=6.0, align=@views.CrossAlign::Stretch),
+          width=inner_width,
+          height=scroll_height,
+        ),
       ],
-      spacing=6.0,
+      spacing=8.0,
       align=@views.CrossAlign::Stretch,
     ),
-    width=208.0,
-    background=@core.Color::rgba(r=0.91, g=0.94, b=0.97),
+    width~,
+    height~,
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
 
 ///|
 fn draw_blank_canvas(ctx : @views.PaintContext, frame : @core.Rect) -> Unit {
-  @views.fill_rect(ctx, frame, @core.Color::rgba(r=0.86, g=0.89, b=0.93))
+  @views.fill_rect(ctx, frame, ui_bg())
 }
 
 ///|
@@ -13209,6 +13408,26 @@ fn draw_current_slide(
   match model.document {
     Some(document) => {
       let slide = document.slide_at(model.selected) catch { _ => return () }
+      let page = @renderer.slide_rect(
+        document.slide_width_emu(),
+        document.slide_height_emu(),
+        frame,
+      )
+      @views.draw_shadow(
+        ctx,
+        @core.ShadowSpec::new(
+          rect=@core.RoundedRect::new(rect=page, radius=4.0),
+          color=@core.Color::rgba(
+            r=15.0 / 255.0,
+            g=23.0 / 255.0,
+            b=42.0 / 255.0,
+            a=0.18,
+          ),
+          offset=@core.Point::new(x=0.0, y=3.0),
+          blur_radius=14.0,
+          spread=0.0,
+        ),
+      )
       if model.preview_active {
         @renderer.draw_slide_preview(
           ctx,
@@ -13230,11 +13449,6 @@ fn draw_current_slide(
       }
       match model.selected_shape() {
         Some(shape) => {
-          let page = @renderer.slide_rect(
-            document.slide_width_emu(),
-            document.slide_height_emu(),
-            frame,
-          )
           let scale = @renderer.fit_scale(
             document.slide_width_emu(),
             document.slide_height_emu(),
@@ -13439,33 +13653,12 @@ fn text_inspector_content(model : Model, width : Double) -> @moui.View[Msg] {
   let shape = match model.selected_shape() {
     Some(shape) if shape_is_text(shape) => shape
     Some(shape) =>
-      return @views.column(
-        [
-          @views.text(
-            "形状 #\{shape.id.to_string()} 不含文本",
-            role=@views.TextRole::Caption,
-            width~,
-            height=26.0,
-            align=@core.TextAlign::TextStart,
-          ),
-        ],
-        spacing=4.0,
-        align=@views.CrossAlign::Stretch,
+      return ui_empty_note(
+        "形状 #\{shape.id.to_string()} 不含文本",
+        width,
       )
     None =>
-      return @views.column(
-        [
-          @views.text(
-            "选择文本框后可在此逐 run 编辑",
-            role=@views.TextRole::Caption,
-            width~,
-            height=40.0,
-            align=@core.TextAlign::TextStart,
-          ),
-        ],
-        spacing=4.0,
-        align=@views.CrossAlign::Stretch,
-      )
+      return ui_empty_note("选择文本框后可在此逐 run 编辑", width)
   }
   let entries : Array[@moui.View[Msg]] = []
   for paragraph_index in 0..<shape.paragraphs.length() {
@@ -13513,18 +13706,27 @@ fn text_inspector_content(model : Model, width : Double) -> @moui.View[Msg] {
               @views.text(
                 preview,
                 role=@views.TextRole::Body,
-                width=(width - 132.0).max(60.0),
+                width=(width - 138.0).max(50.0),
                 height=22.0,
                 align=@core.TextAlign::TextStart,
                 ellipsis=true,
               ),
-              @views.text(
-                run_format_label(run),
-                role=@views.TextRole::Caption,
-                width=70.0,
-                height=22.0,
-                align=@core.TextAlign::TextEnd,
-              ),
+              if width >= 240.0 {
+                @views.text(
+                  run_format_label(run),
+                  role=@views.TextRole::Caption,
+                  width=70.0,
+                  height=22.0,
+                  align=@core.TextAlign::TextEnd,
+                )
+              } else {
+                @views.text(
+                  "",
+                  role=@views.TextRole::Caption,
+                  width=0.0,
+                  height=0.0,
+                )
+              },
             ],
             spacing=4.0,
             align=@views.CrossAlign::Center,
@@ -13571,7 +13773,7 @@ fn text_inspector_content(model : Model, width : Double) -> @moui.View[Msg] {
         ),
       )
       entries.push(
-        @views.row(
+        @views.wrap(
           [
             action_button("B", ToggleBold, 32.0),
             action_button("I", ToggleItalic, 32.0),
@@ -13583,11 +13785,12 @@ fn text_inspector_content(model : Model, width : Double) -> @moui.View[Msg] {
             action_button("绿", SetTextColor(3), 32.0),
           ],
           spacing=3.0,
-          align=@views.CrossAlign::Center,
+          row_spacing=3.0,
+          width~,
         ),
       )
       entries.push(
-        @views.row(
+        @views.wrap(
           [
             action_button("提交 run", CommitRunDraft, 70.0),
             action_button("取消草稿", CancelRunDraft, 74.0),
@@ -13595,7 +13798,8 @@ fn text_inspector_content(model : Model, width : Double) -> @moui.View[Msg] {
             action_button("居中", SetAlignment(@engine.Center), 52.0),
           ],
           spacing=3.0,
-          align=@views.CrossAlign::Center,
+          row_spacing=3.0,
+          width~,
         ),
       )
     }
@@ -14156,36 +14360,7 @@ fn inspector_header(
   message : Msg,
   width : Double,
 ) -> @moui.View[Msg] {
-  @views.container(
-    @views.row(
-      [
-        @views.text(
-          label,
-          role=@views.TextRole::Overline,
-          width=(width - 68.0).max(50.0),
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-        ),
-        @views.text(
-          if open {
-            "收起 ▸"
-          } else {
-            "展开 ▾"
-          },
-          role=@views.TextRole::Caption,
-          width=60.0,
-          height=24.0,
-          align=@core.TextAlign::TextEnd,
-        ),
-      ],
-      justify=@views.MainAlign::Between,
-      align=@views.CrossAlign::Center,
-    ),
-    width~,
-    height=30.0,
-    background=@core.Color::rgba(r=0.95, g=0.97, b=1.0),
-    padding=4.0,
-  ).on_tap(message)
+  ui_panel_header(label, open, message, width)
 }
 
 ///|
@@ -14266,7 +14441,7 @@ fn slide_inspector(
       [
         @views.scroll_view(
           @views.column(entries, spacing=8.0, align=@views.CrossAlign::Stretch),
-          height=(height - 16.0).max(120.0),
+          height=(height - 24.0).max(120.0),
           width=content_width,
         ),
       ],
@@ -14275,7 +14450,8 @@ fn slide_inspector(
     ),
     width~,
     height~,
-    background=@core.Color::rgba(r=0.91, g=0.94, b=0.97),
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
@@ -14283,12 +14459,13 @@ fn slide_inspector(
 ///|
 fn workspace(
   model : Model,
+  rail_width : Double,
   canvas_width : Double,
   canvas_height : Double,
   inspector_width : Double,
 ) -> @moui.View[Msg] {
   let children : Array[@moui.View[Msg]] = [
-    slide_list(model),
+    slide_list(model, rail_width, canvas_height),
     canvas_area(model, canvas_width, canvas_height),
   ]
   if inspector_width > 0.0 {
@@ -14301,63 +14478,28 @@ fn workspace(
 fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
   let count = document_slide_count(model)
   let shape_label = match model.selected_shape() {
-    Some(shape) =>
-      "形状 #\{shape.id.to_string()} · \{shape_kind_label(shape.kind)}"
-    None => "无形状选择"
+    Some(shape) => "选择：" + shape_kind_label(shape.kind)
+    None => "未选择对象"
   }
   let run_label = match model.selected_run_address() {
     Some((paragraph_index, run_index)) =>
-      "run p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}"
-    None => "run —"
+      "p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}"
+    None => ""
   }
   let items : Array[String] = [
-    "演示：从头播放 F5 / 当前页 Shift+F5",
     "第 \{(model.selected + 1).to_string()}/\{count.to_string()} 页",
-    if model.dirty {
-      "未保存"
+    if run_label == "" {
+      shape_label
     } else {
-      "已保存"
+      shape_label + " · " + run_label
     },
-    shape_label,
-    run_label,
-    "撤销 \{model.undo.length().to_string()} / 重做 \{model.redo.length().to_string()}",
+    ui_save_status_label(model),
     "缩放 \{(model.zoom * 100.0).to_int().to_string()}%",
   ]
-  match model.selected_shape() {
-    Some(shape) =>
-      match shape.chart {
-        Some(chart) =>
-          items.push(
-            "图表 " +
-            chart_kind_label(chart.kind) +
-            (match chart.diagnostic {
-              Some(message) => "（诊断：" + message + "）"
-              None => ""
-            }),
-          )
-        None => ()
-      }
-    None => ()
-  }
-  match model.selected_shape() {
-    Some(shape) =>
-      match shape.table {
-        Some(table) =>
-          items.push(
-            "表格 " +
-            table.rows.to_string() +
-            "×" +
-            table.cols.to_string() +
-            (if table.has_merges() { " · 合并只读" } else { "" }),
-          )
-        None => ()
-      }
-    None => ()
-  }
   match model.selected_table_cell {
     Some((row, col)) =>
       items.push(
-        "单元格 R" + (row + 1).to_string() + "C" + (col + 1).to_string(),
+        "单元格 " + (row + 1).to_string() + ":" + (col + 1).to_string(),
       )
     None => ()
   }
@@ -14365,80 +14507,82 @@ fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
     Some(slide) =>
       if model.preview_active {
         items.push(
-          "动画预览 " +
+          "预览 " +
           (model.preview_step + 1).to_string() +
           "/" +
           slide.animations.length().to_string() +
-          " · 进度 " +
+          " · " +
           (model.preview_progress * 100.0).to_int().to_string() +
           "%",
         )
-      } else {
-        items.push("动画 " + slide.animations.length().to_string())
       }
     None => ()
   }
-  items.push("切换 " + transition_summary(model.current_transition()))
-  items.push(
-    "备注 " + model.current_notes().paragraphs.length().to_string() + " 段",
-  )
   match model.error {
-    Some(message) => items.push("错误：" + message)
-    None => items.push(model.status)
+    Some(message) => items.push("错误：" + ui_truncate_chars(message, 24))
+    None =>
+      if model.status != "" {
+        items.push(ui_truncate_chars(model.status, 28))
+      }
   }
-  if !model.pdf_available_value() {
-    items.push("PDF 导出仅 native")
-  } else if model.pdf_error_value() != None {
-    items.push("PDF 诊断：" + model.pdf_error_value().unwrap_or(""))
-  } else if model.pdf_path_value() != "" {
-    match model.pdf_error_value() {
-      Some(message) => items.push("PDF 错误：" + message)
-      None =>
-        items.push(
-          "PDF " +
-          model.pdf_path_value() +
-          " · " +
-          model.pdf_pages_value().to_string() +
-          " 页 · " +
-          model.pdf_bytes_value().to_string() +
-          " 字节",
-        )
-    }
-  }
-  @views.status_bar(items, width~, height=32.0)
+  @views.status_bar(items, width~, height=ui_status_height())
 }
 
 ///|
 fn sheet_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
   let zoom = model.sheet_zoom()
   let has_sheet = model.sheet_state.workbook is Some(_)
-  @views.container(
-    @views.toolbar(
-      [
-        action_button("打开演示", LoadSheetDemo, 78.0),
-        action_button("编辑", StartCellEdit, 54.0),
-        action_button(
-          "保存",
-          Save,
-          54.0,
-          variant=@views.ButtonVariant::Primary,
-        ),
-        action_button("复制", SheetCopy, 50.0, enabled=has_sheet),
-        action_button("剪切", SheetCut, 50.0, enabled=has_sheet),
-        action_button("粘贴", SheetPaste, 50.0, enabled=has_sheet),
-        action_button("撤销", Undo, 50.0),
-        action_button("重做", Redo, 50.0),
-        action_button("缩小", SheetZoomBy(-0.1), 54.0),
-        action_button("100%", SheetZoomBy(1.0 - zoom), 58.0),
-        action_button("放大", SheetZoomBy(0.1), 54.0),
-      ],
-      width=if width > 24.0 { width - 24.0 } else { width },
-      height=40.0,
+  let narrow = ui_narrow(width)
+  let children : Array[@moui.View[Msg]] = [
+    ui_group_label("表格", 34.0),
+    action_button("加载示例", LoadSheetDemo, 66.0),
+    action_button("保存", Save, 50.0, variant=@views.ButtonVariant::Primary),
+    action_button("撤销", Undo, 46.0),
+    action_button("重做", Redo, 46.0),
+    ui_group_divider(),
+    action_button("复制", SheetCopy, 44.0, enabled=has_sheet),
+    action_button("剪切", SheetCut, 44.0, enabled=has_sheet),
+    action_button("粘贴", SheetPaste, 44.0, enabled=has_sheet),
+    action_button("编辑", StartCellEdit, 50.0, enabled=has_sheet),
+  ]
+  if width >= 1180.0 {
+    children.push(ui_group_divider())
+    children.push(action_button("缩小", SheetZoomBy(-0.1), 46.0))
+    children.push(
+      action_button(
+        (zoom * 100.0).to_int().to_string() + "%",
+        SheetZoomBy(1.0 - zoom),
+        if narrow {
+          50.0
+        } else {
+          58.0
+        },
+      ),
+    )
+    children.push(action_button("放大", SheetZoomBy(0.1), 46.0))
+  }
+  children.push(
+    action_button(
+      if model.ui_details_open {
+        "收起工具"
+      } else {
+        "更多工具"
+      },
+      ToggleUiDetails,
+      if narrow {
+        58.0
+      } else {
+        66.0
+      },
     ),
+  )
+  @views.container(
+    @views.row(children, spacing=6.0, align=@views.CrossAlign::Center),
     width~,
-    height=50.0,
-    background=@core.Color::rgba(r=0.97, g=0.98, b=0.99),
-    padding=8.0,
+    height=ui_toolbar_height(),
+    background=ui_surface(),
+    border=Some(ui_border_style()),
+    padding=6.0,
   )
 }
 
@@ -14449,49 +14593,57 @@ fn formula_bar(model : Model, width : Double) -> @moui.View[Msg] {
     Some(cell) => cell.formatted_display
     None => ""
   }
-  let field_width = (width - 272.0).max(280.0)
-  @views.container(
-    @views.row(
-      [
-        @views.text(
-          "fx",
-          role=@views.TextRole::Overline,
-          width=28.0,
-          height=28.0,
-          align=@core.TextAlign::TextCenter,
-        ).foreground(@core.Color::rgba(r=0.20, g=0.42, b=0.72)),
-        @views.text(
-          address,
-          role=@views.TextRole::Caption,
-          width=78.0,
-          height=28.0,
-          align=@core.TextAlign::TextStart,
-        ).foreground(@core.Color::rgba(r=0.12, g=0.15, b=0.20)),
-        @views.text_field(
-          model.sheet_formula_draft(),
-          on_input=text => FormulaDraftChanged(text),
-          on_submit=Some(CommitFormula),
-          key="mooffice-sheet-formula-bar",
-          placeholder="输入值或以 = 开头的公式",
-          variant=@views.TextFieldVariant::Outline,
-          width=field_width,
-          height=30.0,
-        ),
-        @views.text(
-          "显示 " + value,
-          role=@views.TextRole::Caption,
-          width=142.0,
-          height=26.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.36, g=0.42, b=0.50)),
-      ],
-      spacing=8.0,
-      align=@views.CrossAlign::Center,
+  let show_result = width >= 1180.0
+  let field_width = if show_result {
+    (width - 390.0).max(220.0)
+  } else {
+    (width - 190.0).max(220.0)
+  }
+  let children : Array[@moui.View[Msg]] = [
+    @views.text(
+      "fx",
+      role=@views.TextRole::Overline,
+      width=24.0,
+      height=28.0,
+      align=@core.TextAlign::TextCenter,
+    ).foreground(ui_accent()),
+    @views.text(
+      address,
+      role=@views.TextRole::Caption,
+      width=72.0,
+      height=28.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(ui_text()),
+    @views.text_field(
+      model.sheet_formula_draft(),
+      on_input=text => FormulaDraftChanged(text),
+      on_submit=Some(CommitFormula),
+      key="mooffice-sheet-formula-bar",
+      placeholder="输入值或以 = 开头的公式",
+      variant=@views.TextFieldVariant::Outline,
+      width=field_width,
+      height=32.0,
     ),
+  ]
+  if show_result {
+    children.push(
+      @views.text(
+        "结果 " + value,
+        role=@views.TextRole::Caption,
+        width=150.0,
+        height=26.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ).foreground(ui_text_muted()),
+    )
+  }
+  @views.container(
+    @views.row(children, spacing=8.0, align=@views.CrossAlign::Center),
     width~,
-    height=44.0,
-    background=@core.Color::rgba(r=0.94, g=0.97, b=1.0),
+    height=ui_toolbar_height(),
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
     padding=6.0,
   )
 }
@@ -14560,127 +14712,147 @@ fn sheet_format_bar(model : Model, width : Double) -> @moui.View[Msg] {
     None => None
   }
   let mixed = sheet_range_style_mixed(model.sheet_state)
-  let number_format_mixed = model.sheet_number_format_mixed()
-  let number_format_label = if number_format_mixed {
-    "混合"
-  } else {
-    model.sheet_number_format().label()
-  }
   let active_label = sheet_style_label(style)
   let label = if mixed {
-    "样式 混合（活动单元格：" +
-    active_label +
-    "） · 数字 " +
-    number_format_label
+    "混合样式 · 活动格 " + active_label
   } else {
-    "样式 " + active_label + " · 数字 " + number_format_label
+    active_label
+  }
+  let show_all = width >= 1100.0
+  let children : Array[@moui.View[Msg]] = [
+    ui_group_label("格式", 34.0),
+    sheet_number_format_picker(model),
+    format_button("B", SheetFormat(Bold(!bold)), 32.0, bold),
+    format_button("I", SheetFormat(Italic(!italic)), 32.0, italic),
+    format_button(
+      "10",
+      SheetFormat(FontSize(10.0)),
+      32.0,
+      font_size == Some(10.0),
+    ),
+    format_button(
+      "12",
+      SheetFormat(FontSize(12.0)),
+      32.0,
+      font_size == Some(12.0),
+    ),
+  ]
+  if show_all {
+    children.push(
+      format_button(
+        "14",
+        SheetFormat(FontSize(14.0)),
+        32.0,
+        font_size == Some(14.0),
+      ),
+    )
+    children.push(
+      format_button(
+        "16",
+        SheetFormat(FontSize(16.0)),
+        32.0,
+        font_size == Some(16.0),
+      ),
+    )
+  }
+  children.push(
+    format_button(
+      "字黑",
+      SheetFormat(FontColor("1F1F1F")),
+      40.0,
+      font_color == Some("1F1F1F"),
+    ),
+  )
+  children.push(
+    format_button(
+      "字红",
+      SheetFormat(FontColor("C00000")),
+      40.0,
+      font_color == Some("C00000"),
+    ),
+  )
+  children.push(
+    format_button(
+      "字蓝",
+      SheetFormat(FontColor("1F4E79")),
+      40.0,
+      font_color == Some("1F4E79"),
+    ),
+  )
+  if show_all {
+    children.push(
+      format_button(
+        "填白",
+        SheetFormat(FillColor("FFFFFF")),
+        40.0,
+        fill_color == Some("FFFFFF"),
+      ),
+    )
+    children.push(
+      format_button(
+        "填黄",
+        SheetFormat(FillColor("FFF2CC")),
+        40.0,
+        fill_color == Some("FFF2CC"),
+      ),
+    )
+    children.push(
+      format_button(
+        "填蓝",
+        SheetFormat(FillColor("DDEBF7")),
+        40.0,
+        fill_color == Some("DDEBF7"),
+      ),
+    )
+  }
+  children.push(
+    format_button(
+      "左",
+      SheetFormat(HorizontalAlign("left")),
+      32.0,
+      align == Some("left"),
+    ),
+  )
+  children.push(
+    format_button(
+      "中",
+      SheetFormat(HorizontalAlign("center")),
+      32.0,
+      align == Some("center"),
+    ),
+  )
+  children.push(
+    format_button(
+      "右",
+      SheetFormat(HorizontalAlign("right")),
+      32.0,
+      align == Some("right"),
+    ),
+  )
+  if width >= 900.0 {
+    children.push(
+      @views.text(
+        if width >= 1400.0 {
+          label
+        } else {
+          ui_truncate_chars(label, 24)
+        },
+        role=@views.TextRole::Caption,
+        width=(width - 900.0).max(80.0),
+        height=26.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ).foreground(ui_text_muted()),
+    )
   }
   @views.container(
-    @views.row(
-      [
-        @views.text(
-          "格式",
-          role=@views.TextRole::Overline,
-          width=34.0,
-          height=28.0,
-          align=@core.TextAlign::TextStart,
-        ),
-        sheet_number_format_picker(model),
-        format_button("B", SheetFormat(Bold(!bold)), 32.0, bold),
-        format_button("I", SheetFormat(Italic(!italic)), 32.0, italic),
-        format_button(
-          "10",
-          SheetFormat(FontSize(10.0)),
-          36.0,
-          font_size == Some(10.0),
-        ),
-        format_button(
-          "12",
-          SheetFormat(FontSize(12.0)),
-          36.0,
-          font_size == Some(12.0),
-        ),
-        format_button(
-          "14",
-          SheetFormat(FontSize(14.0)),
-          36.0,
-          font_size == Some(14.0),
-        ),
-        format_button(
-          "16",
-          SheetFormat(FontSize(16.0)),
-          36.0,
-          font_size == Some(16.0),
-        ),
-        format_button(
-          "字黑",
-          SheetFormat(FontColor("1F1F1F")),
-          42.0,
-          font_color == Some("1F1F1F"),
-        ),
-        format_button(
-          "字红",
-          SheetFormat(FontColor("C00000")),
-          42.0,
-          font_color == Some("C00000"),
-        ),
-        format_button(
-          "字蓝",
-          SheetFormat(FontColor("1F4E79")),
-          42.0,
-          font_color == Some("1F4E79"),
-        ),
-        format_button(
-          "填白",
-          SheetFormat(FillColor("FFFFFF")),
-          42.0,
-          fill_color == Some("FFFFFF"),
-        ),
-        format_button(
-          "填黄",
-          SheetFormat(FillColor("FFF2CC")),
-          42.0,
-          fill_color == Some("FFF2CC"),
-        ),
-        format_button(
-          "填蓝",
-          SheetFormat(FillColor("DDEBF7")),
-          42.0,
-          fill_color == Some("DDEBF7"),
-        ),
-        format_button(
-          "左",
-          SheetFormat(HorizontalAlign("left")),
-          34.0,
-          align == Some("left"),
-        ),
-        format_button(
-          "中",
-          SheetFormat(HorizontalAlign("center")),
-          34.0,
-          align == Some("center"),
-        ),
-        format_button(
-          "右",
-          SheetFormat(HorizontalAlign("right")),
-          34.0,
-          align == Some("right"),
-        ),
-        @views.text(
-          label,
-          role=@views.TextRole::Caption,
-          width=if width > 1320.0 { width - 1150.0 } else { 160.0 },
-          height=26.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ),
-      ],
-      spacing=4.0,
-      align=@views.CrossAlign::Center,
-    ).disabled(disabled=!has_sheet),
+    @views.row(children, spacing=4.0, align=@views.CrossAlign::Center).disabled(
+      disabled=!has_sheet,
+    ),
     width~,
-    height=44.0,
-    background=@core.Color::rgba(r=1.0, g=0.98, b=0.92),
+    height=ui_format_bar_height(),
+    background=ui_surface(),
+    border=Some(ui_border_style()),
     padding=6.0,
   )
 }
@@ -14707,12 +14879,12 @@ fn sheet_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
     @views.row(
       [
         @views.text(
-          "M3",
+          "图表与视图",
           role=@views.TextRole::Overline,
-          width=28.0,
+          width=70.0,
           height=26.0,
           align=@core.TextAlign::TextStart,
-        ).foreground(@core.Color::rgba(r=0.24, g=0.42, b=0.70)),
+        ).foreground(ui_text_muted()),
         action_button(
           "插入柱状",
           SheetInsertChart(@xlsx_engine.MoSheetChartCol),
@@ -14769,21 +14941,26 @@ fn sheet_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
           88.0,
           enabled=has_sheet,
         ),
-        @views.text(
-          chart_label + " · " + cf_label + " · " + freeze.label(),
-          role=@views.TextRole::Caption,
-          width=if width > 980.0 { width - 760.0 } else { 180.0 },
-          height=26.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.36, g=0.42, b=0.50)),
+        if width >= 980.0 {
+          @views.text(
+            chart_label + " · " + cf_label + " · " + freeze.label(),
+            role=@views.TextRole::Caption,
+            width=(width - 780.0).max(120.0),
+            height=26.0,
+            align=@core.TextAlign::TextStart,
+            ellipsis=true,
+          ).foreground(ui_text_muted())
+        } else {
+          @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
+        },
       ],
       spacing=4.0,
       align=@views.CrossAlign::Center,
     ),
     width~,
     height=44.0,
-    background=@core.Color::rgba(r=0.95, g=0.97, b=1.0),
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
     padding=6.0,
   )
 }
@@ -14800,12 +14977,12 @@ fn sheet_m4_bar(model : Model, width : Double) -> @moui.View[Msg] {
     @views.row(
       [
         @views.text(
-          "M4",
+          "结构",
           role=@views.TextRole::Overline,
-          width=28.0,
+          width=40.0,
           height=26.0,
           align=@core.TextAlign::TextStart,
-        ).foreground(@core.Color::rgba(r=0.18, g=0.48, b=0.42)),
+        ).foreground(ui_text_muted()),
         action_button(
           "合并单元格",
           SheetMergeCells,
@@ -14838,31 +15015,37 @@ fn sheet_m4_bar(model : Model, width : Double) -> @moui.View[Msg] {
           76.0,
           enabled=has_sheet,
         ),
-        @views.text(
-          summary,
-          role=@views.TextRole::Caption,
-          width=if width > 980.0 { width - 760.0 } else { 180.0 },
-          height=26.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.24, g=0.42, b=0.36)),
+        if width >= 900.0 {
+          @views.text(
+            summary,
+            role=@views.TextRole::Caption,
+            width=(width - 640.0).max(120.0),
+            height=26.0,
+            align=@core.TextAlign::TextStart,
+            ellipsis=true,
+          ).foreground(ui_text_muted())
+        } else {
+          @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
+        },
       ],
       spacing=4.0,
       align=@views.CrossAlign::Center,
     ),
     width~,
     height=44.0,
-    background=@core.Color::rgba(r=0.91, g=0.98, b=0.94),
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
     padding=6.0,
   )
 }
 
 ///|
-fn sheet_cf_panel(model : Model) -> @moui.View[Msg] {
+fn sheet_cf_panel(model : Model, width : Double) -> @moui.View[Msg] {
+  let inner_width = (width - 12.0).max(200.0)
   @views.container(
     @views.column(
       [
-        @views.row(
+        @views.wrap(
           [
             @views.text(
               "条件格式",
@@ -14936,10 +15119,11 @@ fn sheet_cf_panel(model : Model) -> @moui.View[Msg] {
               height=28.0,
             ),
           ],
+          width=inner_width,
           spacing=4.0,
-          align=@views.CrossAlign::Center,
+          row_spacing=4.0,
         ),
-        @views.row(
+        @views.wrap(
           [
             action_button("数据条", SheetApplyDataBar, 56.0),
             action_button("红-黄-绿", SheetApplyColorScale, 64.0),
@@ -14965,34 +15149,48 @@ fn sheet_cf_panel(model : Model) -> @moui.View[Msg] {
               44.0,
             ),
             action_button("清除", SheetClearConditionalFormats, 50.0),
-            @views.text(
-              "新规则按上游顺序追加；清除会移除所选范围覆盖的规则",
-              role=@views.TextRole::Caption,
-              width=310.0,
-              height=24.0,
-              align=@core.TextAlign::TextStart,
-              ellipsis=true,
-            ).foreground(@core.Color::rgba(r=0.52, g=0.34, b=0.12)),
+            if width >= 1000.0 {
+              @views.text(
+                "新规则按上游顺序追加；清除会移除所选范围覆盖的规则",
+                role=@views.TextRole::Caption,
+                width=(inner_width - 460.0).max(120.0),
+                height=24.0,
+                align=@core.TextAlign::TextStart,
+                wrap=true,
+              ).foreground(ui_text_muted())
+            } else {
+              @views.text(
+                "",
+                role=@views.TextRole::Caption,
+                width=0.0,
+                height=0.0,
+              )
+            },
           ],
+          width=inner_width,
           spacing=4.0,
-          align=@views.CrossAlign::Center,
+          row_spacing=4.0,
         ),
       ],
       spacing=2.0,
       align=@views.CrossAlign::Stretch,
     ),
-    background=@core.Color::rgba(r=1.0, g=0.98, b=0.90),
+    width~,
+    background=ui_surface_alt(),
+    corner_radius=6.0,
+    border=Some(ui_border_style()),
     padding=6.0,
   )
 }
 
 ///|
-fn sheet_freeze_panel(model : Model) -> @moui.View[Msg] {
+fn sheet_freeze_panel(model : Model, width : Double) -> @moui.View[Msg] {
   let freeze = model.sheet_freeze_panes()
+  let inner_width = (width - 12.0).max(200.0)
   @views.container(
     @views.column(
       [
-        @views.row(
+        @views.wrap(
           [
             @views.text(
               "冻结窗格",
@@ -15011,8 +15209,9 @@ fn sheet_freeze_panel(model : Model) -> @moui.View[Msg] {
               enabled=freeze.is_frozen(),
             ),
           ],
+          width=inner_width,
           spacing=4.0,
-          align=@views.CrossAlign::Center,
+          row_spacing=4.0,
         ),
         @views.text(
           freeze.label() +
@@ -15027,39 +15226,68 @@ fn sheet_freeze_panel(model : Model) -> @moui.View[Msg] {
             ""
           }),
           role=@views.TextRole::Caption,
-          width=520.0,
+          width=inner_width,
           height=24.0,
           align=@core.TextAlign::TextStart,
-          ellipsis=true,
+          wrap=true,
         ).foreground(@core.Color::rgba(r=0.36, g=0.42, b=0.50)),
       ],
       spacing=2.0,
       align=@views.CrossAlign::Stretch,
     ),
-    background=@core.Color::rgba(r=0.93, g=0.97, b=1.0),
+    width~,
+    background=ui_surface_alt(),
+    corner_radius=6.0,
+    border=Some(ui_border_style()),
     padding=6.0,
   )
 }
 
 ///|
-fn sheet_m3_panel(model : Model) -> @moui.View[Msg] {
-  let children : Array[@moui.View[Msg]] = []
-  if model.sheet_cf_panel_open() {
-    children.push(sheet_cf_panel(model))
+fn sheet_m3_panel(model : Model, width : Double) -> @moui.View[Msg] {
+  let content_width = (width - 8.0).max(200.0)
+  let cf_open = model.sheet_cf_panel_open()
+  let freeze_open = model.sheet_freeze_panel_open()
+  let panel_count = (if cf_open { 1 } else { 0 }) +
+    (if freeze_open { 1 } else { 0 })
+  let panel_width = if ui_compact(width) || panel_count <= 1 {
+    content_width
+  } else {
+    ((content_width - 8.0 * (panel_count - 1).to_double()) /
+    panel_count.to_double()).max(360.0)
   }
-  if model.sheet_freeze_panel_open() {
-    children.push(sheet_freeze_panel(model))
+  let children : Array[@moui.View[Msg]] = []
+  if cf_open {
+    children.push(sheet_cf_panel(model, panel_width))
+  }
+  if freeze_open {
+    children.push(sheet_freeze_panel(model, panel_width))
+  }
+  let content = if ui_compact(width) {
+    @views.scroll_view(
+      @views.column(children, spacing=6.0, align=@views.CrossAlign::Stretch),
+      width=content_width,
+      height=80.0,
+    )
+  } else {
+    @views.row(children, spacing=8.0, align=@views.CrossAlign::Start)
   }
   @views.container(
-    @views.row(children, spacing=8.0, align=@views.CrossAlign::Start),
+    content,
+    width~,
     height=92.0,
-    background=@core.Color::rgba(r=0.97, g=0.98, b=0.99),
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
     padding=4.0,
   )
 }
 
 ///|
-fn sheet_validation_panel(model : Model) -> @moui.View[Msg] {
+fn sheet_validation_panel(
+  model : Model,
+  panel_width : Double,
+) -> @moui.View[Msg] {
+  let inner_width = (panel_width - 32.0).max(120.0)
   let selected = model.sheet_selected_validation()
   let current_label = match selected {
     Some(rule) => rule.summary()
@@ -15069,22 +15297,22 @@ fn sheet_validation_panel(model : Model) -> @moui.View[Msg] {
     @views.text(
       "数据验证",
       role=@views.TextRole::Overline,
-      width=260.0,
+      width=inner_width,
       height=24.0,
       align=@core.TextAlign::TextStart,
     ),
     @views.text(
       current_label,
       role=@views.TextRole::Caption,
-      width=260.0,
+      width=inner_width,
       height=40.0,
       align=@core.TextAlign::TextStart,
-      ellipsis=true,
+      wrap=true,
     ).foreground(@core.Color::rgba(r=0.12, g=0.30, b=0.44)),
     @views.text(
       "列表项（逗号分隔）",
       role=@views.TextRole::Caption,
-      width=260.0,
+      width=inner_width,
       height=22.0,
       align=@core.TextAlign::TextStart,
     ),
@@ -15094,10 +15322,10 @@ fn sheet_validation_panel(model : Model) -> @moui.View[Msg] {
       key="mooffice-sheet-validation-items",
       placeholder="未开始, 进行中, 已完成",
       variant=@views.TextFieldVariant::Outline,
-      width=260.0,
+      width=inner_width,
       height=30.0,
     ),
-    @views.row(
+    @views.wrap(
       [
         action_button(
           "允许空值：" +
@@ -15108,21 +15336,22 @@ fn sheet_validation_panel(model : Model) -> @moui.View[Msg] {
         action_button("应用", SheetApplyListValidation, 50.0),
         action_button("清除", SheetClearListValidation, 50.0),
       ],
+      width=inner_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
     @views.text(
       "仅支持 List + inline items；范围/命名 list 保留为只读 Unsupported。",
       role=@views.TextRole::Caption,
-      width=260.0,
+      width=inner_width,
       height=34.0,
       align=@core.TextAlign::TextStart,
-      ellipsis=true,
+      wrap=true,
     ).foreground(@core.Color::rgba(r=0.52, g=0.34, b=0.12)),
     @views.text(
       "工作表规则 " + model.sheet_validation_count().to_string() + " 条",
       role=@views.TextRole::Caption,
-      width=260.0,
+      width=inner_width,
       height=22.0,
       align=@core.TextAlign::TextStart,
     ),
@@ -15135,10 +15364,10 @@ fn sheet_validation_panel(model : Model) -> @moui.View[Msg] {
         rule.kind.label() +
         (if rule.is_list() { " · " + rule.items.join("/") } else { "" }),
         role=@views.TextRole::Caption,
-        width=260.0,
+        width=inner_width,
         height=24.0,
         align=@core.TextAlign::TextStart,
-        ellipsis=true,
+        wrap=true,
       ).foreground(
         if rule.is_list() {
           @core.Color::rgba(r=0.20, g=0.38, b=0.54)
@@ -15150,14 +15379,17 @@ fn sheet_validation_panel(model : Model) -> @moui.View[Msg] {
   }
   @views.container(
     @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
-    width=284.0,
-    background=@core.Color::rgba(r=0.93, g=0.98, b=0.97),
+    width=(panel_width - 16.0).max(140.0),
+    background=ui_surface(),
+    corner_radius=6.0,
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
 
 ///|
-fn sheet_comment_panel(model : Model) -> @moui.View[Msg] {
+fn sheet_comment_panel(model : Model, panel_width : Double) -> @moui.View[Msg] {
+  let inner_width = (panel_width - 32.0).max(120.0)
   let selected = model.sheet_selected_comment()
   let has_comment = selected is Some(_)
   let current_label = match selected {
@@ -15176,22 +15408,22 @@ fn sheet_comment_panel(model : Model) -> @moui.View[Msg] {
     @views.text(
       "批注",
       role=@views.TextRole::Overline,
-      width=260.0,
+      width=inner_width,
       height=24.0,
       align=@core.TextAlign::TextStart,
     ),
     @views.text(
       current_label,
       role=@views.TextRole::Caption,
-      width=260.0,
+      width=inner_width,
       height=24.0,
       align=@core.TextAlign::TextStart,
-      ellipsis=true,
+      wrap=true,
     ).foreground(@core.Color::rgba(r=0.52, g=0.16, b=0.18)),
     @views.text(
       "作者",
       role=@views.TextRole::Caption,
-      width=260.0,
+      width=inner_width,
       height=22.0,
       align=@core.TextAlign::TextStart,
     ),
@@ -15201,13 +15433,13 @@ fn sheet_comment_panel(model : Model) -> @moui.View[Msg] {
       key="mooffice-sheet-comment-author",
       placeholder="wzzc-dev",
       variant=@views.TextFieldVariant::Outline,
-      width=260.0,
+      width=inner_width,
       height=30.0,
     ),
     @views.text(
       "纯文本（保留换行）",
       role=@views.TextRole::Caption,
-      width=260.0,
+      width=inner_width,
       height=22.0,
       align=@core.TextAlign::TextStart,
     ),
@@ -15217,7 +15449,7 @@ fn sheet_comment_panel(model : Model) -> @moui.View[Msg] {
       placeholder="输入批注文本",
       lines=3,
       variant=@views.TextFieldVariant::Outline,
-      width=260.0,
+      width=inner_width,
       line_height=24.0,
     ),
     @views.row(
@@ -15232,15 +15464,15 @@ fn sheet_comment_panel(model : Model) -> @moui.View[Msg] {
     @views.text(
       "不支持回复/线程、富文本、图片、@提醒或作者管理。",
       role=@views.TextRole::Caption,
-      width=260.0,
+      width=inner_width,
       height=24.0,
       align=@core.TextAlign::TextStart,
-      ellipsis=true,
+      wrap=true,
     ).foreground(@core.Color::rgba(r=0.52, g=0.34, b=0.12)),
     @views.text(
       "工作表批注 " + model.sheet_comment_count().to_string() + " 条",
       role=@views.TextRole::Caption,
-      width=260.0,
+      width=inner_width,
       height=22.0,
       align=@core.TextAlign::TextStart,
     ),
@@ -15254,10 +15486,10 @@ fn sheet_comment_panel(model : Model) -> @moui.View[Msg] {
         " · " +
         comment.preview(),
         role=@views.TextRole::Caption,
-        width=260.0,
+        width=inner_width,
         height=24.0,
         align=@core.TextAlign::TextStart,
-        ellipsis=true,
+        wrap=true,
       ).foreground(
         if comment.has_diagnostic() {
           @core.Color::rgba(r=0.68, g=0.30, b=0.16)
@@ -15269,49 +15501,101 @@ fn sheet_comment_panel(model : Model) -> @moui.View[Msg] {
   }
   @views.container(
     @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
-    width=284.0,
-    background=@core.Color::rgba(r=1.0, g=0.94, b=0.94),
+    width=(panel_width - 16.0).max(140.0),
+    background=ui_surface(),
+    corner_radius=6.0,
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
 
 ///|
-fn sheet_m4_right_panel(model : Model) -> @moui.View[Msg] {
+fn sheet_m4_right_panel(
+  model : Model,
+  panel_width : Double,
+  panel_height : Double,
+) -> @moui.View[Msg] {
   let children : Array[@moui.View[Msg]] = []
   if model.sheet_validation_panel_open() {
-    children.push(sheet_validation_panel(model))
+    children.push(sheet_validation_panel(model, panel_width))
   }
   if model.sheet_comment_panel_open() {
-    children.push(sheet_comment_panel(model))
+    children.push(sheet_comment_panel(model, panel_width))
   }
   @views.container(
-    @views.column(children, spacing=8.0, align=@views.CrossAlign::Stretch),
-    width=300.0,
-    background=@core.Color::rgba(r=0.93, g=0.95, b=0.97),
+    @views.scroll_view(
+      @views.column(children, spacing=8.0, align=@views.CrossAlign::Stretch),
+      width=(panel_width - 16.0).max(120.0),
+      height=(panel_height - 16.0).max(100.0),
+    ),
+    width=panel_width,
+    height=panel_height,
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
 
 ///|
-fn sheet_rail(model : Model) -> @moui.View[Msg] {
+fn sheet_rail(
+  model : Model,
+  rail_width : Double,
+  rail_height : Double,
+) -> @moui.View[Msg] {
   let names = model.sheet_names()
   let has_sheet = model.sheet_state.workbook is Some(_)
+  let inner_width = (rail_width - 24.0).max(80.0)
+  let compact = rail_width < 160.0
   let children : Array[@moui.View[Msg]] = [
     @views.text(
       "工作表",
       role=@views.TextRole::Overline,
-      width=156.0,
+      width=inner_width,
       height=24.0,
       align=@core.TextAlign::TextStart,
     ),
     @views.row(
       [
-        action_button("＋ 新增", SheetAddSheet, 62.0, enabled=has_sheet),
-        action_button("改名", StartSheetRename, 48.0, enabled=has_sheet),
         action_button(
-          "删除",
+          if compact {
+            "＋"
+          } else {
+            "＋ 新增"
+          },
+          SheetAddSheet,
+          if compact {
+            32.0
+          } else {
+            62.0
+          },
+          enabled=has_sheet,
+        ),
+        action_button(
+          if compact {
+            "改"
+          } else {
+            "改名"
+          },
+          StartSheetRename,
+          if compact {
+            32.0
+          } else {
+            48.0
+          },
+          enabled=has_sheet,
+        ),
+        action_button(
+          if compact {
+            "删"
+          } else {
+            "删除"
+          },
           SheetDeleteSheet,
-          52.0,
+          if compact {
+            34.0
+          } else {
+            52.0
+          },
           enabled=has_sheet && names.length() > 1,
         ),
       ],
@@ -15329,15 +15613,15 @@ fn sheet_rail(model : Model) -> @moui.View[Msg] {
         key="mooffice-sheet-rename",
         placeholder="新工作表名",
         variant=@views.TextFieldVariant::Outline,
-        width=156.0,
+        width=inner_width,
         height=30.0,
       ),
     )
     children.push(
       @views.row(
         [
-          action_button("确认", CommitSheetRename, 62.0, enabled=has_sheet),
-          action_button("取消", CancelSheetRename, 52.0),
+          action_button("确认", CommitSheetRename, 54.0, enabled=has_sheet),
+          action_button("取消", CancelSheetRename, 48.0),
         ],
         spacing=4.0,
         align=@views.CrossAlign::Center,
@@ -15351,43 +15635,43 @@ fn sheet_rail(model : Model) -> @moui.View[Msg] {
         @views.text(
           "\{(index + 1).to_string()}. " + names[index],
           role=@views.TextRole::Body,
-          width=144.0,
+          width=(inner_width - 12.0).max(60.0),
           height=28.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
-        ).foreground(
+        ).foreground(if selected { ui_accent() } else { ui_text() }),
+        width=inner_width,
+        height=34.0,
+        background=if selected { ui_selected() } else { ui_surface() },
+        corner_radius=6.0,
+        border=Some(
           if selected {
-            @core.Color::white()
+            ui_colored_border_style(ui_accent())
           } else {
-            @core.Color::rgba(r=0.16, g=0.20, b=0.27)
+            ui_border_style()
           },
         ),
-        width=156.0,
-        height=34.0,
-        background=if selected {
-          @core.Color::rgba(r=0.10, g=0.48, b=0.91)
-        } else {
-          @core.Color::rgba(r=0.93, g=0.95, b=0.98)
-        },
         padding=4.0,
       ).on_tap(SelectSheet(index)),
     )
   }
   if names.length() == 0 {
     children.push(
-      @views.text(
-        "未加载工作簿",
-        role=@views.TextRole::Caption,
-        width=156.0,
-        height=26.0,
-        align=@core.TextAlign::TextStart,
+      ui_empty_note(
+        "未加载工作簿，点击“加载示例”开始", inner_width,
       ),
     )
   }
   @views.container(
-    @views.column(children, spacing=5.0, align=@views.CrossAlign::Stretch),
-    width=180.0,
-    background=@core.Color::rgba(r=0.91, g=0.94, b=0.97),
+    @views.scroll_view(
+      @views.column(children, spacing=8.0, align=@views.CrossAlign::Stretch),
+      width=inner_width,
+      height=(rail_height - 16.0).max(100.0),
+    ),
+    width=rail_width,
+    height=rail_height,
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
@@ -15398,7 +15682,7 @@ fn draw_sheet_canvas(
   model : Model,
   frame : @core.Rect,
 ) -> Unit {
-  @views.fill_rect(ctx, frame, @core.Color::rgba(r=0.86, g=0.89, b=0.93))
+  @views.fill_rect(ctx, frame, ui_bg())
   match model.sheet_state.workbook {
     Some(workbook) => {
       let viewport = @sheet_renderer.GridViewport::new(
@@ -15554,15 +15838,17 @@ fn sheet_canvas_area(
 ///|
 fn sheet_workspace(
   model : Model,
+  rail_width : Double,
   canvas_width : Double,
   canvas_height : Double,
+  right_panel_width : Double,
 ) -> @moui.View[Msg] {
   let children : Array[@moui.View[Msg]] = [
-    sheet_rail(model),
+    sheet_rail(model, rail_width, canvas_height),
     sheet_canvas_area(model, canvas_width, canvas_height),
   ]
   if model.sheet_validation_panel_open() || model.sheet_comment_panel_open() {
-    children.push(sheet_m4_right_panel(model))
+    children.push(sheet_m4_right_panel(model, right_panel_width, canvas_height))
   }
   @views.row(children, spacing=0.0, align=@views.CrossAlign::Stretch)
 }
@@ -15580,107 +15866,159 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
   let size = model.sheet_selection_size()
   let selection_label = if address == model.selected_cell().ref_name() {
     "单元格 " + address
+  } else if ui_narrow(width) {
+    "范围 " +
+    address.replace_all(old="已选择范围 ", new="") +
+    " · " +
+    size
   } else {
     "范围 " + address + " · " + size
   }
-  let charts = model.sheet_charts()
-  let diagnostics = model.sheet_chart_diagnostic_count()
-  let m3_summary = "图表 " +
-    charts.length().to_string() +
-    (if diagnostics > 0 { " / 诊断 " + diagnostics.to_string() } else { "" }) +
-    " · 条件格式 " +
-    model.sheet_conditional_formats().length().to_string() +
-    " · " +
-    model.sheet_freeze_panes().label()
-  let selected_validation = match model.sheet_selected_validation() {
-    Some(rule) =>
-      "验证 " +
-      rule.range_address() +
-      " " +
-      rule.kind.label() +
-      (if rule.is_list() { " " + rule.items.join("/") } else { "" })
-    None => "验证 无"
-  }
-  let selected_comment = match model.sheet_selected_comment() {
-    Some(comment) => "批注 " + comment.anchor_ref() + " " + comment.author
-    None => "批注 无"
-  }
+  let freeze = model.sheet_freeze_panes()
   let items : Array[String] = [
-    "MoSheet · \{sheet_name} (\{(active + 1).to_string()}/\{names.length().to_string()})",
-    selection_label,
-    m3_summary,
-    model.sheet_m4_summary(),
-    model.sheet_m5_summary(),
-    selected_validation + " · " + selected_comment,
-    if model.is_dirty() {
-      "未保存"
-    } else {
-      "已保存"
-    },
-    model.sheet_recalc_message(),
-    "撤销 \{model.undo_length().to_string()} / 重做 \{model.redo_length().to_string()}",
+    ui_truncate_chars(sheet_name, 18) +
+    " · " +
+    (active + 1).to_string() +
+    "/" +
+    names.length().to_string(),
+    ui_truncate_chars(selection_label, 30),
+    ui_save_status_label(model),
     "缩放 \{(model.sheet_zoom() * 100.0).to_int().to_string()}%",
-    if model.sheet_has_system_clipboard() {
-      "剪贴板 系统 TSV + 应用内矩阵"
-    } else {
-      "剪贴板 仅应用内"
-    },
   ]
-  match model.sheet_used_range() {
-    Some(range) =>
-      if !range.empty {
-        items.push("使用范围 " + range.address())
-      }
-    None => ()
+  if width >= 1100.0 {
+    items.push(ui_truncate_chars(model.sheet_m5_summary(), 32))
+  } else {
+    let compact = if width < 900.0 {
+      sheet_m5_tiny_summary(model)
+    } else {
+      sheet_m5_compact_summary(model)
+    }
+    if compact != "" {
+      items.push(ui_truncate_chars(compact, 14))
+    }
+  }
+  if freeze.is_frozen() {
+    items.push("冻结 " + ui_truncate_chars(freeze.label(), 20))
+  }
+  if width >= 1000.0 {
+    match model.sheet_used_range() {
+      Some(range) =>
+        if !range.empty {
+          items.push("使用范围 " + range.address())
+        }
+      None => ()
+    }
   }
   match model.sheet_state.error {
-    Some(message) => items.push("错误：" + message)
-    None => items.push(model.sheet_state.status)
+    Some(message) => items.push("错误：" + ui_truncate_chars(message, 24))
+    None =>
+      if model.sheet_state.status != "" {
+        items.push(
+          ui_truncate_chars(
+            model.sheet_state.status,
+            if width < 900.0 {
+              12
+            } else {
+              28
+            },
+          ),
+        )
+      }
   }
-  @views.status_bar(items, width~, height=32.0)
+  @views.status_bar(items, width~, height=ui_status_height())
+}
+
+///|
+fn sheet_m5_panel_height(model : Model, width : Double) -> Double {
+  let count = (if model.sheet_m5_find_open() { 1 } else { 0 }) +
+    (if model.sheet_m5_sort_open() { 1 } else { 0 }) +
+    (if model.sheet_m5_filter_open() { 1 } else { 0 })
+  if count == 0 {
+    0.0
+  } else if ui_narrow(width) {
+    count.to_double() * 80.0 + (count - 1).to_double() * 3.0 + 8.0
+  } else {
+    count.to_double() * 44.0
+  }
+}
+
+///|
+fn sheet_m5_compact_summary(model : Model) -> String {
+  let m5 = model.sheet_state.m5
+  let parts : Array[String] = []
+  if m5.find_count > 0 {
+    parts.push("查找 " + m5.find_count.to_string())
+  }
+  if m5.sort_status != "排序未执行" {
+    parts.push("排序已执行")
+  }
+  if m5.filter_state.active {
+    parts.push(
+      "筛选 隐藏 " +
+      m5.filter_state.hidden_rows.length().to_string() +
+      " 行",
+    )
+  }
+  parts.join(" · ")
+}
+
+///|
+/// Keeps the 720 DIP status bar scannable: one CJK glyph plus a count per
+/// active view feature instead of the full sentence shown at wider sizes.
+fn sheet_m5_tiny_summary(model : Model) -> String {
+  let m5 = model.sheet_state.m5
+  let parts : Array[String] = []
+  if m5.find_count > 0 {
+    parts.push("查" + m5.find_count.to_string())
+  }
+  if m5.sort_status != "排序未执行" {
+    parts.push("排✓")
+  }
+  if m5.filter_state.active {
+    parts.push("筛✓")
+  }
+  parts.join(" ")
 }
 
 ///|
 fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
+  let rail_width = ui_sidebar_width(width)
   let m4_panel_width = if model.sheet_validation_panel_open() ||
     model.sheet_comment_panel_open() {
-    300.0
+    ui_sheet_panel_width(width)
   } else {
     0.0
   }
-  let canvas_width = (width - 180.0 - m4_panel_width).max(360.0)
+  let canvas_width = (width - rail_width - m4_panel_width).max(280.0)
   let panel_height = if model.sheet_cf_panel_open() ||
     model.sheet_freeze_panel_open() {
     92.0
   } else {
     0.0
   }
-  let m5_panel_height = if model.sheet_m5_find_open() ||
-    model.sheet_m5_sort_open() ||
-    model.sheet_m5_filter_open() {
-    if model.sheet_m5_find_open() &&
-      model.sheet_m5_sort_open() &&
-      model.sheet_m5_filter_open() {
-      132.0
-    } else {
-      44.0
-    }
+  let details_height = if ui_details_visible(model, width) {
+    sheet_details_height(width)
   } else {
     0.0
   }
-  let canvas_height = (height -
-  46.0 -
-  50.0 -
-  44.0 -
-  44.0 -
-  44.0 -
-  44.0 -
-  44.0 -
-  panel_height -
-  m5_panel_height -
-  32.0).max(300.0)
+  let m5_panel_height = sheet_m5_panel_height(model, width)
+  // The advanced rows (format/view/M5 panels) can add up to more than a
+  // 480 DIP window. Keep the grid at a usable minimum and scroll the advanced
+  // content inside its own budget instead of pushing the workspace and status
+  // bar out of the viewport.
+  let available = (height -
+  ui_title_height() -
+  ui_toolbar_height() -
+  ui_toolbar_height() -
+  ui_format_bar_height() -
+  ui_status_height()).max(0.0)
+  let canvas_min = if ui_narrow(width) { 150.0 } else { 220.0 }
+  let desired_advanced = details_height + panel_height + m5_panel_height
+  let advanced_budget = (available - canvas_min).max(0.0)
+  let advanced_height = desired_advanced.min(advanced_budget)
+  let canvas_height = (available - advanced_height).max(canvas_min)
   @views.container(
     {
       let children : Array[@moui.View[Msg]] = [
@@ -15688,19 +16026,48 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
         sheet_toolbar(model, width),
         formula_bar(model, width),
         sheet_format_bar(model, width),
-        sheet_m3_bar(model, width),
-        sheet_m4_bar(model, width),
-        sheet_m5_bar(model, width),
       ]
+      let advanced : Array[@moui.View[Msg]] = []
+      if details_height > 0.0 {
+        advanced.push(sheet_m3_bar(model, width))
+        advanced.push(sheet_m4_bar(model, width))
+        advanced.push(sheet_m5_bar(model, width))
+      }
       if panel_height > 0.0 {
-        children.push(sheet_m3_panel(model))
+        advanced.push(sheet_m3_panel(model, width))
       }
       if m5_panel_height > 0.0 {
-        children.push(sheet_m5_panel(model))
+        advanced.push(sheet_m5_panel(model, width))
+      }
+      if advanced_height > 0.0 {
+        let content = if desired_advanced > advanced_height + 0.5 {
+          @views.scroll_view(
+            @views.column(
+              advanced,
+              spacing=0.0,
+              align=@views.CrossAlign::Stretch,
+            ),
+            width~,
+            height=advanced_height,
+          )
+        } else {
+          @views.column(advanced, spacing=0.0, align=@views.CrossAlign::Stretch)
+        }
+        children.push(
+          @views.container(
+            content,
+            width~,
+            height=advanced_height,
+            background=ui_bg(),
+            padding=0.0,
+          ),
+        )
       }
       children.push(
         @views.expanded(
-          sheet_workspace(model, canvas_width, canvas_height),
+          sheet_workspace(
+            model, rail_width, canvas_width, canvas_height, m4_panel_width,
+          ),
           weight=1.0,
         ),
       )
@@ -15712,76 +16079,92 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
     },
     width~,
     height~,
-    background=@core.Color::rgba(r=0.95, g=0.96, b=0.98),
+    background=ui_bg(),
     padding=0.0,
-  )
+  ).theme(ui_theme())
 }
 
 ///|
 fn write_toolbar(model : Model, width : Double) -> @moui.View[Msg] {
-  let page_count = model.write_page_count()
-  let page_index = model.write_page_index()
-  let can_previous = page_index > 0
-  let can_next = page_index + 1 < page_count
-  @views.container(
-    @views.toolbar(
-      [
-        action_button("打开演示", LoadWriteDemo, 78.0),
-        action_button("编辑段落", StartWriteParagraphEdit, 78.0),
-        action_button(
-          "保存",
-          Save,
-          54.0,
-          variant=@views.ButtonVariant::Primary,
-        ),
-        action_button(
-          if model.write_pdf_available() {
-            "导出 PDF"
-          } else {
-            "PDF 仅 native"
-          },
-          ExportPdf,
-          if model.write_pdf_available() {
-            76.0
-          } else {
-            96.0
-          },
-          enabled=model.write_pdf_available(),
-        ),
-        action_button("撤销", Undo, 50.0),
-        action_button("重做", Redo, 50.0),
-        action_button(
-          if model.write_text_inspector_open() {
-            "收起文本"
-          } else {
-            "展开文本"
-          },
-          ToggleWriteTextInspector,
-          76.0,
-        ),
-        action_button("缩小", WriteZoomBy(-0.1), 54.0),
-        action_button("100%", WriteZoomBy(1.0 - model.write_zoom()), 58.0),
-        action_button("放大", WriteZoomBy(0.1), 54.0),
-        action_button(
-          "上一页",
-          SelectWritePage(page_index - 1),
-          62.0,
-          enabled=can_previous,
-        ),
-        action_button(
-          "下一页",
-          SelectWritePage(page_index + 1),
-          62.0,
-          enabled=can_next,
-        ),
-      ],
-      width=if width > 24.0 { width - 24.0 } else { width },
-      height=40.0,
+  let narrow = ui_narrow(width)
+  let zoom = model.write_zoom()
+  let children : Array[@moui.View[Msg]] = [
+    ui_group_label("文档", 30.0),
+    action_button(
+      "加载示例",
+      LoadWriteDemo,
+      if narrow {
+        60.0
+      } else {
+        66.0
+      },
     ),
+    action_button("保存", Save, 50.0, variant=@views.ButtonVariant::Primary),
+    action_button(
+      if model.write_pdf_available() {
+        "导出 PDF"
+      } else {
+        "PDF 仅 native"
+      },
+      ExportPdf,
+      if model.write_pdf_available() {
+        if narrow {
+          66.0
+        } else {
+          76.0
+        }
+      } else if narrow {
+        82.0
+      } else {
+        94.0
+      },
+      enabled=model.write_pdf_available(),
+    ),
+    ui_group_divider(),
+    action_button("撤销", Undo, 44.0),
+    action_button("重做", Redo, 44.0),
+    action_button(
+      "编辑段落",
+      StartWriteParagraphEdit,
+      if narrow {
+        58.0
+      } else {
+        74.0
+      },
+    ),
+    ui_group_divider(),
+    action_button("−", WriteZoomBy(-0.1), 34.0),
+    action_button(
+      (zoom * 100.0).to_int().to_string() + "%",
+      WriteZoomBy(1.0 - zoom),
+      if narrow {
+        48.0
+      } else {
+        58.0
+      },
+    ),
+    action_button("+", WriteZoomBy(0.1), 34.0),
+    action_button(
+      if model.ui_details_open {
+        "收起工具"
+      } else {
+        "更多工具"
+      },
+      ToggleUiDetails,
+      if narrow {
+        58.0
+      } else {
+        66.0
+      },
+    ),
+  ]
+  @views.container(
+    @views.row(children, spacing=5.0, align=@views.CrossAlign::Center),
     width~,
-    height=50.0,
-    background=@core.Color::rgba(r=0.97, g=0.98, b=0.99),
-    padding=8.0,
+    height=ui_toolbar_height(),
+    background=ui_surface(),
+    border=Some(ui_border_style()),
+    padding=6.0,
   )
 }
 
@@ -15864,73 +16247,150 @@ fn write_format_bar(model : Model, width : Double) -> @moui.View[Msg] {
     Some(size_pt) => "\{size_pt.to_int()} pt"
     None => "默认字号"
   }
-  @views.container(
-    @views.row(
-      [
-        @views.text(
-          "run 格式",
-          role=@views.TextRole::Overline,
-          width=62.0,
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-        ),
-        format_button("B", WriteToggleBold, 34.0, format.bold),
-        format_button("I", WriteToggleItalic, 34.0, format.italic),
-        format_button("U", WriteToggleUnderline, 34.0, format.underline),
-        @views.text(
-          size_label,
-          role=@views.TextRole::Caption,
-          width=72.0,
-          height=24.0,
-          align=@core.TextAlign::TextCenter,
-        ),
-        action_button("12", WriteSetFontSize(12.0), 38.0, enabled=editable),
-        action_button("14", WriteSetFontSize(14.0), 38.0, enabled=editable),
-        action_button("16", WriteSetFontSize(16.0), 38.0, enabled=editable),
-        @views.text(
-          "颜色",
-          role=@views.TextRole::Caption,
-          width=34.0,
-          height=24.0,
-          align=@core.TextAlign::TextCenter,
-        ),
-        write_color_swatch("■", @docx_engine.MoDocColor::new(31, 78, 121)),
-        write_color_swatch("■", @docx_engine.MoDocColor::new(0, 128, 128)),
-        write_color_swatch("■", @docx_engine.MoDocColor::new(197, 90, 17)),
-        @views.text(
-          "段落",
-          role=@views.TextRole::Overline,
-          width=48.0,
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-        ),
-        format_button(
-          "左",
-          WriteSetAlignment(@docx_engine.MoDocAlign::Left),
-          38.0,
-          align == @docx_engine.MoDocAlign::Left,
-        ),
-        format_button(
-          "中",
-          WriteSetAlignment(@docx_engine.MoDocAlign::Center),
-          38.0,
-          align == @docx_engine.MoDocAlign::Center,
-        ),
-        format_button(
-          "右",
-          WriteSetAlignment(@docx_engine.MoDocAlign::Right),
-          38.0,
-          align == @docx_engine.MoDocAlign::Right,
-        ),
-        action_button("插入段落", InsertWriteParagraph, 82.0),
-        action_button("删除段落", DeleteWriteParagraph, 82.0),
-      ],
-      spacing=6.0,
-      align=@views.CrossAlign::Center,
+  let narrow = ui_narrow(width)
+  let children : Array[@moui.View[Msg]] = [
+    ui_group_label("格式", 34.0),
+    format_button("B", WriteToggleBold, 32.0, format.bold, enabled=editable),
+    format_button("I", WriteToggleItalic, 32.0, format.italic, enabled=editable),
+    format_button(
+      "U",
+      WriteToggleUnderline,
+      32.0,
+      format.underline,
+      enabled=editable,
     ),
+    @views.text(
+      size_label,
+      role=@views.TextRole::Caption,
+      width=56.0,
+      height=24.0,
+      align=@core.TextAlign::TextCenter,
+    ).foreground(ui_text_muted()),
+    format_button(
+      "12",
+      WriteSetFontSize(12.0),
+      34.0,
+      format.font_size_pt == Some(12.0),
+      enabled=editable,
+    ),
+    format_button(
+      "14",
+      WriteSetFontSize(14.0),
+      34.0,
+      format.font_size_pt == Some(14.0),
+      enabled=editable,
+    ),
+    format_button(
+      "16",
+      WriteSetFontSize(16.0),
+      34.0,
+      format.font_size_pt == Some(16.0),
+      enabled=editable,
+    ),
+    ui_group_divider(),
+    write_color_swatch("■", @docx_engine.MoDocColor::new(31, 78, 121)),
+    write_color_swatch("■", @docx_engine.MoDocColor::new(197, 90, 17)),
+  ]
+  if !narrow {
+    children.push(
+      write_color_swatch("■", @docx_engine.MoDocColor::new(0, 128, 128)),
+    )
+  }
+  children.push(ui_group_divider())
+  children.push(ui_group_label("段落", 34.0))
+  children.push(
+    format_button(
+      "左",
+      WriteSetAlignment(@docx_engine.MoDocAlign::Left),
+      32.0,
+      align == @docx_engine.MoDocAlign::Left,
+      enabled=editable,
+    ),
+  )
+  children.push(
+    format_button(
+      "中",
+      WriteSetAlignment(@docx_engine.MoDocAlign::Center),
+      32.0,
+      align == @docx_engine.MoDocAlign::Center,
+      enabled=editable,
+    ),
+  )
+  children.push(
+    format_button(
+      "右",
+      WriteSetAlignment(@docx_engine.MoDocAlign::Right),
+      32.0,
+      align == @docx_engine.MoDocAlign::Right,
+      enabled=editable,
+    ),
+  )
+  children.push(
+    action_button(
+      if narrow {
+        "插入段"
+      } else {
+        "插入段落"
+      },
+      InsertWriteParagraph,
+      if narrow {
+        52.0
+      } else {
+        66.0
+      },
+    ),
+  )
+  children.push(
+    action_button(
+      if narrow {
+        "删除段"
+      } else {
+        "删除段落"
+      },
+      DeleteWriteParagraph,
+      if narrow {
+        52.0
+      } else {
+        66.0
+      },
+    ),
+  )
+  if width >= 1180.0 {
+    children.push(
+      @views.text(
+        "选择 " +
+        ui_truncate_chars(
+          ui_short_selection(model),
+          if width >= 1400.0 {
+            60
+          } else {
+            32
+          },
+        ),
+        role=@views.TextRole::Caption,
+        width=(width - 900.0).max(80.0),
+        height=24.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ).foreground(ui_text_muted()),
+    )
+  }
+  let content = if narrow {
+    @views.wrap(
+      children,
+      width=(width - 12.0).max(200.0),
+      spacing=6.0,
+      row_spacing=4.0,
+    )
+  } else {
+    @views.row(children, spacing=6.0, align=@views.CrossAlign::Center)
+  }
+  @views.container(
+    content,
     width~,
-    height=44.0,
-    background=@core.Color::rgba(r=0.93, g=0.96, b=0.99),
+    height=write_format_bar_height(width),
+    background=ui_surface(),
+    border=Some(ui_border_style()),
     padding=6.0,
   )
 }
@@ -15994,21 +16454,30 @@ fn write_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
   let has_document = model.write_state.doc is Some(_)
   let break_count = model.write_page_break_count()
   let setup = model.write_page_setup()
+  let compact = width < 980.0
   @views.container(
     @views.row(
       [
-        action_button("打开 M3 演示", LoadWriteM3Demo, 104.0),
+        action_button("加载 M3 示例", LoadWriteM3Demo, 92.0),
         action_button(
           "插入分页符",
           InsertWritePageBreak,
-          88.0,
+          if compact {
+            64.0
+          } else {
+            88.0
+          },
           enabled=has_document &&
             model.write_state.selected_paragraph is Some(_),
         ),
         action_button(
           "删除分页符",
           DeleteWritePageBreak,
-          88.0,
+          if compact {
+            64.0
+          } else {
+            88.0
+          },
           enabled=break_count > 0,
         ),
         format_button(
@@ -16018,7 +16487,11 @@ fn write_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
             "页眉页脚"
           },
           ToggleWriteHeaderFooter,
-          88.0,
+          if compact {
+            64.0
+          } else {
+            88.0
+          },
           model.write_header_footer_panel_open(),
         ),
         format_button(
@@ -16028,7 +16501,11 @@ fn write_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
             "页面设置"
           },
           ToggleWritePageSetup,
-          88.0,
+          if compact {
+            64.0
+          } else {
+            88.0
+          },
           model.write_page_setup_panel_open(),
         ),
         @views.text(
@@ -16038,19 +16515,20 @@ fn write_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
           " · 显式分页符 " +
           break_count.to_string(),
           role=@views.TextRole::Caption,
-          width=if width > 920.0 { width - 560.0 } else { 180.0 },
+          width=(width - 560.0).max(120.0),
           height=24.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.30, g=0.38, b=0.48)),
+        ).foreground(ui_text_muted()),
       ],
       spacing=6.0,
       align=@views.CrossAlign::Center,
     ),
     width~,
-    height=44.0,
-    background=@core.Color::rgba(r=0.94, g=0.97, b=1.0),
-    padding=6.0,
+    height=ui_secondary_toolbar_height(),
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
+    padding=4.0,
   )
 }
 
@@ -16102,23 +16580,24 @@ fn write_m4_bar(model : Model, width : Double) -> @moui.View[Msg] {
           104.0,
           model.write_format_panel_open(),
         ),
-        action_button("打开 M4 演示", LoadWriteM4Demo, 98.0),
+        action_button("加载 M4 示例", LoadWriteM4Demo, 92.0),
         @views.text(
           summary + " · " + cell_label,
           role=@views.TextRole::Caption,
-          width=if width > 900.0 { width - 580.0 } else { 170.0 },
+          width=(width - 580.0).max(120.0),
           height=24.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.22, g=0.36, b=0.52)),
+        ).foreground(ui_text_muted()),
       ],
       spacing=6.0,
       align=@views.CrossAlign::Center,
     ),
     width~,
-    height=44.0,
-    background=@core.Color::rgba(r=0.93, g=0.98, b=0.96),
-    padding=6.0,
+    height=ui_secondary_toolbar_height(),
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
+    padding=4.0,
   )
 }
 
@@ -16131,9 +16610,54 @@ fn write_border_presence(border : @docx_engine.MoDocBorder?) -> String {
 }
 
 ///|
-fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
-  let width = 304.0
-  let field_width = width - 28.0
+/// Shared side-panel heading: title plus collapse action on one compact row,
+/// with a wrapped summary line underneath so long diagnostics never widen the
+/// inspector.
+fn write_panel_header(
+  title : String,
+  summary : String,
+  message : Msg,
+  width : Double,
+  color~ : @core.Color = ui_text_muted(),
+) -> @moui.View[Msg] {
+  let inner_width = (width - 16.0).max(120.0)
+  @views.column(
+    [
+      @views.row(
+        [
+          @views.text(
+            title,
+            role=@views.TextRole::Overline,
+            width=(inner_width - 54.0).max(40.0),
+            height=26.0,
+            align=@core.TextAlign::TextStart,
+          ),
+          action_button("收起", message, 50.0),
+        ],
+        spacing=4.0,
+        justify=@views.MainAlign::Between,
+        align=@views.CrossAlign::Center,
+      ),
+      @views.text(
+        summary,
+        role=@views.TextRole::Caption,
+        width=inner_width,
+        height=20.0,
+        align=@core.TextAlign::TextStart,
+        wrap=true,
+      ).foreground(color),
+    ],
+    spacing=2.0,
+    align=@views.CrossAlign::Stretch,
+  )
+}
+
+///|
+fn write_table_structure_panel(
+  model : Model,
+  width : Double,
+) -> @moui.View[Msg] {
+  let field_width = (width - 16.0).max(120.0)
   let table = model.write_selected_table()
   let cell = model.write_selected_origin_cell()
   let has_cell = cell is Some(_)
@@ -16216,27 +16740,12 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
   }
   let policy = model.write_merge_policy()
   let children : Array[@moui.View[Msg]] = [
-    @views.row(
-      [
-        @views.text(
-          "表格结构",
-          role=@views.TextRole::Overline,
-          width=64.0,
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-        ),
-        @views.text(
-          table_label,
-          role=@views.TextRole::Caption,
-          width=146.0,
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.12, g=0.34, b=0.28)),
-        action_button("收起", ToggleWriteStructurePanel, 50.0),
-      ],
-      spacing=4.0,
-      align=@views.CrossAlign::Center,
+    write_panel_header(
+      "表格结构",
+      table_label,
+      ToggleWriteStructurePanel,
+      width,
+      color=@core.Color::rgba(r=0.12, g=0.34, b=0.28),
     ),
     @views.text(
       cell_label,
@@ -16244,7 +16753,7 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
       width=field_width,
       height=22.0,
       align=@core.TextAlign::TextStart,
-      ellipsis=true,
+      wrap=true,
     ).foreground(@core.Color::rgba(r=0.22, g=0.30, b=0.40)),
   ]
   if reason != "" {
@@ -16255,12 +16764,12 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
         width=field_width,
         height=32.0,
         align=@core.TextAlign::TextStart,
-        ellipsis=true,
+        wrap=true,
       ).foreground(@core.Color::rgba(r=0.62, g=0.28, b=0.16)),
     )
   }
   children.push(
-    @views.row(
+    @views.wrap(
       [
         action_button(
           "上方插行",
@@ -16281,12 +16790,13 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
           enabled=editable && has_cell && rows > 1,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         action_button(
           "左侧插列",
@@ -16307,12 +16817,13 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
           enabled=editable && has_cell && columns > 1,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         @views.text(
           "列宽 " + current_col_width,
@@ -16320,7 +16831,7 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
           width=84.0,
           height=24.0,
           align=@core.TextAlign::TextStart,
-          ellipsis=true,
+          wrap=true,
         ),
         @views.text_field(
           model.write_state.col_width_draft,
@@ -16339,12 +16850,13 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
           enabled=editable && has_cell,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         @views.text(
           "行高 " + current_row_height,
@@ -16352,7 +16864,7 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
           width=84.0,
           height=24.0,
           align=@core.TextAlign::TextStart,
-          ellipsis=true,
+          wrap=true,
         ),
         @views.text_field(
           model.write_state.row_height_draft,
@@ -16371,12 +16883,13 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
           enabled=editable && has_cell,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         @views.text(
           "行高规则",
@@ -16404,8 +16917,9 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
           enabled=false,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
@@ -16415,11 +16929,11 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
       width=field_width,
       height=24.0,
       align=@core.TextAlign::TextStart,
-      ellipsis=true,
+      wrap=true,
     ).foreground(@core.Color::rgba(r=0.50, g=0.36, b=0.22)),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         action_button(
           "设为合并起点",
@@ -16445,12 +16959,13 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
             cell.merged,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         @views.text(
           "起点 " + merge_anchor,
@@ -16458,7 +16973,7 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
           width=116.0,
           height=24.0,
           align=@core.TextAlign::TextStart,
-          ellipsis=true,
+          wrap=true,
         ),
         format_button(
           "保留左上",
@@ -16473,8 +16988,9 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
           policy == @docx_engine.AppendText,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   let diagnostic_suffix = match model.write_m4_diagnostics().get(0) {
@@ -16489,21 +17005,22 @@ fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
       width=field_width,
       height=32.0,
       align=@core.TextAlign::TextStart,
-      ellipsis=true,
+      wrap=true,
     ).foreground(@core.Color::rgba(r=0.42, g=0.38, b=0.26)),
   )
   @views.container(
     @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
     width~,
-    background=@core.Color::rgba(r=0.93, g=0.99, b=0.96),
+    background=ui_surface(),
+    corner_radius=6.0,
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
 
 ///|
-fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
-  let width = 304.0
-  let field_width = width - 28.0
+fn write_cell_format_panel(model : Model, width : Double) -> @moui.View[Msg] {
+  let field_width = (width - 16.0).max(120.0)
   let table = model.write_selected_table()
   let cell = model.write_selected_origin_cell()
   let editable = (match table {
@@ -16546,27 +17063,12 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
     None => @docx_engine.Unknown
   }
   let children : Array[@moui.View[Msg]] = [
-    @views.row(
-      [
-        @views.text(
-          "单元格格式",
-          role=@views.TextRole::Overline,
-          width=76.0,
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-        ),
-        @views.text(
-          cell_label,
-          role=@views.TextRole::Caption,
-          width=134.0,
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.18, g=0.32, b=0.48)),
-        action_button("收起", ToggleWriteFormatPanel, 50.0),
-      ],
-      spacing=4.0,
-      align=@views.CrossAlign::Center,
+    write_panel_header(
+      "单元格格式",
+      cell_label,
+      ToggleWriteFormatPanel,
+      width,
+      color=@core.Color::rgba(r=0.18, g=0.32, b=0.48),
     ),
   ]
   if reason != "" {
@@ -16577,7 +17079,7 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
         width=field_width,
         height=30.0,
         align=@core.TextAlign::TextStart,
-        ellipsis=true,
+        wrap=true,
       ).foreground(@core.Color::rgba(r=0.62, g=0.28, b=0.16)),
     )
   }
@@ -16591,7 +17093,7 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
     ),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         action_button(
           "浅蓝",
@@ -16618,8 +17120,9 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
           enabled=editable,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
@@ -16632,7 +17135,7 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
     ),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         action_button(
           "上线",
@@ -16659,12 +17162,13 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
           enabled=editable,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         action_button(
           "清除四边",
@@ -16675,14 +17179,15 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
         @views.text(
           "复杂边框/主题样式只读",
           role=@views.TextRole::Caption,
-          width=168.0,
+          width=(field_width - 86.0).max(80.0),
           height=24.0,
           align=@core.TextAlign::TextStart,
-          ellipsis=true,
+          wrap=true,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
@@ -16695,7 +17200,7 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
     ),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         format_button(
           "左",
@@ -16719,8 +17224,9 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
           enabled=editable,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
@@ -16733,7 +17239,7 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
     ),
   )
   children.push(
-    @views.row(
+    @views.wrap(
       [
         format_button(
           "上",
@@ -16757,8 +17263,9 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
           enabled=editable,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   )
   children.push(
@@ -16768,13 +17275,15 @@ fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
       width=field_width,
       height=30.0,
       align=@core.TextAlign::TextStart,
-      ellipsis=true,
+      wrap=true,
     ).foreground(@core.Color::rgba(r=0.42, g=0.40, b=0.28)),
   )
   @views.container(
     @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
     width~,
-    background=@core.Color::rgba(r=1.0, g=0.97, b=0.91),
+    background=ui_surface(),
+    corner_radius=6.0,
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
@@ -16812,10 +17321,10 @@ fn write_setup_field(
 }
 
 ///|
-fn write_page_setup_panel(model : Model) -> @moui.View[Msg] {
+fn write_page_setup_panel(model : Model, width : Double) -> @moui.View[Msg] {
   let setup = model.write_page_setup()
   let editable = setup.editable && !setup.multi_section
-  let width = 304.0
+  let field_width = (width - 16.0).max(120.0)
   let detail = if setup.multi_section {
     "多节文档（\{setup.section_count} 节）页面设置只读；M3 只保留原 sectPr"
   } else {
@@ -16828,29 +17337,13 @@ fn write_page_setup_panel(model : Model) -> @moui.View[Msg] {
   @views.container(
     @views.column(
       [
-        @views.row(
-          [
-            @views.text(
-              "页面设置",
-              role=@views.TextRole::Overline,
-              width=68.0,
-              height=24.0,
-              align=@core.TextAlign::TextStart,
-            ),
-            @views.text(
-              setup.size_label(),
-              role=@views.TextRole::Caption,
-              width=124.0,
-              height=24.0,
-              align=@core.TextAlign::TextStart,
-              ellipsis=true,
-            ),
-            action_button("收起", ToggleWritePageSetup, 50.0),
-          ],
-          spacing=4.0,
-          align=@views.CrossAlign::Center,
+        write_panel_header(
+          "页面设置",
+          setup.size_label(),
+          ToggleWritePageSetup,
+          width,
         ),
-        @views.row(
+        @views.wrap(
           [
             format_button(
               "A4",
@@ -16884,10 +17377,11 @@ fn write_page_setup_panel(model : Model) -> @moui.View[Msg] {
               setup.orientation == @docx_engine.Landscape,
             ),
           ],
+          width=field_width,
           spacing=4.0,
-          align=@views.CrossAlign::Center,
+          row_spacing=4.0,
         ),
-        @views.row(
+        @views.wrap(
           [
             write_setup_field(model, "上", WriteSetupTop, "mowrite-m3-top"),
             write_setup_field(
@@ -16898,10 +17392,11 @@ fn write_page_setup_panel(model : Model) -> @moui.View[Msg] {
             ),
             write_setup_field(model, "左", WriteSetupLeft, "mowrite-m3-left"),
           ],
+          width=field_width,
           spacing=4.0,
-          align=@views.CrossAlign::Center,
+          row_spacing=4.0,
         ),
-        @views.row(
+        @views.wrap(
           [
             write_setup_field(model, "右", WriteSetupRight, "mowrite-m3-right"),
             write_setup_field(
@@ -16917,10 +17412,11 @@ fn write_page_setup_panel(model : Model) -> @moui.View[Msg] {
               "mowrite-m3-footer",
             ),
           ],
+          width=field_width,
           spacing=4.0,
-          align=@views.CrossAlign::Center,
+          row_spacing=4.0,
         ),
-        @views.row(
+        @views.wrap(
           [
             action_button(
               "应用页边距",
@@ -16932,22 +17428,23 @@ fn write_page_setup_panel(model : Model) -> @moui.View[Msg] {
             @views.text(
               "单位 pt；非法值会被拒绝",
               role=@views.TextRole::Caption,
-              width=160.0,
+              width=(field_width - 94.0).max(80.0),
               height=24.0,
               align=@core.TextAlign::TextStart,
-              ellipsis=true,
+              wrap=true,
             ),
           ],
+          width=field_width,
           spacing=4.0,
-          align=@views.CrossAlign::Center,
+          row_spacing=4.0,
         ),
         @views.text(
           detail,
           role=@views.TextRole::Caption,
-          width=width - 20.0,
+          width=field_width,
           height=34.0,
           align=@core.TextAlign::TextStart,
-          ellipsis=true,
+          wrap=true,
         ).foreground(
           if editable {
             @core.Color::rgba(r=0.34, g=0.42, b=0.52)
@@ -16960,14 +17457,16 @@ fn write_page_setup_panel(model : Model) -> @moui.View[Msg] {
       align=@views.CrossAlign::Stretch,
     ),
     width~,
-    background=@core.Color::rgba(r=0.94, g=0.97, b=1.0),
+    background=ui_surface(),
+    corner_radius=6.0,
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
 
 ///|
-fn write_header_footer_panel(model : Model) -> @moui.View[Msg] {
-  let width = 304.0
+fn write_header_footer_panel(model : Model, width : Double) -> @moui.View[Msg] {
+  let field_width = (width - 16.0).max(120.0)
   let story = model.write_header_footer(
     model.write_header_footer_kind(),
     model.write_header_footer_variant(),
@@ -16998,29 +17497,8 @@ fn write_header_footer_panel(model : Model) -> @moui.View[Msg] {
     model.write_header_footer_reason()
   }
   let children : Array[@moui.View[Msg]] = [
-    @views.row(
-      [
-        @views.text(
-          "页眉页脚",
-          role=@views.TextRole::Overline,
-          width=64.0,
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-        ),
-        @views.text(
-          status,
-          role=@views.TextRole::Caption,
-          width=126.0,
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ),
-        action_button("收起", ToggleWriteHeaderFooter, 50.0),
-      ],
-      spacing=4.0,
-      align=@views.CrossAlign::Center,
-    ),
-    @views.row(
+    write_panel_header("页眉页脚", status, ToggleWriteHeaderFooter, width),
+    @views.wrap(
       [
         format_button(
           "页眉",
@@ -17060,8 +17538,9 @@ fn write_header_footer_panel(model : Model) -> @moui.View[Msg] {
           model.write_header_footer_variant() == @docx_engine.Even,
         ),
       ],
+      width=field_width,
       spacing=4.0,
-      align=@views.CrossAlign::Center,
+      row_spacing=4.0,
     ),
   ]
   if model.write_header_footer_is_editing() {
@@ -17072,7 +17551,7 @@ fn write_header_footer_panel(model : Model) -> @moui.View[Msg] {
         placeholder="多行纯文本，保留原有段数",
         lines=paragraph_count.max(3),
         variant=@views.TextFieldVariant::Outline,
-        width=width - 20.0,
+        width=field_width,
         line_height=24.0,
       ),
     )
@@ -17105,14 +17584,14 @@ fn write_header_footer_panel(model : Model) -> @moui.View[Msg] {
       @views.text(
         text,
         role=@views.TextRole::Body,
-        width=width - 20.0,
+        width=field_width,
         height=44.0,
         align=@core.TextAlign::TextStart,
-        ellipsis=true,
+        wrap=true,
       ),
     )
     children.push(
-      @views.row(
+      @views.wrap(
         [
           action_button(
             "编辑",
@@ -17127,10 +17606,10 @@ fn write_header_footer_panel(model : Model) -> @moui.View[Msg] {
               reason
             },
             role=@views.TextRole::Caption,
-            width=196.0,
+            width=(field_width - 66.0).max(80.0),
             height=26.0,
             align=@core.TextAlign::TextStart,
-            ellipsis=true,
+            wrap=true,
           ).foreground(
             if reason == "" {
               @core.Color::rgba(r=0.34, g=0.42, b=0.52)
@@ -17139,8 +17618,9 @@ fn write_header_footer_panel(model : Model) -> @moui.View[Msg] {
             },
           ),
         ],
+        width=field_width,
         spacing=4.0,
-        align=@views.CrossAlign::Center,
+        row_spacing=4.0,
       ),
     )
   }
@@ -17148,53 +17628,87 @@ fn write_header_footer_panel(model : Model) -> @moui.View[Msg] {
     @views.text(
       "默认变体每页显示；首页需 w:titlePg，偶数页需 w:evenAndOddHeaders",
       role=@views.TextRole::Caption,
-      width=width - 20.0,
+      width=field_width,
       height=26.0,
       align=@core.TextAlign::TextStart,
-      ellipsis=true,
+      wrap=true,
     ),
   )
+  match write_header_footer_diagnostic(model) {
+    Some(message) if message != reason =>
+      children.push(
+        @views.text(
+          "诊断：" + message,
+          role=@views.TextRole::Caption,
+          width=field_width,
+          height=30.0,
+          align=@core.TextAlign::TextStart,
+          wrap=true,
+        ).foreground(ui_warning_text()),
+      )
+    _ => ()
+  }
   @views.container(
     @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
     width~,
-    background=@core.Color::rgba(r=1.0, g=0.98, b=0.94),
+    background=ui_surface(),
+    corner_radius=6.0,
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
 
 ///|
-fn write_m3_side_panel(model : Model) -> @moui.View[Msg] {
+fn write_m3_side_panel(
+  model : Model,
+  width : Double,
+  height : Double,
+) -> @moui.View[Msg] {
   let children : Array[@moui.View[Msg]] = []
   match model.write_state.m3_panel {
-    WriteM3PageSetup => children.push(write_page_setup_panel(model))
-    WriteM3HeaderFooter => children.push(write_header_footer_panel(model))
+    WriteM3PageSetup => children.push(write_page_setup_panel(model, width))
+    WriteM3HeaderFooter =>
+      children.push(write_header_footer_panel(model, width))
     WriteM3Closed => ()
   }
   if model.write_structure_panel_open() {
-    children.push(write_table_structure_panel(model))
+    children.push(write_table_structure_panel(model, width))
   }
   if model.write_format_panel_open() {
-    children.push(write_cell_format_panel(model))
+    children.push(write_cell_format_panel(model, width))
   }
   if model.write_text_inspector_open() {
-    children.push(write_inspector(model))
+    children.push(write_inspector(model, width))
   }
   @views.container(
-    @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
-    width=304.0,
+    @views.scroll_view(
+      @views.column(children, spacing=8.0, align=@views.CrossAlign::Stretch),
+      width=(width - 16.0).max(120.0),
+      height=(height - 16.0).max(100.0),
+    ),
+    width~,
+    height~,
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
+    padding=8.0,
   )
 }
 
 ///|
-fn write_rail(model : Model) -> @moui.View[Msg] {
+fn write_rail(
+  model : Model,
+  rail_width : Double,
+  rail_height : Double,
+) -> @moui.View[Msg] {
+  let inner_width = (rail_width - 16.0).max(96.0)
   let children : Array[@moui.View[Msg]] = [
     @views.text(
       "页面",
       role=@views.TextRole::Overline,
-      width=156.0,
+      width=inner_width,
       height=24.0,
       align=@core.TextAlign::TextStart,
-    ),
+    ).foreground(ui_text_muted()),
   ]
   let page_count = model.write_page_count()
   for index in 0..<page_count {
@@ -17204,35 +17718,29 @@ fn write_rail(model : Model) -> @moui.View[Msg] {
         @views.text(
           "第 \{(index + 1).to_string()} 页",
           role=@views.TextRole::Body,
-          width=144.0,
+          width=(inner_width - 12.0).max(60.0),
           height=28.0,
           align=@core.TextAlign::TextStart,
-        ).foreground(
+        ).foreground(if selected { ui_accent() } else { ui_text() }),
+        width=inner_width,
+        height=34.0,
+        background=if selected { ui_selected() } else { ui_surface() },
+        corner_radius=6.0,
+        border=Some(
           if selected {
-            @core.Color::white()
+            ui_colored_border_style(ui_accent())
           } else {
-            @core.Color::rgba(r=0.16, g=0.20, b=0.27)
+            ui_border_style()
           },
         ),
-        width=156.0,
-        height=34.0,
-        background=if selected {
-          @core.Color::rgba(r=0.10, g=0.48, b=0.91)
-        } else {
-          @core.Color::rgba(r=0.93, g=0.95, b=0.98)
-        },
         padding=4.0,
       ).on_tap(SelectWritePage(index)),
     )
   }
   if page_count == 0 {
     children.push(
-      @views.text(
-        "未加载 DOCX",
-        role=@views.TextRole::Caption,
-        width=156.0,
-        height=26.0,
-        align=@core.TextAlign::TextStart,
+      ui_empty_note(
+        "未加载 DOCX，点击“加载示例”开始", inner_width,
       ),
     )
   }
@@ -17240,30 +17748,31 @@ fn write_rail(model : Model) -> @moui.View[Msg] {
     @views.text(
       "表格 \{model.write_tables().length().to_string()} · 内嵌图片 \{model.write_image_count().to_string()}",
       role=@views.TextRole::Caption,
-      width=156.0,
+      width=inner_width,
       height=22.0,
       align=@core.TextAlign::TextStart,
-    ).foreground(@core.Color::rgba(r=0.22, g=0.42, b=0.30)),
+      ellipsis=true,
+    ).foreground(ui_text_muted()),
   )
   let page_breaks = model.write_page_breaks()
   children.push(
     @views.text(
       "显式分页符 \{page_breaks.length()}",
       role=@views.TextRole::Overline,
-      width=156.0,
+      width=inner_width,
       height=24.0,
       align=@core.TextAlign::TextStart,
-    ),
+    ).foreground(ui_text_muted()),
   )
   if page_breaks.length() == 0 {
     children.push(
       @views.text(
         "无显式分页符",
         role=@views.TextRole::Caption,
-        width=156.0,
+        width=inner_width,
         height=22.0,
         align=@core.TextAlign::TextStart,
-      ),
+      ).foreground(ui_text_muted()),
     )
   } else {
     for index, page_break in page_breaks {
@@ -17275,24 +17784,22 @@ fn write_rail(model : Model) -> @moui.View[Msg] {
             " #" +
             (page_break.ordinal + 1).to_string(),
             role=@views.TextRole::Caption,
-            width=144.0,
+            width=(inner_width - 12.0).max(60.0),
             height=24.0,
             align=@core.TextAlign::TextStart,
             ellipsis=true,
-          ).foreground(
+          ).foreground(if selected { ui_accent() } else { ui_text() }),
+          width=inner_width,
+          height=28.0,
+          background=if selected { ui_selected() } else { ui_surface() },
+          corner_radius=4.0,
+          border=Some(
             if selected {
-              @core.Color::white()
+              ui_colored_border_style(ui_accent())
             } else {
-              @core.Color::rgba(r=0.24, g=0.30, b=0.38)
+              ui_border_style()
             },
           ),
-          width=156.0,
-          height=28.0,
-          background=if selected {
-            @core.Color::rgba(r=0.82, g=0.38, b=0.08)
-          } else {
-            @core.Color::rgba(r=0.95, g=0.97, b=1.0)
-          },
           padding=2.0,
         ).on_tap(SelectWritePageBreak(index)),
       )
@@ -17304,10 +17811,10 @@ fn write_rail(model : Model) -> @moui.View[Msg] {
       @views.text(
         "M2 诊断 \{unsupported.length()} 项",
         role=@views.TextRole::Overline,
-        width=156.0,
+        width=inner_width,
         height=24.0,
         align=@core.TextAlign::TextStart,
-      ).foreground(@core.Color::rgba(r=0.66, g=0.42, b=0.16)),
+      ).foreground(ui_warning_text()),
     )
     let mut shown = 0
     for note in unsupported {
@@ -17318,19 +17825,25 @@ fn write_rail(model : Model) -> @moui.View[Msg] {
         @views.text(
           note,
           role=@views.TextRole::Caption,
-          width=156.0,
+          width=inner_width,
           height=36.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
-        ).foreground(@core.Color::rgba(r=0.38, g=0.32, b=0.24)),
+        ).foreground(ui_text_muted()),
       )
       shown = shown + 1
     }
   }
   @views.container(
-    @views.column(children, spacing=5.0, align=@views.CrossAlign::Stretch),
-    width=180.0,
-    background=@core.Color::rgba(r=0.91, g=0.94, b=0.97),
+    @views.scroll_view(
+      @views.column(children, spacing=8.0, align=@views.CrossAlign::Stretch),
+      width=inner_width,
+      height=(rail_height - 16.0).max(100.0),
+    ),
+    width=rail_width,
+    height=rail_height,
+    background=ui_surface_alt(),
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
@@ -17341,7 +17854,7 @@ fn draw_write_canvas(
   model : Model,
   frame : @core.Rect,
 ) -> Unit {
-  @views.fill_rect(ctx, frame, @core.Color::rgba(r=0.86, g=0.89, b=0.93))
+  @views.fill_rect(ctx, frame, ui_bg())
   let doc = match model.write_state.doc {
     None => return ()
     Some(doc) => doc
@@ -17424,9 +17937,8 @@ fn write_canvas_surface(model : Model) -> @moui.View[Msg] {
 }
 
 ///|
-fn write_inspector(model : Model) -> @moui.View[Msg] {
-  let width = 304.0
-  let field_width = width - 28.0
+fn write_inspector(model : Model, width : Double) -> @moui.View[Msg] {
+  let field_width = (width - 16.0).max(120.0)
   let paragraph = match model.write_selected_paragraph() {
     Some(index) =>
       match model.write_paragraphs().get(index) {
@@ -17438,39 +17950,42 @@ fn write_inspector(model : Model) -> @moui.View[Msg] {
   let selected_run = model.write_selected_run_index()
   let editable = model.write_selected_paragraph_editable() &&
     selected_run is Some(_)
-  let header = @views.row(
+  let header = @views.column(
     [
-      @views.text(
-        "文本",
-        role=@views.TextRole::Overline,
-        width=44.0,
-        height=24.0,
-        align=@core.TextAlign::TextStart,
+      @views.row(
+        [
+          @views.text(
+            "文本",
+            role=@views.TextRole::Overline,
+            width=(field_width - 54.0).max(40.0),
+            height=24.0,
+            align=@core.TextAlign::TextStart,
+          ),
+          action_button("收起", ToggleWriteTextInspector, 50.0),
+        ],
+        spacing=4.0,
+        justify=@views.MainAlign::Between,
+        align=@views.CrossAlign::Center,
       ),
       @views.text(
-        match model.write_selected_paragraph_address() {
+        (match model.write_selected_paragraph_address() {
           Some(address) => address
           None => "未选择"
-        },
-        role=@views.TextRole::Body,
-        width=92.0,
-        height=24.0,
-        align=@core.TextAlign::TextStart,
-      ).foreground(@core.Color::rgba(r=0.10, g=0.30, b=0.56)),
-      @views.text(
-        match model.write_selected_alignment() {
+        }) +
+        " · 对齐 " +
+        (match model.write_selected_alignment() {
           Some(align) => align.label()
           None => "—"
-        },
+        }),
         role=@views.TextRole::Caption,
-        width=78.0,
-        height=24.0,
-        align=@core.TextAlign::TextEnd,
-      ),
-      action_button("收起", ToggleWriteTextInspector, 50.0),
+        width=field_width,
+        height=20.0,
+        align=@core.TextAlign::TextStart,
+        wrap=true,
+      ).foreground(ui_accent()),
     ],
-    spacing=4.0,
-    align=@views.CrossAlign::Center,
+    spacing=2.0,
+    align=@views.CrossAlign::Stretch,
   )
   let children : Array[@moui.View[Msg]] = [header]
   match model.write_selected_cell() {
@@ -17490,10 +18005,10 @@ fn write_inspector(model : Model) -> @moui.View[Msg] {
         @views.text(
           cell_note,
           role=@views.TextRole::Caption,
-          width=width - 20.0,
+          width=field_width,
           height=22.0,
           align=@core.TextAlign::TextStart,
-          ellipsis=true,
+          wrap=true,
         ).foreground(
           if cell.editable {
             @core.Color::rgba(r=0.10, g=0.42, b=0.28)
@@ -17507,10 +18022,10 @@ fn write_inspector(model : Model) -> @moui.View[Msg] {
           @views.text(
             "合并单元格仅展示 pagelayout 只读几何；M2 不编辑合并 cell",
             role=@views.TextRole::Caption,
-            width=width - 20.0,
+            width=field_width,
             height=22.0,
             align=@core.TextAlign::TextStart,
-            ellipsis=true,
+            wrap=true,
           ),
         )
       }
@@ -17518,45 +18033,38 @@ fn write_inspector(model : Model) -> @moui.View[Msg] {
     None => ()
   }
   let paragraphs = model.write_paragraphs()
+  let preview_chars = if width < 280.0 { 18 } else { 30 }
   children.push(
     @views.text(
       "段落 \{(paragraphs.length()).to_string()}",
       role=@views.TextRole::Overline,
-      width=width - 20.0,
+      width=field_width,
       height=20.0,
       align=@core.TextAlign::TextStart,
     ),
   )
   for source in paragraphs {
     let selected = model.write_selected_paragraph() == Some(source.index)
+    let preview = ui_truncate_chars(source.plain_text, preview_chars)
     let label = if source.editable {
-      source.address + "  " + source.plain_text
+      source.address + "  " + preview
     } else {
-      source.address + "  [不可编辑] " + source.plain_text
+      source.address + "  [不可编辑] " + preview
     }
     children.push(
       @views.container(
         @views.text(
           label,
           role=@views.TextRole::Caption,
-          width=width - 30.0,
+          width=field_width - 10.0,
           height=24.0,
           align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ).foreground(
-          if selected {
-            @core.Color::white()
-          } else {
-            @core.Color::rgba(r=0.18, g=0.23, b=0.31)
-          },
-        ),
-        width=width - 20.0,
-        height=28.0,
-        background=if selected {
-          @core.Color::rgba(r=0.10, g=0.48, b=0.91)
-        } else {
-          @core.Color::rgba(r=0.95, g=0.97, b=1.0)
-        },
+          wrap=true,
+        ).foreground(if selected { ui_accent() } else { ui_text() }),
+        width=field_width,
+        height=34.0,
+        background=if selected { ui_selected() } else { ui_surface_alt() },
+        corner_radius=4.0,
         padding=3.0,
       ).on_tap(SelectWriteParagraph(source.index)),
     )
@@ -17567,10 +18075,10 @@ fn write_inspector(model : Model) -> @moui.View[Msg] {
         @views.text(
           "点击画布中的正文选择段落与 run",
           role=@views.TextRole::Caption,
-          width=width - 20.0,
+          width=field_width,
           height=32.0,
           align=@core.TextAlign::TextStart,
-          ellipsis=true,
+          wrap=true,
         ),
       )
     Some(paragraph) => {
@@ -17578,56 +18086,63 @@ fn write_inspector(model : Model) -> @moui.View[Msg] {
         @views.text(
           "run \{(paragraph.runs.length()).to_string()}",
           role=@views.TextRole::Overline,
-          width=width - 20.0,
+          width=field_width,
           height=20.0,
           align=@core.TextAlign::TextStart,
         ),
       )
       for run in paragraph.runs {
         let selected = selected_run == Some(run.index)
+        let format_preview = ui_truncate_chars(
+          write_run_format_label(run.format),
+          if width < 280.0 {
+            12
+          } else {
+            20
+          },
+        )
+        let text_preview = ui_truncate_chars(run.text, preview_chars)
         children.push(
           @views.container(
             @views.column(
               [
                 @views.text(
-                  run.address + "  " + write_run_format_label(run.format),
+                  run.address + "  " + format_preview,
                   role=@views.TextRole::Caption,
-                  width=width - 30.0,
+                  width=field_width - 10.0,
                   height=16.0,
                   align=@core.TextAlign::TextStart,
-                  ellipsis=true,
+                  wrap=true,
                 ).foreground(
                   if selected {
-                    @core.Color::white()
+                    ui_accent()
                   } else {
-                    @core.Color::rgba(r=0.38, g=0.30, b=0.18)
+                    ui_text_muted()
                   },
                 ),
                 @views.text(
-                  run.text,
+                  text_preview,
                   role=@views.TextRole::Body,
-                  width=width - 30.0,
+                  width=field_width - 10.0,
                   height=22.0,
                   align=@core.TextAlign::TextStart,
-                  ellipsis=true,
-                ).foreground(
-                  if selected {
-                    @core.Color::white()
-                  } else {
-                    @core.Color::rgba(r=0.12, g=0.16, b=0.22)
-                  },
-                ),
+                  wrap=true,
+                ).foreground(if selected { ui_text() } else { ui_text() }),
               ],
               spacing=1.0,
               align=@views.CrossAlign::Stretch,
             ),
-            width=width - 20.0,
-            height=46.0,
-            background=if selected {
-              @core.Color::rgba(r=0.86, g=0.42, b=0.10)
-            } else {
-              @core.Color::rgba(r=0.97, g=0.98, b=1.0)
-            },
+            width=field_width,
+            height=52.0,
+            background=if selected { ui_selected() } else { ui_surface_alt() },
+            corner_radius=4.0,
+            border=Some(
+              if selected {
+                ui_colored_border_style(ui_accent())
+              } else {
+                ui_border_style()
+              },
+            ),
             padding=3.0,
           ).on_tap(SelectWriteRun(paragraph.index, run.index)),
         )
@@ -17645,10 +18160,10 @@ fn write_inspector(model : Model) -> @moui.View[Msg] {
         @views.text(
           reason,
           role=@views.TextRole::Caption,
-          width=width - 20.0,
+          width=field_width,
           height=28.0,
           align=@core.TextAlign::TextStart,
-          ellipsis=true,
+          wrap=true,
         ).foreground(@core.Color::rgba(r=0.44, g=0.36, b=0.24)),
       )
       if model.write_is_editing() {
@@ -17686,12 +18201,19 @@ fn write_inspector(model : Model) -> @moui.View[Msg] {
           @views.row(
             [
               @views.text(
-                model.write_selected_run_text(),
+                ui_truncate_chars(
+                  model.write_selected_run_text(),
+                  if width < 280.0 {
+                    14
+                  } else {
+                    26
+                  },
+                ),
                 role=@views.TextRole::Body,
-                width=field_width - 66.0,
+                width=(field_width - 86.0).max(40.0),
                 height=30.0,
                 align=@core.TextAlign::TextStart,
-                ellipsis=true,
+                wrap=true,
               ),
               action_button(
                 "编辑 run",
@@ -17710,22 +18232,29 @@ fn write_inspector(model : Model) -> @moui.View[Msg] {
   @views.container(
     @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
     width~,
-    background=@core.Color::rgba(r=0.94, g=0.97, b=1.0),
+    background=ui_surface(),
+    corner_radius=6.0,
+    border=Some(ui_border_style()),
     padding=8.0,
   )
 }
 
 ///|
-fn write_workspace(model : Model) -> @moui.View[Msg] {
+fn write_workspace(
+  model : Model,
+  rail_width : Double,
+  canvas_height : Double,
+  panel_width : Double,
+) -> @moui.View[Msg] {
   let children : Array[@moui.View[Msg]] = [
-    write_rail(model),
+    write_rail(model, rail_width, canvas_height),
     @views.expanded(write_canvas_surface(model), weight=1.0),
   ]
   if model.write_text_inspector_open() ||
     model.write_state.m3_panel != WriteM3Closed ||
     model.write_structure_panel_open() ||
     model.write_format_panel_open() {
-    children.push(write_m3_side_panel(model))
+    children.push(write_m3_side_panel(model, panel_width, canvas_height))
   }
   @views.row(children, spacing=0.0, align=@views.CrossAlign::Stretch)
 }
@@ -17734,142 +18263,130 @@ fn write_workspace(model : Model) -> @moui.View[Msg] {
 fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
   let page_count = model.write_page_count()
   let page_index = model.write_page_index()
-  let paragraph = match model.write_selected_paragraph_address() {
-    Some(address) => address
-    None => "无段落选择"
+  let page_label = if page_count == 0 {
+    "未加载文档"
+  } else {
+    "第 \{(page_index + 1).to_string()}/\{page_count.to_string()} 页"
   }
-  let run = match model.write_selected_run_address() {
-    Some(address) => address
-    None => "—"
-  }
-  let cell = match model.write_selected_cell_address() {
+  let selection = match model.write_selected_cell_address() {
     Some(address) =>
       if model.write_selected_cell_editable() {
         "单元格 " + address
       } else {
         "单元格 " + address + "（只读）"
       }
-    None => "无单元格选择"
+    None => ui_short_selection(model)
   }
   let items : Array[String] = [
-    "MoWrite · 第 \{(page_index + 1).to_string()}/\{page_count.to_string()} 页",
-    if model.write_state.dirty {
-      "未保存"
-    } else {
-      "已保存"
-    },
+    page_label,
+    ui_truncate_chars(selection, 30),
+    ui_save_status_label(model),
+    "缩放 \{(model.write_state.zoom * 100.0).to_int().to_string()}%",
   ]
-  match model.write_selected_table() {
-    Some(table) =>
-      items.push(
-        "表格 " +
-        table.address +
-        " " +
-        table.rows.to_string() +
-        "×" +
-        table.columns.to_string() +
-        " · merged " +
-        table.merged_cell_count.to_string(),
-      )
-    None => items.push("无表格选择")
-  }
-  let setup = model.write_page_setup()
-  items.push(write_header_footer_summary(model))
-  items.push(setup.size_label())
-  items.push("显式分页符 " + model.write_page_break_count().to_string())
   match model.write_selected_page_break() {
     Some(index) =>
       match model.write_page_breaks().get(index) {
         Some(page_break) =>
-          items.push(
-            "分页符 " +
-            page_break.anchor_address +
-            "#" +
-            (page_break.ordinal + 1).to_string(),
-          )
+          items.push("分页符 #" + (page_break.ordinal + 1).to_string())
         None => ()
       }
     None => ()
   }
-  if !model.write_pdf_available() {
-    items.push("PDF 导出仅 native")
-  } else if model.write_pdf_path() != "" {
+  if model.write_pdf_available() && model.write_pdf_path() != "" {
     match model.write_pdf_error() {
-      Some(message) => items.push("PDF 错误：" + message)
-      None =>
-        items.push(
-          "PDF " +
-          model.write_pdf_path() +
-          " · " +
-          model.write_pdf_pages().to_string() +
-          " 页 · " +
-          model.write_pdf_bytes().to_string() +
-          " 字节",
-        )
+      Some(message) =>
+        items.push("PDF 错误：" + ui_truncate_chars(message, 20))
+      None => items.push("PDF " + model.write_pdf_pages().to_string() + " 页")
     }
-  }
-  items.push(cell)
-  match model.write_m4_diagnostics().get(0) {
-    Some(message) => items.push("表格诊断：" + message)
-    None => ()
-  }
-  items.push("段落 " + paragraph + " · run " + run)
-  items.push(
-    "撤销 \{model.write_state.undo.length().to_string()} / 重做 \{model.write_state.redo.length().to_string()}",
-  )
-  items.push("缩放 \{(model.write_state.zoom * 100.0).to_int().to_string()}%")
-  match write_header_footer_diagnostic(model) {
-    Some(message) => items.push("页眉页脚诊断：" + message)
-    None => ()
+  } else if !model.write_pdf_available() && width >= 1280.0 {
+    items.push("PDF 导出仅 native")
   }
   match model.write_state.error {
-    Some(message) => items.push("错误：" + message)
-    None => items.push(model.write_state.status)
+    Some(message) => items.push("错误：" + ui_truncate_chars(message, 24))
+    None =>
+      if model.write_state.status != "" {
+        items.push(ui_truncate_chars(model.write_state.status, 28))
+      }
   }
-  @views.status_bar(items, width~, height=32.0)
+  @views.status_bar(items, width~, height=ui_status_height())
 }
 
 ///|
 fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
+  let rail_width = ui_sidebar_width(width)
+  let panel_open = model.write_text_inspector_open() ||
+    model.write_state.m3_panel != WriteM3Closed ||
+    model.write_structure_panel_open() ||
+    model.write_format_panel_open()
+  let panel_width = if panel_open { ui_inspector_width(width) } else { 0.0 }
+  let details_height = if ui_details_visible(model, width) {
+    write_details_height(width)
+  } else {
+    0.0
+  }
+  let canvas_height = (height -
+  ui_title_height() -
+  ui_toolbar_height() -
+  write_format_bar_height(width) -
+  details_height -
+  ui_status_height()).max(150.0)
+  let children : Array[@moui.View[Msg]] = [
+    title_bar(model, width),
+    write_toolbar(model, width),
+    write_format_bar(model, width),
+  ]
+  if details_height > 0.0 {
+    children.push(write_m3_bar(model, width))
+    children.push(write_m4_bar(model, width))
+  }
+  children.push(
+    @views.expanded(
+      write_workspace(model, rail_width, canvas_height, panel_width),
+      weight=1.0,
+    ),
+  )
+  children.push(write_status_line(model, width))
   @views.container(
-    @views.column(
-      [
-        title_bar(model, width),
-        write_toolbar(model, width),
-        write_format_bar(model, width),
-        write_m3_bar(model, width),
-        write_m4_bar(model, width),
-        @views.expanded(write_workspace(model), weight=1.0),
-        write_status_line(model, width),
-      ],
-      spacing=0.0,
-      align=@views.CrossAlign::Stretch,
-    ).frame(width~, height~),
+    @views.column(children, spacing=0.0, align=@views.CrossAlign::Stretch).frame(
+      width~,
+      height~,
+    ),
     width~,
     height~,
-    background=@core.Color::rgba(r=0.95, g=0.96, b=0.98),
+    background=ui_bg(),
     padding=0.0,
-  )
+  ).theme(ui_theme())
 }
 
 ///|
 fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
+  let rail_width = ui_sidebar_width(width)
   let inspector_width = if model.text_inspector_open() ||
     model.chart_inspector_open ||
     model.transition_inspector_open ||
     model.notes_inspector_open ||
     model.table_inspector_open ||
     model.animation_inspector_open {
-    300.0
+    ui_inspector_width(width)
   } else {
     0.0
   }
-  let canvas_width = (width - 208.0 - inspector_width).max(360.0)
-  let canvas_height = (height - 46.0 - 50.0 - 44.0 - 32.0).max(300.0)
+  let canvas_width = (width - rail_width - inspector_width).max(280.0)
+  let details_height = if ui_details_visible(model, width) {
+    ui_details_height(width)
+  } else {
+    0.0
+  }
+  let canvas_height = (height -
+  ui_title_height() -
+  ui_toolbar_height() -
+  ui_format_bar_height() -
+  details_height -
+  ui_status_height()).max(160.0)
   @views.container(
     @views.column(
       [
@@ -17877,7 +18394,9 @@ fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
         toolbar(model, width),
         format_bar(model, width),
         @views.expanded(
-          workspace(model, canvas_width, canvas_height, inspector_width),
+          workspace(
+            model, rail_width, canvas_width, canvas_height, inspector_width,
+          ),
           weight=1.0,
         ),
         status_line(model, width),
@@ -17887,9 +18406,11 @@ fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
     ).frame(width~, height~),
     width~,
     height~,
-    background=@core.Color::rgba(r=0.95, g=0.96, b=0.98),
+    background=ui_bg(),
     padding=0.0,
-  ).on_key(slide_global_key_message)
+  )
+  .theme(ui_theme())
+  .on_key(slide_global_key_message)
 }
 
 ///|
