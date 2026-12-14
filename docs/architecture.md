@@ -1,17 +1,18 @@
-# MoOffice 架构（MoSlide M4 + MoWrite M3 + MoSheet M3）
+# MoOffice 架构（MoSlide M4 + MoWrite M3 + MoSheet M4）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 已合并到
-`main`。MoWrite M2 由 PR #9 合并到
+MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 已
+合并到 `main`。MoWrite M2 由 PR #9 合并到
 `6103c919eac7e6664a33f50e5a68084a0f5fe46f`，MoSlide M3 由 PR #10 合并到
 `1d9842f2126de8ee20461a6f54f887f6d65a5b10`，MoSheet M3 由 PR #11 合并到
 `5a479bad7391ea39a170b155ed0f153f688a5692`，MoWrite M3 由 PR #12 合并到
-`bb9e0df85ed00df87f365a4d04c56859bd7c6385`。当前工作基线为
-`main@bb9e0df8`。当前分支 `wzzc-dev/mooffice-moslide-m4` 交付
-**MoSlide M4**：真实 table graphic frame、table/cell/行列编辑、基础入场
-动画、编辑器内预览、精确 PDF `Unsupported` 边界、fixture/截图/测试与文档。
-MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 行为保持
-不变，且不带参数启动仍默认加载 MoSlide。
+`bb9e0df85ed00df87f365a4d04c56859bd7c6385`，MoSlide M4 由 PR #13 合并到
+`ea0d20113da4bfa6303729ff744cec73da9d7575`。当前工作基线为
+`main@ea0d2011`。当前分支 `wzzc-dev/mooffice-sheet-m4` 交付
+**MoSheet M4**：真实矩形合并/取消合并、inline-list 数据验证、classic
+纯文本批注、fixture/截图/测试与文档。MoSlide M0/M1/M2/M3/M4、
+MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 行为保持不变，且不带参数启动
+仍默认加载 MoSlide。
 
 ## 分层
 
@@ -43,6 +44,7 @@ tools/screenshot_sheet_m0/ MoSheet M0 截图状态
 tools/screenshot_sheet_m1/ MoSheet M1 截图状态
 tools/screenshot_sheet_m2/ MoSheet M2 截图状态（公式/格式/工作表）
 tools/screenshot_sheet_m3/ MoSheet M3 图表/条件格式/冻结截图状态
+tools/screenshot_sheet_m4/ MoSheet M4 合并/验证/批注截图状态
 tools/screenshot_mowrite_m0/ MoWrite M0 截图状态
 tools/screenshot_mowrite_m1/ MoWrite M1 截图状态
 tools/screenshot_mowrite_m2/ MoWrite M2 表格/图片/cell 编辑/PDF 截图状态
@@ -84,10 +86,14 @@ step order。app/editors 只消费这些 DTO，不接触 table/timing XML。
 `MoWorkbook`、`MoSheet`、`MoCell`、`MoCellAddress`、`MoCellKind`、
 `MoCellValue`、`MoCellStyle`、`MoStyleEdit`、`MoNumberFormat`、
 `MoCalcError`、`MoUsedRange`、`MoRecalcInfo`、`MoXlsxError`，以及
+`MoMergedRange`、`MoDataValidation`、`MoCellComment`，以及
 `load` / `save` / `set_cell_value` / `set_range` / `clear_range` /
 `set_style_range` / `set_number_format_range` / `recalculate_all` /
 `recalculate_with_limit` / `add_sheet` / `rename_sheet` / `delete_sheet` /
-`set_row_height` / `set_col_width` 等操作。`MoCellValue`
+`set_row_height` / `set_col_width` / `merge_range` / `unmerge_range` /
+`apply_list_validation` / `clear_list_validations` /
+`add_cell_comment` / `replace_cell_comment` / `delete_cell_comment` 等操作。
+`MoCellValue`
 显式区分空白、字符串、数值、布尔与公式；`MoCellStyle` 暴露 bold、italic、
 font_size_pt、font_color_hex、fill_hex、align、font_family、has_border、
 number_format、语义 `number_format_kind` 与原始 style_id。`MoCell` 分开保存
@@ -95,10 +101,11 @@ raw/formula、新鲜 `display`、格式化 `formatted_display`、XLSX cached
 `cached_display` 与 `MoCalcError?`；`MoSheet` 用稀疏
 `Map[String, MoCell]` 保存 cell，带 workbook 顺序 `index`、稀疏
 `used_range`，并用以 1 为起点的 `Map[Int32, Double]` 保存显式行高（pt）与
-列宽（Excel 字符单位），同时携带 workbook 默认真值与只读 merged_ranges。
+列宽（Excel 字符单位），同时携带 workbook 默认真值、原始 `merged_ranges`
+字符串与 M4 的 `merged_cells`/`data_validations`/`comments` DTO 列表。
 app 的 `SheetState` 只持有这些 DTO、active sheet、anchor/active cell、
-clipboard、zoom、dirty、编辑 drafts、resize 状态与历史，不接触
-`@xlsx.Style`。
+clipboard、zoom、dirty、编辑 drafts、resize 状态、M3/M4 面板与历史，不接触
+`@xlsx.Style`、`MergeCell`、`DataValidation`、`Comment` 或 XML。
 
 `@docx` / `@pagelayout` 类型只存在于 `engines/docx`。MoWrite 公开 `MoDoc`、
 `MoDocParagraph`、`MoDocRun`、`MoDocRunFormat`、`MoDocAlign`、`MoDocPage`、
@@ -142,15 +149,17 @@ selection、dirty、save path、编辑状态与 undo/redo 历史：
   run/文本草稿、chart draft、transition、notes draft、M4 table cell/
   column-width draft、animation draft 与 preview 状态、dirty、PDF 状态与
   历史。
-- `SheetState` 承载 MoSheet workbook、sheet/cell 选择、滚动/zoom 与历史。
+- `SheetState` 承载 MoSheet workbook、sheet/cell 选择、滚动/zoom、M3
+  chart/CF/freeze 面板与 M4 merge/validation/comment 面板、draft、状态与
+  历史。
 - `WriteState` 承载 `MoDoc`、当前页、段落/run/table cell 选择、滚动/zoom、
   M3 页眉页脚 kind/variant/draft/editing、页面设置 draft、选中的显式
   分页符、编辑草稿与历史。
 
 切换前若当前工作区有 pending edit，会先提交：MoSlide 提交当前 run、文本
 overlay、chart data、table cell draft 或 notes draft，
-MoSheet 提交 cell/formula draft，MoWrite 提交段落 draft 与 header/footer
-draft。切回已有工作区时恢复
+MoSheet 提交 cell/formula draft（M4 面板 draft 只属于 MoSheet），MoWrite
+提交段落 draft 与 header/footer draft。切回已有工作区时恢复
 其状态；尚无 DOCX 时加载内置 MoWrite demo。M4 仍不尝试完整多文档
 `DocumentSession` 重构，默认启动页仍是 MoSlide。MoSlide 在切换 shape/slide、
 格式命令、插入图片、图表/切换/备注/表格/动画变更、保存、undo/redo、PDF
@@ -254,6 +263,34 @@ MoSheet M1/M2 的命令面：
 - 行列尺寸：`SheetSetRowHeight` / `SheetSetColWidth`；拖动过程只更新当前
   preview 状态，pointer Up 才 push 一次 undo snapshot。
 - 历史与保存：`Undo` / `Redo` / `Save`，均按当前 `DocKind` 分发。
+
+MoSheet M3/M4 新增命令面：
+
+- 图表：`SheetInsertChart(MoSheetChartKind)` / `SheetSelectChart` /
+  `SheetDeleteChart`；插入/删除各一个 50 步 snapshot，图表面板只发 DTO
+  request。
+- 条件格式与冻结：`SheetToggleCfPanel` / `SheetCf*DraftChanged` /
+  `SheetApplyDataBar` / `SheetApplyColorScale` / `SheetApplyIconSet` /
+  `SheetApplyCellIs` / `SheetClearConditionalFormats`；
+  `SheetToggleFreezePanel` / `SheetFreezeRows` / `SheetFreezeCols` /
+  `SheetFreezeAtCell` / `SheetUnfreezePanes`。应用/清除/冻结各一个
+  snapshot，`SelectSheet` 与 panel 开合不进历史。
+- 合并：`SheetMergeCells` / `SheetUnmergeCells`。命令先提交 pending
+  cell/formula draft，取当前 workspace 的规范化矩形选区；engine 做
+  single-cell/冲突/非空 covered 与完整 unmerge 校验后才写回真实
+  worksheet，成功后更新 `merged_cells`、dirty 与状态栏。
+- 数据验证：`SheetToggleValidationPanel(Bool)` /
+  `SheetValidationItemsDraftChanged(String)` /
+  `SheetToggleValidationAllowBlank` / `SheetApplyListValidation` /
+  `SheetClearListValidation`；apply/clear 各一个 snapshot，面板列表只
+  读取 `MoDataValidation`。
+- 批注：`SheetToggleCommentPanel(Bool)` /
+  `SheetCommentAuthorDraftChanged(String)` /
+  `SheetCommentTextDraftChanged(String)` / `SheetAddComment` /
+  `SheetReplaceComment` / `SheetDeleteComment`；add/replace/delete 各一个
+  snapshot，author 默认 `wzzc-dev`。
+- 上述 M3/M4 命令都通过 `app.update` 修改 DTO；view 不直接改
+  `MoMergedRange`/`MoDataValidation`/`MoCellComment`，也不接触上游类型。
 
 MoWrite M1/M2 的命令面：
 
@@ -1130,6 +1167,193 @@ passthrough 保留，不提供任意 custom format 编辑器。公式栏与编�
   不保证；正常使用范围在上限内时结果完整。依赖图的细粒度失效是后续里程碑，
   不是 M2 已承诺能力。
 
+## MoSheet M4 merge / validation / comment 边界
+
+M4 仍保持 `engines/xlsx` 为唯一上游边界。开工 spike 与随后的 native 测试
+确认以下 API/字段可跨包使用：`Workbook::merge_cells`、
+`Workbook::unmerge_cells`、`Workbook::get_merge_cells`、
+`Workbook::get_merge_cells_info(..., without_values=false)` 及
+`MergeCell::get_start_axis/get_end_axis/get_cell_value`；
+`Workbook::add_data_validation_list`、`get_data_validations`、
+`delete_data_validation` 与 `DataValidation::new/set_drop_list` 的
+`sqref/validation_type/formula1/allow_blank/show_drop_down/prompt/error`；
+以及 `Workbook::add_comment/get_comments/replace_comment/delete_comment`
+和 `Comment` 的 `cell/author/text/width/height`。这些上游类型只在 engine
+内出现，app/editors 只消费 MoOffice-owned DTO。
+
+### Merge range 读取、DTO 与命中
+
+`MoSheet.merged_cells` 与原始 `merged_ranges` 分开保存：
+
+```text
+MoMergedRange {
+  sheet_index, sheet_name
+  start_row, start_col, end_row, end_col
+  origin_text: String?
+  source_range: String
+  diagnostic: String?
+}
+```
+
+`merged_ranges` 保留 `mergeCell@ref` 原文，供诊断/round-trip；`merged_cells`
+是 renderer/命中消费的矩形 DTO。engine 先从 `get_merge_cells(sheet)` 读取
+原始列表，再以 `get_merge_cells_info(..., without_values=false)` 建立
+canonical range → origin value 的映射；解析失败的范围保留原始字符串与
+`diagnostic`，不丢弃。`origin_text` 优先取 info 值，其次回退到
+`get_cell_value`。
+
+`get_merge_cells_info` 会把重叠范围 union 成可见区域，因此 engine 另用原始
+列表检测所有两两相交的 merge，并把双方标为
+“重叠/嵌套，M4 仅支持非重叠矩形合并并保留只读”。这样已有 nested merge
+不会被静默拍平；`is_read_only()` 使这些范围不能进入编辑，也不能被
+unmerge。M4 不创建 nested/跨表 merge。
+
+坐标 helpers 是 `merge_at(row,col)`、`merge_origin(row,col)` 与
+`cell_is_covered(row,col)`。app 点击 merge 内任意 cell 时把选中范围规范化
+到整个矩形，active cell 落到 origin；`StartCellEdit` 对 covered cell 明确
+只读。这样命中框、名称框、公式栏和状态栏对同一 merge 使用同一 origin。
+
+### Merge 绘制边界
+
+`grid_m4.mbt` 只消费 `MoMergedRange` 与 M1/M3 的 frozen-aware metrics：
+
+- `merged_cell_rect_frozen` 取 origin/end 两个 `cell_rect_frozen` 的
+  min-left/top 与 max-right/bottom，合成一个矩形；冻结行列、滚动和 zoom
+  仍由 `cell_rect_frozen` 负责，不在 renderer 里重新推导坐标。
+- origin cell 存在时，M1 fill、M3 conditional format 与文本都只按 origin
+  绘制；文本水平与垂直居中到整个 merged rect。origin cell DTO 缺席但
+  `origin_text` 存在时，用 `m4_draw_merged_origin_text` 绘制保留文本。
+- covered cell 在 `draw_sheet_cell_at` 中提前返回，因此不会重复画文本、
+  验证/批注 marker、光标、selection handle 或内部 grid line；只在矩形
+  右边/下边画外边界。这样合并区域内没有网格线穿过。
+- 批注/验证 marker 只在 origin 绘制，避免 covered cell 重复。selection
+  overlay、active-cell frame、headers 与 freeze line 仍在 cell 之后绘制，
+  因此选中整个 merge 时边界仍可辨认。
+- chart anchor 使用独立的 `chart_rect_local`/`cell_rect_frozen`，不因
+  merge 移动；merge 是 worksheet metadata，不写 cell value 或 chart
+  anchor。
+
+### Merge 写入、冲突与不丢内容
+
+app 的 `SheetMergeCells` / `SheetUnmergeCells` 先提交 pending
+cell/formula draft，再用当前规范化矩形选区调用 engine；成功后把修改前
+的 workbook bytes push 到有界 50 步历史并刷新 DTO。
+
+`merge_range` 在写回前检查：
+
+1. 选区在工作表边界内，且不是单个 cell；
+2. 与已有 merge 不相交；相交时错误包含已有范围地址；
+3. 除左上角 origin 外没有非空 cell；若有，错误包含该 cell 并提示先清空，
+   避免静默丢数据；
+4. 通过后调用 `Worksheet::merge_cells(range.address())`，再 refresh。
+
+`unmerge_range` 只处理被选区完整包含的 merge；部分相交直接拒绝。它还会
+拒绝：
+
+- 带 `diagnostic` 的不支持/重叠 merge，保持只读；
+- covered cell 仍有非空内容的 merge，因为取消会暴露隐藏数据。
+
+通过后对每个目标调用 `Worksheet::unmerge_cells(source_range)`。origin 文本
+保留，covered cell 为空；merge 本身不清除公式结果、条件格式、批注或
+chart。测试覆盖在 chart anchor `E2` 上合并 `E2:G2` 后 3 个 chart/4 条 CF/
+1×1 freeze 均不移动或丢失，以及仅含 comment 的 covered cell 在
+merge/unmerge、保存重开后 comment 仍保留。unsupported merge 的 original
+XML 始终保留，M4 不声称完整 Excel merge fidelity。
+
+### Inline list validation 读取、写回与提交校验
+
+`MoDataValidation` 的跨包形状为：
+
+```text
+MoDataValidation {
+  sqref: String
+  range: MoCellRange
+  ranges: Array[MoCellRange]
+  kind: List|Unsupported
+  items: Array[String]
+  allow_blank, show_drop_down: Bool
+  prompt, error, diagnostic: String?
+}
+```
+
+engine 用 `get_data_validations(sheet)` 读取 upstream 顺序，把 sqref 解析成
+一个或多个 `MoCellRange`；多范围规则在每个范围内都生效。只有
+`validation_type == "list"` 且 `formula1` 是 inline list 时才标记 `List`：
+parser 接受 `"A,B,C"` 或等价 quoted list，去除首尾引号并还原 `""`；
+包含 `:`/`!`/前导 `=` 的 range/named formula 保留为 `Unsupported`，并给出
+诊断；未 quoted 的单个 token 可能是命名范围，也保持 Unsupported。inline
+list 中的空项/重复项进入 diagnostic，但原规则仍保留。非 List 类型同样保留
+原始 sqref/formula 并显示“不支持验证类型”。
+
+renderer 对 `validation_at` 命中的 origin cell 在右下角画小三角 marker；
+选中 cell 时 panel 显示 range、items 与 allow_blank。合并 cell 的 marker
+只在 origin 绘制，covered cell 不重复显示；验证规则仍保留在 worksheet DTO，
+绝不写进 cell value/style。
+
+`apply_list_validation` 在 engine 内 trim/去空项/拒绝重复项，调用
+`Worksheet::add_data_validation_list(range, items, allow_blank=...)`，refresh
+后重新读取并验证同一 range 确有相同 items 与 allow_blank 的 inline list；
+若上游读回失败则返回错误，而不是让 UI 报告成功。当前依赖版本的
+`add_data_validation_list` 读回 `show_drop_down=false`，DTO 如实暴露该值。
+同 range 新规则按上游行为追加，状态栏明确提示；其他 range 的规则不受
+影响。
+
+`clear_list_validations` 先检查与选区相交的其他规则：若遇到
+`Unsupported` 则拒绝清除，以保留原始公式/range；否则调用
+`delete_data_validation(sqrefs=[selection])`，refresh 后只更新目标规则。
+测试用 `D4` 与 `D4:D5` 证明选定范围被移除、`D5` 的剩余项和
+`B4:B6`/`E4:E5` 均保留。
+
+cell 提交路径 `apply_cell_edit` 在写入目标 cell 后读取新
+`formatted_display` 作为 display 值，再用 `MoDataValidation::accepts`
+校验：
+
+- 空文本按 `allow_blank` 接受或拒绝；
+- 非空值必须精确在 items 中；
+- 公式结果按新鲜 display 值校验，不把 `=...` 文本误判为结果。
+
+若拒绝，app 从写前 snapshot 重新 load 原 workbook，保持编辑 draft 打开并
+显示“值必须在列表中”或“不允许空值”，不 push undo。apply/clear 与合法
+编辑各一个 snapshot；50 步历史、保存/重开后 items/range/allow_blank 与
+marker 一致。M4 不做数值区间、日期、文本长度、自定义公式或跨表 list。
+
+### Comment story、标记与 inspector
+
+`MoCellComment` 保存可空 `cell`、保留 `cell_ref`、author、纯文本 text、
+可空 width/height 与 diagnostic。`get_comments(sheet)` 的 classic comment
+按 upstream 顺序转 DTO；cell 地址无法解析时保留原始 cell_ref 与诊断，
+sheet 仍可打开。text 中的换行保留，panel preview 把换行折叠成空格。
+
+merge 上的 comment 以 origin 为锚：`m4_comment_anchor` 先查
+`merge_origin`；添加/更新/删除都使用该 address。已有 covered-cell comment
+不被 merge 删除，`comment_for_cell` 在选中 merge origin 时也能展示它。
+renderer 对 origin/普通 cell 在右上角绘制红色三角；panel 显示 author/text，
+不遮挡 cell 文本、公式或条件格式。
+
+`add_cell_comment` 拒绝空 text 和同一 cell 的重复 comment，author 空白时
+使用 `wzzc-dev`，调用 `Worksheet::add_comment`；`replace_cell_comment`
+要求已有 comment，并在替换时保留读取到的 VML width/height；
+`delete_cell_comment` 只删当前 origin。三个操作各一个 50 步 snapshot，
+保存/重开后 author/text 与数量一致，不影响其他 cell/M2/M3 内容。M4 不
+支持回复/线程、富文本、图片、@提醒或作者管理。
+
+### 与 M3 chart/CF/freeze 共存及状态隔离
+
+M4 不把 merge/validation/comment 折进 cell/style：worksheet 上并列
+`merged_cells`、`data_validations`、`comments`，M3 的 `charts`、
+`conditional_formats`、`freeze_panes` 保持独立。merge 写回是 OOXML merge
+metadata，不改 cell range、chart drawing anchor、CF sqref 或 pane split；
+renderer 仍用 frozen-aware 坐标，所以合并不会移动 chart、破坏冻结线或
+让 CF 越界。测试覆盖 M3 sheet 上新增 `A20:C20` merge 后 3 chart/4 CF/
+1 行+1 列 freeze 的 round-trip，以及 merge 与 chart anchor `E2` 重叠的
+`E2:G2` 用例。
+
+`SheetState` 拥有 M4 panel 开合、validation draft/allow_blank、comment
+author/text draft 与 merge/validation/comment 修改历史；MoSlide 的
+table/animation 状态与 MoWrite 的页面/表格/header-footer 状态不共享。切换
+doc kind 前提交当前 MoSheet pending cell/formula draft；切回时恢复
+selection/panel/draft/history，默认启动仍为 MoSlide。
+
 ## MoSheet M3 chart / conditional-format / freeze 边界
 
 ### Chart part → XML inspect → c:f → cell values
@@ -1292,12 +1516,13 @@ editor 的坐标模型使用：
 ### UI/状态隔离
 
 app 的 `SheetState` 增加 chart/CF/freeze 的 panel、draft、selection 与
-snapshot 状态；MoSlide 的 `Model` 顶层 chart/transition/notes 状态和
-MoWrite 的 `WriteState` 页面/表格状态不共享。切换 MoSlide/MoSheet/MoWrite
-只切当前 workspace，各编辑器的 DTO、dirty、save path、selection 与
-undo/redo 历史互不影响。M3 工具栏与折叠面板只发 `Msg`，view 不直接修改
-DTO；状态栏的 chart 数/诊断、条件格式数、冻结行列数与选区/dirty 同属
-MoSheet 状态。
+snapshot 状态，并承载 M4 merge/validation/comment panel、draft、允许空值
+与 comment author/text 状态；MoSlide 的 `Model` 顶层 chart/transition/
+notes 状态和 MoWrite 的 `WriteState` 页面/表格状态不共享。切换
+MoSlide/MoSheet/MoWrite 只切当前 workspace，各编辑器的 DTO、dirty、save
+path、selection 与 undo/redo 历史互不影响。M3/M4 工具栏与折叠面板只发
+`Msg`，view 不直接修改 DTO；状态栏的 chart 数/诊断、条件格式数、冻结
+行列数、merge/validation/comment 数与选区/dirty 同属 MoSheet 状态。
 
 ## wasm-gc seam
 
@@ -1318,8 +1543,13 @@ MoSheet 状态。
   `export_pdf` 明确返回
   native-only 错误；不假装 I/O 或 PDF 成功。`xlsx_stub` 同步 M2 的
   `MoNumberFormat`/`MoCalcError`/`MoUsedRange`/`MoRecalcInfo` 形状、
-  数字格式与工作表预览命令，但 `recalculate_all` 不求值真实公式，
-  `load`/`save` 仍报 native-only。`docx_stub` 同步 M2 的
+  数字格式与工作表预览命令，并同步 M3/M4 的
+  `MoMergedRange`/`MoDataValidation`/`MoCellComment` 与
+  `merge_range`/`unmerge_range`/`apply_list_validation`/
+  `clear_list_validations`/`add_cell_comment`/`replace_cell_comment`/
+  `delete_cell_comment` 形状；这些 M4 修改在 wasm-gc 下都明确报
+  native-only，`recalculate_all` 不求值真实公式，`load`/`save` 仍报
+  native-only。`docx_stub` 同步 M2 的
   `MoDocTable`/`MoDocTableCell`/`MoDocImageItem`/`MoDocTableItem`/
   `MoDocPdfResult`、M3 `MoHeaderFooter`/`MoPageSetup`/`MoPageBreak`
   与 `MoDocPageItem::Table` 形状、分页文本预览和
@@ -1450,6 +1680,37 @@ merged-cell structural edits and merge/unmerge are out of scope, table
 style/theme fidelity is approximate, animation is basic entrance only (no
 paths/audio/triggers/curve editing), and copied shapes do not copy animations.
 
+MoSheet M4 keeps `engines/xlsx` as the only package importing `@mbtexcel` and
+`@mbtexcel/inspect`, and exposes MoOffice-owned `MoMergedRange`,
+`MoDataValidation`, and `MoCellComment` DTOs. `merged_cells` is built from
+`get_merge_cells` plus `get_merge_cells_info` origin values; raw refs and
+unsupported nested/overlap diagnostics are retained, so the upstream union
+helper cannot silently flatten unsupported source geometry. `merge_range`
+rejects single cells, conflicts, and non-empty covered cells before calling
+`merge_cells`; `unmerge_range` requires a full rectangle, refuses read-only
+diagnosed merges and hidden covered data, and calls `unmerge_cells` only after
+the checks. DTO-only painting uses frozen-aware origin/end coordinates, draws
+the origin fill/CF/text once and centered, skips covered text/markers/internal
+grid lines, and normalizes clicks inside a merge to the whole rectangle.
+Merge metadata never moves chart anchors or changes CF/freeze state; comments
+in covered cells survive merge/unmerge and save/reopen.
+
+`MoDataValidation` parses sqref into one or more rectangles and accepts only
+inline `List` formulas as enforceable items; range/named lists and all other
+types remain `Unsupported` with their source formula/diagnostic.
+`add_data_validation_list` is followed by a readback check of items and
+allow_blank, clear operations target overlapping list rules while preserving
+other ranges and refusing to delete unsupported rules, and cell commits check
+the fresh display value against items/allow_blank, restoring the original
+workbook and keeping the draft on rejection. `MoCellComment` maps classic
+comments with cell/author/text/optional width/height, marks cells at the
+top-right, resolves merged anchors to the origin, and add/replace/delete each
+use one 50-step snapshot. Known limits are rectangular non-overlapping merge
+only, inline-list validation only (the dependency reads `show_drop_down` back
+as false), and classic plain-text comments only, with no nested/cross-sheet
+merge, replies/threads/rich text/images/author management, or complete Excel
+fidelity.
+
 MoSheet M3 keeps `engines/xlsx` as the only package importing `@mbtexcel`,
 `@mbtexcel/inspect`, or upstream `@xlsx` types. Charts stay in
 `MoSheet.charts`, never in cell values. `Worksheet::charts()` supplies the
@@ -1525,5 +1786,6 @@ export is verified by `pdfinfo`, `pdfimages`, `pdftotext`, and `pdftoppm`,
 while the wasm-gc stub reports native-only. Known limits are no row/column/
 merge/width edits, read-only merged-cell geometry, no image insertion/
 replacement/crop/floating placement, PNG/JPEG only, and no full DOCX/PDF
-fidelity claim. MoSlide M0/M1/M2/M3, MoSheet M0/M1/M2/M3, and MoWrite M0/M1/M2
-remain regression-covered by the 189-test eight-package native gate.
+fidelity claim. MoSlide M0/M1/M2/M3/M4, MoSheet M0/M1/M2/M3/M4, and MoWrite
+M0/M1/M2/M3 remain regression-covered by the 234-test eight-package native
+gate.

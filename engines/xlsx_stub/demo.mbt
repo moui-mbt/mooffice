@@ -60,6 +60,10 @@ fn stub_sheet(name : String, index : Int32, cells : Array[MoCell]) -> MoSheet {
     charts: [],
     conditional_formats: [],
     freeze_panes: MoFreezePanes::none(),
+    merged_cells: [],
+    data_validations: [],
+    comments: [],
+    m4_diagnostics: [],
   }
 }
 

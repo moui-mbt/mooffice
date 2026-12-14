@@ -110,6 +110,10 @@ fn m3_test_sheet(
       split_mode: false,
       diagnostic: None,
     },
+    merged_cells: [],
+    data_validations: [],
+    comments: [],
+    m4_diagnostics: [],
   }
 }
 

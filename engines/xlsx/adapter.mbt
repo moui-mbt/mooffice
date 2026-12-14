@@ -445,6 +445,21 @@ fn build_sheet(
     @xlsx.Visible => false
     _ => true
   }
+  let (merged_cells, merge_diagnostics) = m4_build_merges(workbook, name, index)
+  let (data_validations, validation_diagnostics) = m4_build_validations(
+    workbook, name,
+  )
+  let (comments, comment_diagnostics) = m4_build_comments(workbook, name)
+  let m4_diagnostics : Array[String] = []
+  for diagnostic in merge_diagnostics {
+    m4_diagnostics.push(diagnostic)
+  }
+  for diagnostic in validation_diagnostics {
+    m4_diagnostics.push(diagnostic)
+  }
+  for diagnostic in comment_diagnostics {
+    m4_diagnostics.push(diagnostic)
+  }
   let provisional : MoSheet = {
     name,
     index,
@@ -461,6 +476,10 @@ fn build_sheet(
     charts: [],
     conditional_formats: [],
     freeze_panes: MoFreezePanes::none(),
+    merged_cells,
+    data_validations,
+    comments,
+    m4_diagnostics,
   }
   let charts = m3_build_charts(workbook, worksheet, provisional)
   let conditional_formats = m3_build_conditional_formats(workbook, worksheet)

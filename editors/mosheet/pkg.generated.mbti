@@ -13,6 +13,8 @@ pub let base_col_width_px : Double
 
 pub let base_row_height_px : Double
 
+pub fn cell_edit_rect_frozen(SheetMetrics, GridViewport, @mooffice_xlsx.MoSheet, Int32, Int32) -> @core.Rect
+
 pub fn cell_in_range(Int32, Int32, Int32, Int32, Int32, Int32) -> Bool
 
 pub fn cell_rect(GridViewport, Int32, Int32) -> @core.Rect
@@ -72,6 +74,10 @@ pub let max_col_px : Double
 pub let max_row_px : Double
 
 pub let max_zoom : Double
+
+pub fn merged_cell_is_covered(@mooffice_xlsx.MoSheet, Int32, Int32) -> Bool
+
+pub fn merged_cell_rect_frozen(SheetMetrics, GridViewport, @mooffice_xlsx.MoSheet, @mooffice_xlsx.MoMergedRange) -> @core.Rect
 
 pub let min_col_px : Double
 

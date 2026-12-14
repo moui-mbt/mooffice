@@ -666,6 +666,222 @@ pub fn MoFreezePanes::label(self : MoFreezePanes) -> String {
 }
 
 ///|
+/// A real worksheet merge range. M4 supports one rectangular, non-overlapping
+/// region per anchor. `diagnostic` is present when the source workbook already
+/// contains nested/overlapping merges; those ranges stay read-only instead of
+/// being silently flattened by the upstream merge-info helper.
+#derive(Eq, Debug)
+pub(all) struct MoMergedRange {
+  sheet_index : Int32
+  sheet_name : String
+  start_row : Int32
+  start_col : Int32
+  end_row : Int32
+  end_col : Int32
+  /// Origin display text retained for rendering and round-trip evidence.
+  origin_text : String?
+  /// Source `mergeCell@ref` retained even when coordinates cannot be parsed.
+  source_range : String
+  diagnostic : String?
+}
+
+///|
+pub fn MoMergedRange::range(self : MoMergedRange) -> MoCellRange {
+  MoCellRange::new(self.start_row, self.start_col, self.end_row, self.end_col)
+}
+
+///|
+pub fn MoMergedRange::address(self : MoMergedRange) -> String {
+  self.range().address()
+}
+
+///|
+pub fn MoMergedRange::origin_ref(self : MoMergedRange) -> String {
+  MoCellAddress::new(self.start_row, self.start_col).ref_name()
+}
+
+///|
+pub fn MoMergedRange::contains(
+  self : MoMergedRange,
+  row : Int32,
+  col : Int32,
+) -> Bool {
+  self.range().contains(row, col)
+}
+
+///|
+pub fn MoMergedRange::is_origin(
+  self : MoMergedRange,
+  row : Int32,
+  col : Int32,
+) -> Bool {
+  row == self.start_row && col == self.start_col
+}
+
+///|
+pub fn MoMergedRange::is_covered(
+  self : MoMergedRange,
+  row : Int32,
+  col : Int32,
+) -> Bool {
+  self.contains(row, col) && !self.is_origin(row, col)
+}
+
+///|
+pub fn MoMergedRange::is_read_only(self : MoMergedRange) -> Bool {
+  self.diagnostic is Some(_)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoDataValidationKind {
+  DataValidationList
+  DataValidationUnsupported
+}
+
+///|
+pub fn MoDataValidationKind::label(self : MoDataValidationKind) -> String {
+  match self {
+    DataValidationList => "列表"
+    DataValidationUnsupported => "不支持"
+  }
+}
+
+///|
+/// MoOffice-owned worksheet validation. Only `List` with inline items is
+/// enforceable in M4. Range/named lists and every other upstream type retain
+/// their source rule but are surfaced as `Unsupported` with a diagnostic.
+#derive(Eq, Debug)
+pub(all) struct MoDataValidation {
+  /// Original upstream sqref, retained verbatim for diagnostics/round-trip.
+  sqref : String
+  /// First parsed rectangle. Multi-range sources also populate `ranges`.
+  range : MoCellRange
+  ranges : Array[MoCellRange]
+  kind : MoDataValidationKind
+  items : Array[String]
+  allow_blank : Bool
+  show_drop_down : Bool
+  prompt : String?
+  error : String?
+  diagnostic : String?
+}
+
+///|
+pub fn MoDataValidation::applies_to(
+  self : MoDataValidation,
+  row : Int32,
+  col : Int32,
+) -> Bool {
+  for range in self.ranges {
+    if range.contains(row, col) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+pub fn MoDataValidation::range_address(self : MoDataValidation) -> String {
+  if self.ranges.length() == 0 {
+    self.sqref
+  } else if self.ranges.length() == 1 {
+    self.range.address()
+  } else {
+    let parts : Array[String] = []
+    for range in self.ranges {
+      parts.push(range.address())
+    }
+    parts.join(" ")
+  }
+}
+
+///|
+pub fn MoDataValidation::is_list(self : MoDataValidation) -> Bool {
+  self.kind == DataValidationList
+}
+
+///|
+pub fn MoDataValidation::has_diagnostic(self : MoDataValidation) -> Bool {
+  self.diagnostic is Some(_)
+}
+
+///|
+pub fn MoDataValidation::accepts(
+  self : MoDataValidation,
+  text : String,
+) -> Bool {
+  match self.kind {
+    DataValidationUnsupported => true
+    DataValidationList =>
+      if text == "" {
+        self.allow_blank
+      } else {
+        self.items.contains(text)
+      }
+  }
+}
+
+///|
+pub fn MoDataValidation::summary(self : MoDataValidation) -> String {
+  match self.kind {
+    DataValidationUnsupported =>
+      "暂不支持的数据验证（已保留原始规则）" +
+      (match self.diagnostic {
+        Some(message) => " · " + message
+        None => ""
+      })
+    DataValidationList =>
+      "列表 " +
+      self.items.join(" / ") +
+      (if self.allow_blank {
+        " · 允许空值"
+      } else {
+        " · 不允许空值"
+      }) +
+      (match self.diagnostic {
+        Some(message) => " · 诊断：" + message
+        None => ""
+      })
+  }
+}
+
+///|
+/// Plain-text classic cell comment. M4 deliberately exposes no replies,
+/// threading, rich text or author management.
+#derive(Eq, Debug)
+pub(all) struct MoCellComment {
+  /// Parsed anchor; absent only for a damaged source comment that is retained
+  /// by its raw `cell_ref` with a diagnostic.
+  cell : MoCellAddress?
+  cell_ref : String
+  author : String
+  text : String
+  width : Int32?
+  height : Int32?
+  diagnostic : String?
+}
+
+///|
+pub fn MoCellComment::has_diagnostic(self : MoCellComment) -> Bool {
+  self.diagnostic is Some(_)
+}
+
+///|
+pub fn MoCellComment::anchor_ref(self : MoCellComment) -> String {
+  self.cell_ref
+}
+
+///|
+pub fn MoCellComment::preview(self : MoCellComment) -> String {
+  self.text
+  .replace_all(old="\r", new=" ")
+  .replace_all(old="\n", new=" ")
+  .trim()
+  .to_owned()
+}
+
+///|
 /// MoOffice-owned request used by the app to apply a conditional format.
 /// The engine translates it into upstream options and writes real XLSX rules.
 #derive(Eq, Debug)
@@ -694,8 +910,8 @@ pub(all) struct MoSheet {
   col_widths : Map[Int32, Double]
   default_row_height_pt : Double
   default_col_width_chars : Double
-  /// Merged ranges are read-only metadata in M1 for display/round-trip tests;
-  /// merge/unmerge editing itself is out of scope.
+  /// Raw upstream `mergeCell@ref` strings retained for diagnostics and
+  /// round-trip. M4 editable rectangles live in `merged_cells`.
   merged_ranges : Array[String]
   /// Sparse used range computed from `cells`.
   used_range : MoUsedRange
@@ -705,6 +921,15 @@ pub(all) struct MoSheet {
   conditional_formats : Array[MoConditionalFormat]
   /// Frozen-pane state for this sheet.
   freeze_panes : MoFreezePanes
+  /// M4 merged ranges, separate from ordinary cell values and styles.
+  merged_cells : Array[MoMergedRange]
+  /// M4 data-validation rules in upstream worksheet order.
+  data_validations : Array[MoDataValidation]
+  /// M4 plain-text comments in upstream enumeration order.
+  comments : Array[MoCellComment]
+  /// Sheet-level M4 diagnostics when an upstream feature reader raises.
+  /// The workbook remains open and savable; the original rule is not invented.
+  m4_diagnostics : Array[String]
 }
 
 ///|
@@ -774,6 +999,117 @@ pub fn MoSheet::freeze_rows(self : MoSheet) -> Int32 {
 ///|
 pub fn MoSheet::freeze_cols(self : MoSheet) -> Int32 {
   self.freeze_panes.frozen_cols
+}
+
+///|
+pub fn MoSheet::merge_count(self : MoSheet) -> Int32 {
+  self.merged_cells.length()
+}
+
+///|
+pub fn MoSheet::validation_count(self : MoSheet) -> Int32 {
+  self.data_validations.length()
+}
+
+///|
+pub fn MoSheet::comment_count(self : MoSheet) -> Int32 {
+  self.comments.length()
+}
+
+///|
+pub fn MoSheet::merge_at(
+  self : MoSheet,
+  row : Int32,
+  col : Int32,
+) -> MoMergedRange? {
+  for range in self.merged_cells {
+    if range.contains(row, col) {
+      return Some(range)
+    }
+  }
+  None
+}
+
+///|
+pub fn MoSheet::merge_origin(
+  self : MoSheet,
+  row : Int32,
+  col : Int32,
+) -> MoCellAddress? {
+  match self.merge_at(row, col) {
+    Some(range) => Some(MoCellAddress::new(range.start_row, range.start_col))
+    None => None
+  }
+}
+
+///|
+pub fn MoSheet::cell_is_covered(
+  self : MoSheet,
+  row : Int32,
+  col : Int32,
+) -> Bool {
+  match self.merge_at(row, col) {
+    Some(range) => !range.is_origin(row, col)
+    None => false
+  }
+}
+
+///|
+pub fn MoSheet::validation_at(
+  self : MoSheet,
+  row : Int32,
+  col : Int32,
+) -> MoDataValidation? {
+  for validation in self.data_validations {
+    if validation.applies_to(row, col) {
+      return Some(validation)
+    }
+  }
+  None
+}
+
+///|
+pub fn MoSheet::comment_at(
+  self : MoSheet,
+  row : Int32,
+  col : Int32,
+) -> MoCellComment? {
+  let reference = MoCellAddress::new(row, col).ref_name()
+  for comment in self.comments {
+    if comment.cell_ref == reference {
+      return Some(comment)
+    }
+  }
+  None
+}
+
+///|
+pub fn MoSheet::comment_for_cell(
+  self : MoSheet,
+  row : Int32,
+  col : Int32,
+) -> MoCellComment? {
+  match self.comment_at(row, col) {
+    Some(comment) => Some(comment)
+    None =>
+      // A merged selection represents its whole region. Preserve a source
+      // comment anchored on a covered cell and surface it through the origin.
+      match self.merge_at(row, col) {
+        Some(range) if range.is_origin(row, col) => {
+          for comment in self.comments {
+            match comment.cell {
+              Some(address) if address.row >= range.start_row &&
+                address.row <= range.end_row &&
+                address.col >= range.start_col &&
+                address.col <= range.end_col => return Some(comment)
+              _ => ()
+            }
+          }
+          None
+        }
+        _ => None
+      }
+  }
 }
 
 ///|
