@@ -9,8 +9,8 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2 均已合并到
-`main`。
+MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 均已合并到
+`main`；**MoSlide M4 在当前分支 `wzzc-dev/mooffice-moslide-m4` 交付**。
 MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge commit
 为 `cd1bc2de64b44f58e952de258e07b6ca61803803`；**MoWrite M1 已通过 PR #7
 合并到 `main`**，merge commit 为
@@ -24,12 +24,14 @@ MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge comm
 合并到 `main`**，merge commit 为
 `1d9842f2126de8ee20461a6f54f887f6d65a5b10`；**MoSheet M3 已通过 PR #11
 合并到 `main`**，merge commit 为
-`5a479bad7391ea39a170b155ed0f153f688a5692`。当前基线为 `main@5a479bad`。
-本 PR 的分支 **`wzzc-dev/mooffice-mowrite-m3`** 在单一 MoUI 壳中交付
-**MoWrite M3**：页眉页脚读取/渲染/编辑、显式分页符、单节页面设置、
-PDF furniture 回归、50 步 undo/redo 与保存重开；MoSlide M0/M1/M2/M3、
-MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2 行为保持不变。不带参数启动仍
-默认 MoSlide。
+`5a479bad7391ea39a170b155ed0f153f688a5692`；**MoWrite M3 已通过 PR #12
+合并到 `main`**，merge commit 为
+`bb9e0df85ed00df87f365a4d04c56859bd7c6385`。当前基线为 `main@bb9e0df8`。
+本 PR 的分支 **`wzzc-dev/mooffice-moslide-m4`** 在单一 MoUI 壳中交付
+**MoSlide M4**：真实表格读取/插入/cell 编辑/行列操作、基础入场动画、
+编辑器内预览、精确 PDF `Unsupported` 边界、50 步 undo/redo 与保存重开；
+MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 行为
+保持不变。不带参数启动仍默认 MoSlide。
 
 ```text
 MoSlide M0  已合并：PPTX 打开、真实渲染、标题编辑、保存重开
@@ -43,13 +45,92 @@ MoSheet M2  已合并（PR #8，df03fae9）：公式重算/错误、数字格式
 MoWrite M2  已合并（PR #9，6103c919）：3×3 表格、cell 编辑、真实 PNG/JPEG、native PDF
 MoSlide M3  已合并（PR #10，1d9842f2）：真实 bar/line/pie 图表、插入/数据编辑、切换、演讲者备注
 MoSheet M3  已合并（PR #11，5a479bad）：真实 chart 读取/渲染/插入/删除、条件格式、冻结窗格
-MoWrite M3  本 PR：页眉页脚、显式分页符、单节页面设置、PDF furniture 回归
+MoWrite M3  已合并（PR #12，bb9e0df8）：页眉页脚、显式分页符、单节页面设置、PDF furniture 回归
+MoSlide M4  本 PR：真实 table graphic frame、cell/行列编辑、typed 入场动画、预览、PDF Unsupported
 ```
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
 与 MoWrite 三个工作区之间切换，每个工作区各自保留文档、选择、dirty、保存路径
 与历史；这不是完整的多文档 `DocumentSession` 重构，后续里程碑继续沿用同一壳
 与状态隔离。
+
+![MoSlide M4](docs/images/moslide-m4.png)
+
+上图为真实 offscreen Skia 渲染的 MoSlide M4（2160×1440）：画布显示从
+`fixtures/mooffice-demo.pptx` 真实 `<p:graphicFrame>`/`<a:tbl>` 解析出的
+3×3 CJK 表格，含一个跨两列的合并 cell；选中表格与合并 origin cell 后，
+右侧同时展开“表格”和“动画”面板。动画面板显示 step 1/2/3 的
+Fade、FlyIn Right、Wipe Up，状态栏显示 `动画预览 2/3 · 100%`。表格检查器
+显示真实行列/grid、选中 cell 坐标与合并只读限制。截图由
+`tools/screenshot_moslide_m4/` 通过公开 `Msg`/`update` 路径构造，renderer
+只消费 `MoTable`/`MoAnimation` DTO，不使用图片占位或假动画。原始 JSON 见
+[`docs/evidence/moslide-m4-screenshot-skia.json`](docs/evidence/moslide-m4-screenshot-skia.json)，
+尺寸/SHA-256/OCR/像素检查见
+[`docs/evidence/moslide-m4-screenshot-checks.txt`](docs/evidence/moslide-m4-screenshot-checks.txt)。
+
+### MoSlide M4
+
+- **真实表格 DTO**：`engines/pptx/` 从 `Shape::GraphicFrame` 与
+  `GraphicFrameContent::TableContent` 提取 `MoTable`；rows/cols、每行高度、
+  每列 grid 宽度、cell 文本/段数、`grid_span`/`row_span`/h/v merge/covered、
+  fill/border 与 `MoFrame` 都是 MoOffice-owned。表格作为
+  `MoShapeKind::Table` 的 shape，不把 cell 塞进普通文本 shape；其他
+  chart/chartEx/other graphic frame 继续按 M3 处理。损坏或 grid/row
+  不一致时保留 shape frame 并给出诊断，不影响整份 deck 打开。
+- **DTO-only 表格渲染**：`editors/moslide/table_renderer.mbt` 按 grid 列宽/
+  行高绘制真实边框、fill、CJK 文本与合并 region；只绘制 origin 文本，
+  covered cell 不重复绘制。主画布、缩略图与截图共用同一套 DTO 路径；表格随
+  frame 缩放并被裁剪在 slide 内。选中表格复用 M1 的 frame、8 handles、移动/
+  缩放/删除/复制/z-order/undo；选中 cell 显示 cell 边框并支持 in-place 编辑。
+- **插入与编辑**：工具栏“插入表格”通过 `Table::of_grid` +
+  `GraphicFrame::of_table` 创建 PowerPoint 可编辑的 3×3 table graphic frame，
+  居中、立即选中并进入 undo/redo。检查器支持增删行/列、数值列宽、cell 文本
+  编辑（CJK/回车分段/清空）；行列操作同步更新 grid 与每行 cell 数并保持至少
+  1×1。保存/重开后 rows/cols/grid 宽度/cell 文本/frame 逐项一致。
+- **动画 DTO**：从 `<p:timing>` 读取 `MoAnimation` 列表（order、target shape
+  id、effect、start、duration、paragraph）。支持 Entrance Fade / FlyIn /
+  Wipe / Appear；其他 effect 映射为 `Unsupported`，UI 显示“未识别动画”，
+  保存时保留原始 XML/step，不静默删除。timing 损坏时保留 slide 并显示诊断。
+- **动画写入与预览**：对当前选中 shape 添加入场动画（触发 On Click /
+  With Previous / After Previous，时长 200–2000ms，可移除）；写回 typed
+  `Timeline` 与 `Slide::with_animations`，保存/重开后顺序/target/effect/
+  start/duration 一致。删除 shape 同步清理其动画；复制 shape 不复制动画。
+  “预览动画”从无动画状态按 step 显示，Fade/FlyIn/Wipe 有可辨认过渡，
+  状态栏/面板显示当前 step/总数/target/effect；预览只 paint，不修改文档、
+  不进入 undo，退出恢复静态视图。
+- **PDF 边界**：不含 graphic frame 的 deck 继续导出真实 PDF；含表格或图表
+  的 deck 在写出前返回精确 `Unsupported`，UI 显示
+  “PDF 导出不支持表格/图表”，不会生成半截/空 PDF。动画与预览状态不改变
+  静态 PDF；wasm-gc 保持同形 stub，不伪造 native 文件 I/O。
+- **已验证的保存/重开**：`app/moslide_m4_test.mbt` 覆盖插入表格、CJK
+  cell 编辑/清空、covered cell 只读、合并结构拒绝、增删行列、列宽、最小
+  1×1、删除/复制表格与动画清理、动画添加/移除/顺序/时长、M3 transition+
+  notes 共存、预览 step 与静态恢复、PDF Unsupported/预览不泄漏以及 50 步
+  undo/redo。fixture 的程序化 demo 表格 frame 位于 slide 内
+  （`x=3200000, y=4389120, cx=5400000, cy=1650000`），截图中的第三列不再
+  被 slide 边界裁剪。
+- **已知限制**：merged cell 仅读取/渲染，covered cell 只读；M4 不提供合并/
+  取消合并。表格样式/主题不承诺完整保真；动画仅基础入场，不含路径/音效/
+  触发器/时间线曲线；复制形状不复制动画；PDF 不支持 table/chart graphic
+  frame。上述限制在表格/动画面板与本文档中可见。
+
+MoSlide M4 的本地验证命令：
+
+```sh
+MOUI_SKIA_STUB_MODE=build moon check --deny-warn
+MOUI_SKIA_STUB_MODE=build moon check --target wasm-gc --deny-warn
+moon fmt --check
+MOUI_SKIA_STUB_MODE=build moon test \
+  -p moui-mbt/mooffice_pptx \
+  -p moui-mbt/mooffice_pdf_export \
+  -p moui-mbt/mooffice_xlsx \
+  -p moui-mbt/mooffice_docx \
+  -p moui-mbt/mooffice/editors/moslide \
+  -p moui-mbt/mooffice/editors/mosheet \
+  -p moui-mbt/mooffice/editors/mowrite \
+  -p moui-mbt/mooffice/app \
+  --target native
+```
 
 ![MoSlide M3](docs/images/moslide-m3.png)
 

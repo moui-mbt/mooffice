@@ -1,0 +1,9 @@
+import {
+  "wzzc-dev/moui",
+  "wzzc-dev/moui/core",
+  "moui-mbt/mooffice/app",
+  "moui-mbt/mooffice/editors/moslide" @renderer,
+  "moui-mbt/mooffice_pptx" @engine,
+}
+
+supported_targets = "+native"

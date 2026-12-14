@@ -1,0 +1,70 @@
+MoSlide M4 screenshot checks
+
+- Artifact: docs/images/moslide-m4.png
+- Size: 2160x1440 sRGBA (real offscreen Skia render, 1080x720 logical at 2x)
+- Renderer: skia
+- MoUI diagnostics: []
+- SHA-256: e79363def0918a0aadfdbe359968b7abbe81fd539f43ddd8730a9a965ef407af
+- Raw MoUI JSON: docs/evidence/moslide-m4-screenshot-skia.json
+- Capture seed only uses public `Msg`/`update`: load the built-in fixture, click
+  the real table center, select merged origin R2C2, close the text inspector,
+  expand the table and animation inspectors, start the paint-only preview, and
+  move to the completed FlyIn step. The seeded model is preview step 2/3 at
+  100%; it does not mutate the document or push undo.
+
+Fixture / DTO checks
+
+- `fixtures/mooffice-demo.pptx` is regenerated from `engines/pptx/demo.mbt`.
+  Shape #9 is a real `<p:graphicFrame>`/`<a:tbl>` table with frame
+  `x=3200000, y=4389120, cx=5400000, cy=1650000` EMU, fully inside the 4:3
+  slide (`9144000x6858000`). The frame was moved from the former off-slide
+  `x=5364480`, so the third column is no longer clipped.
+- 3 rows x 3 columns; grid widths are 1600000/1900000/1900000 EMU and every
+  row height is 550000 EMU. Header cells contain `区域`, `一季度`, `二季度`;
+  data cells contain `华东`, `华南`, `120`, `95`. R2C2 is a merged origin
+  (`grid_span=2`) with text `合并单元格`; R2C3 is its covered cell.
+- Table text/fill/border are read through the MoOffice `MoTable` DTO; the
+  screenshot renderer imports no PPTX, table XML or chart types.
+
+Pixel checks (full image coordinates)
+
+- Header fill `#DBEAF7` appears at x=835..1440, y=938..996 (32,315 exact
+  pixels), proving the full three-column header row is visible.
+- Grid boundaries are measurable at x=833 (left), 1012/1013 (col 0/1),
+  1228/1229 (col 1/2), 1443/1444 (right), and y=935 (top), 996 (row 0/1),
+  1059 (row 1/2), 1121 (bottom). These match the grid tracks and the
+  selected table frame.
+- The table selection accent `#0D7AC7` spans x=832..1443, y=935..1123;
+  all four frame corners and the merged-cell selection are visible. The
+  orange cell overlay covers x=1015..1439, y=1001..1057 (the R2C2 span).
+- Merged-origin text has 850 teal-ish pixels at x=1022..1128, y=1010..1030.
+  The covered subcell x=1228..1443 has 0 such pixels, so the merged text is
+  painted exactly once rather than duplicated in the covered cell.
+- The table is fully inside the page: the right grid edge is x=1443, while
+  the slide page edge is x=1504; no column is clipped by the slide.
+
+Animation / UI checks
+
+- Full-image OCR (`chi_sim+eng`, psm 6) finds the three animation rows:
+  `step 1 · #2 · Fade · On Click · 600ms`,
+  `step 2 · #9 · FlyIn Right · After Previous · 800ms`,
+  `step 3 · #3 · Wipe Up · After Previous · 500ms`.
+- The same OCR finds `2/3` and `100%` in the status line, matching the
+  seeded `预览 step 2/3 · 过渡 100%` state. The table inspector is visible
+  above the animation inspector and reports table #9 / 3x3 / merged
+  covered-cell read-only diagnostics. CJK OCR is noisy, so the seeded model
+  state plus passing DTO/app tests pin the exact labels and values.
+- `app/moslide_m4_test.mbt` covers table insertion, cell edit/clear,
+  covered-cell read-only, row/column/width edits, minimum 1x1, delete/
+  duplicate cleanup, typed animation read/write/order/duration, preview step
+  order/static restore, M3 transition+notes coexistence, and PDF Unsupported.
+
+Successful capture command
+
+```sh
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+MOUI_SKIA_STUB_MODE=build LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+  moui agent screenshot --project "$PWD" --app tools/screenshot_moslide_m4 \
+    --out docs/images/moslide-m4.png --width 1080 --height 720 --json
+```

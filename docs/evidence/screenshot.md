@@ -440,3 +440,57 @@ component. With the local Vulkan symlink and cached paths, the offscreen path
 does not require a display. The committed PNG was regenerated from the final
 renderer source (11 tests passing) and has SHA-256
 `e8ba87b40dc036776418abf36edecac4aca59f040dc9eed00fed2a5cf0a28b25`.
+
+## MoSlide M4 result
+
+- Artifact: `docs/images/moslide-m4.png`
+- Format: PNG, 2160×1440, 8-bit RGBA, non-interlaced (1080×720 logical at 2×)
+- Renderer reported by MoUI: `skia`
+- MoUI diagnostics: `[]`
+- SHA-256: `e79363def0918a0aadfdbe359968b7abbe81fd539f43ddd8730a9a965ef407af`
+- The screenshot app is `tools/screenshot_moslide_m4`. It seeds only through
+  public `Msg`/`update`: load the built-in fixture, click the center of the real
+  table graphic frame, select the merged origin cell `R2C2`, close the text
+  inspector, expand the table and animation inspectors, start the paint-only
+  preview, and advance to the completed FlyIn step. The capture shows the real
+  3×3 CJK table with its merged cell, the table inspector, all three animation
+  rows, and the status line at preview step `2/3`, progress `100%`. The seed
+  does not mutate the document or push undo.
+- The table is parsed from `fixtures/mooffice-demo.pptx` through
+  `MoShapeKind::Table` / `MoTable`; the renderer consumes no PPTX, table XML,
+  or chart types. Shape `#9` has frame
+  `x=3200000, y=4389120, cx=5400000, cy=1650000` EMU, grid widths
+  `1600000/1900000/1900000`, row heights `550000` EMU, and one
+  `grid_span=2` merged origin with a covered cell.
+- Pixel checks on the exact PNG find 32,315 exact header-fill `#DBEAF7`
+  pixels at x 835..1440, y 938..996; grid boundaries at x
+  833, 1012/1013, 1228/1229, 1443/1444 and y 935, 996, 1059, 1121; selection
+  accent `#0D7AC7` spanning x 832..1443, y 935..1123. The right table edge
+  (x=1443) stays inside the slide page edge (x=1504), so all three columns are
+  visible.
+- The merged origin text occupies x 1022..1128, y 1010..1030 (850 teal-ish
+  pixels). The covered subcell x 1228..1443 contains zero such pixels, proving
+  the merged text is painted once rather than duplicated.
+- Full-image OCR (`chi_sim+eng`, psm 6) finds the three animation rows
+  `step 1 · #2 · Fade · On Click · 600ms`,
+  `step 2 · #9 · FlyIn Right · After Previous · 800ms`, and
+  `step 3 · #3 · Wipe Up · After Previous · 500ms`, plus `2/3` and `100%` in
+  the status line. CJK OCR remains noisy, so the seeded model state and the
+  DTO/app tests pin exact labels and values.
+
+The exact successful offscreen command was:
+
+```sh
+mkdir -p /tmp/mooffice-vulkan-dev
+ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+MOUI_SKIA_STUB_MODE=build LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+  moui agent screenshot --project "$PWD" --app tools/screenshot_moslide_m4 \
+    --out docs/images/moslide-m4.png --width 1080 --height 720 --json
+```
+
+The command returned `ok: true`, `renderer: skia`, `width: 2160`,
+`height: 1440`, and `diagnostics: []`. The raw JSON is stored in
+`docs/evidence/moslide-m4-screenshot-skia.json`; geometry, OCR, hash, and pixel
+checks are in `docs/evidence/moslide-m4-screenshot-checks.txt`. This is a real
+offscreen Skia render, not a mocked image. CI does not run this command because
+the GitHub runner does not install the full Skia/Vulkan link toolchain.
