@@ -216,6 +216,15 @@ priv struct WriteState {
   setup_header_draft : String
   setup_footer_draft : String
   selected_page_break : Int32?
+  m4_structure_open : Bool
+  m4_format_open : Bool
+  col_width_draft : String
+  row_height_draft : String
+  row_height_rule : @docx_engine.MoDocHeightRule
+  merge_anchor_table : Int32?
+  merge_anchor_row : Int32?
+  merge_anchor_col : Int32?
+  merge_policy : @docx_engine.MoDocMergeContentPolicy
 }
 
 ///|
@@ -224,6 +233,14 @@ priv enum WriteM3Panel {
   WriteM3Closed
   WriteM3PageSetup
   WriteM3HeaderFooter
+}
+
+///|
+pub(all) enum WriteBorderSide {
+  WriteBorderTop
+  WriteBorderBottom
+  WriteBorderLeft
+  WriteBorderRight
 }
 
 ///|
@@ -310,6 +327,7 @@ pub(all) enum Msg {
   LoadSheetBytes(Bytes)
   LoadWriteDemo
   LoadWriteM3Demo
+  LoadWriteM4Demo
   LoadWriteBytes(Bytes)
   SwitchDocument(DocKind)
   SelectSheet(Int32)
@@ -398,6 +416,29 @@ pub(all) enum Msg {
   InsertWritePageBreak
   DeleteWritePageBreak
   SelectWritePageBreak(Int32)
+  ToggleWriteStructurePanel
+  ToggleWriteFormatPanel
+  WriteInsertRowAbove
+  WriteInsertRowBelow
+  WriteInsertColumnLeft
+  WriteInsertColumnRight
+  WriteDeleteRow
+  WriteDeleteColumn
+  WriteColumnWidthDraftChanged(String)
+  WriteRowHeightDraftChanged(String)
+  WriteRowHeightRuleChanged(@docx_engine.MoDocHeightRule)
+  WriteApplyColumnWidth
+  WriteApplyRowHeight
+  WriteSetMergeAnchor
+  WriteMergeCells
+  WriteSplitCell
+  WriteSetMergePolicy(@docx_engine.MoDocMergeContentPolicy)
+  WriteSetCellShading(@docx_engine.MoDocColor?)
+  WriteSetCellBorders(@docx_engine.MoDocCellBorderUpdate)
+  WriteSetCellBorderSide(WriteBorderSide)
+  WriteClearCellBorders
+  WriteSetCellHorizontalAlignment(@docx_engine.MoDocAlign)
+  WriteSetCellVerticalAlignment(@docx_engine.MoDocVerticalAlign)
   StartCellEdit
   CellDraftChanged(String)
   CommitCell
@@ -599,6 +640,15 @@ fn empty_write_state() -> WriteState {
     setup_header_draft: "36",
     setup_footer_draft: "36",
     selected_page_break: None,
+    m4_structure_open: false,
+    m4_format_open: false,
+    col_width_draft: "",
+    row_height_draft: "",
+    row_height_rule: @docx_engine.MoDocHeightRule::AtLeast,
+    merge_anchor_table: None,
+    merge_anchor_row: None,
+    merge_anchor_col: None,
+    merge_policy: @docx_engine.MoDocMergeContentPolicy::KeepOrigin,
   }
 }
 
@@ -1106,6 +1156,36 @@ fn Model::load_write_m3_demo(self : Model) -> Model {
         "",
         default_write_save_path(),
         "已加载 MoWrite M3 演示（页眉页脚/分页符/页面设置）",
+      )
+    Err(message) => write_demo_error(self, message)
+  }
+}
+
+///|
+#cfg(target="native")
+fn write_m4_demo_result() -> Result[@docx_engine.MoDoc, String] {
+  let doc = @docx_engine.MoDoc::demo_m4() catch {
+    error => return Err(error.to_string())
+  }
+  Ok(doc)
+}
+
+///|
+#cfg(target="wasm-gc")
+fn write_m4_demo_result() -> Result[@docx_engine.MoDoc, String] {
+  Ok(@docx_engine.MoDoc::demo_m4())
+}
+
+///|
+fn Model::load_write_m4_demo(self : Model) -> Model {
+  match write_m4_demo_result() {
+    Ok(doc) =>
+      load_write_document(
+        self,
+        doc,
+        "",
+        default_write_save_path(),
+        "已加载 MoWrite M4 演示（表格结构/格式）",
       )
     Err(message) => write_demo_error(self, message)
   }
@@ -2293,6 +2373,70 @@ pub fn Model::write_tables(self : Model) -> Array[@docx_engine.MoDocTable] {
     Some(doc) => doc.tables()
     None => []
   }
+}
+
+///|
+pub fn Model::write_structure_panel_open(self : Model) -> Bool {
+  self.write_state.m4_structure_open
+}
+
+///|
+pub fn Model::write_format_panel_open(self : Model) -> Bool {
+  self.write_state.m4_format_open
+}
+
+///|
+pub fn Model::write_selected_table(self : Model) -> @docx_engine.MoDocTable? {
+  write_active_table_state(self.write_state)
+}
+
+///|
+pub fn Model::write_selected_origin_cell(
+  self : Model,
+) -> @docx_engine.MoDocTableCell? {
+  write_active_origin_cell_state(self.write_state)
+}
+
+///|
+pub fn Model::write_merge_policy(
+  self : Model,
+) -> @docx_engine.MoDocMergeContentPolicy {
+  self.write_state.merge_policy
+}
+
+///|
+pub fn Model::write_merge_anchor_label(self : Model) -> String? {
+  let row = match self.write_state.merge_anchor_row {
+    None => return None
+    Some(value) => value
+  }
+  let column = match self.write_state.merge_anchor_col {
+    None => return None
+    Some(value) => value
+  }
+  Some("第 \{(row + 1).to_string()} 行第 \{(column + 1).to_string()} 列")
+}
+
+///|
+pub fn Model::write_m4_diagnostics(self : Model) -> Array[String] {
+  let table = match self.write_selected_table() {
+    None => return []
+    Some(table) => table
+  }
+  let notes : Array[String] = []
+  match write_table_readonly_reason(table) {
+    Some(reason) => notes.push(reason)
+    None => ()
+  }
+  for note in table.diagnostics {
+    notes.push(note)
+  }
+  for row in table.row_items {
+    for note in row.diagnostics {
+      notes.push("第 \{(row.index + 1).to_string()} 行：" + note)
+    }
+  }
+  notes
 }
 
 ///|
@@ -8579,7 +8723,7 @@ fn select_write_cell_state(
       }
     Some(doc) => doc
   }
-  let cell = match doc.cell_at(table_index, row, column) {
+  let exact = match doc.cell_at(table_index, row, column) {
     None =>
       return {
         ..state,
@@ -8587,6 +8731,19 @@ fn select_write_cell_state(
         error: Some("table cell is out of range"),
       }
     Some(cell) => cell
+  }
+  let cell = match doc.table_at(table_index) {
+    Some(table) =>
+      match table.origin_cell_at(row, column) {
+        Some(origin) => origin
+        None => exact
+      }
+    None => exact
+  }
+  let covered_note = if exact.covered {
+    "（合并覆盖，已解析到 origin）"
+  } else {
+    ""
   }
   let readonly_note = if cell.editable {
     ""
@@ -8610,9 +8767,9 @@ fn select_write_cell_state(
   {
     ..next,
     selected_table: Some(table_index),
-    selected_cell_row: Some(row),
-    selected_cell_column: Some(column),
-    status: "已选择单元格 " + cell.address + readonly_note,
+    selected_cell_row: Some(cell.row),
+    selected_cell_column: Some(cell.column),
+    status: "已选择单元格 " + cell.address + covered_note + readonly_note,
     error: None,
   }
 }
@@ -9072,9 +9229,18 @@ fn write_pt_close(left : Double, right : Double) -> Bool {
 ///|
 fn parse_write_pt(text : String, label : String) -> Result[Double, String] {
   let trimmed = text.trim().to_owned()
-  let parsed = Some(@string.parse_double(trimmed)) catch { _ => None }
+  let lower = trimmed.to_lower()
+  let number_text = if lower.has_suffix("cm") {
+    trimmed[0:trimmed.length() - 2].trim()
+  } else if lower.has_suffix("pt") {
+    trimmed[0:trimmed.length() - 2].trim()
+  } else {
+    trimmed
+  }
+  let factor = if lower.has_suffix("cm") { 28.3464567 } else { 1.0 }
+  let parsed = Some(@string.parse_double(number_text)) catch { _ => None }
   match parsed {
-    Some(value) if value >= 0.0 => Ok(value)
+    Some(value) if value >= 0.0 => Ok(value * factor)
     Some(_) => Err(label + "必须是非负数")
     None => Err(label + "不是合法数字：" + text)
   }
@@ -9350,6 +9516,836 @@ fn toggle_write_m3_panel_state(
     status,
     error: None,
   }
+}
+
+///|
+fn toggle_write_structure_panel_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  let open = !state.m4_structure_open
+  {
+    ..state,
+    m4_structure_open: open,
+    status: if open {
+      "已展开表格结构面板"
+    } else {
+      "已折叠表格结构面板"
+    },
+    error: None,
+  }
+}
+
+///|
+fn toggle_write_format_panel_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  let open = !state.m4_format_open
+  {
+    ..state,
+    m4_format_open: open,
+    status: if open {
+      "已展开单元格格式面板"
+    } else {
+      "已折叠单元格格式面板"
+    },
+    error: None,
+  }
+}
+
+///|
+fn write_active_table_state(state : WriteState) -> @docx_engine.MoDocTable? {
+  match state.doc {
+    None => None
+    Some(doc) =>
+      match state.selected_table {
+        None => None
+        Some(index) => doc.table_at(index)
+      }
+  }
+}
+
+///|
+fn write_active_origin_cell_state(
+  state : WriteState,
+) -> @docx_engine.MoDocTableCell? {
+  let table = match write_active_table_state(state) {
+    None => return None
+    Some(table) => table
+  }
+  let row = match state.selected_cell_row {
+    None => return None
+    Some(value) => value
+  }
+  let column = match state.selected_cell_column {
+    None => return None
+    Some(value) => value
+  }
+  table.origin_cell_at(row, column)
+}
+
+///|
+fn write_table_readonly_reason(table : @docx_engine.MoDocTable) -> String? {
+  if table.editable {
+    None
+  } else if table.nested_table_count > 0 {
+    Some("表格含嵌套表格；M4 结构/格式编辑只读")
+  } else {
+    let mut reason : String? = None
+    for note in table.diagnostics {
+      if reason is None {
+        reason = Some(note)
+      }
+    }
+    match reason {
+      Some(note) => Some("表格结构只读：" + note)
+      None => Some("表格含非矩形合并或未知结构；M4 编辑只读")
+    }
+  }
+}
+
+///|
+priv struct WriteEditTarget {
+  doc : @docx_engine.MoDoc
+  table_id : String
+  table_index : Int32
+  row : Int32
+  column : Int32
+  snapshot : FixedArray[Byte]
+}
+
+///|
+fn write_edit_target(state : WriteState) -> Result[WriteEditTarget, String] {
+  let doc = match state.doc {
+    None => return Err("document is not loaded")
+    Some(doc) => doc
+  }
+  let table_index = match state.selected_table {
+    None => return Err("请先选择一个表格单元格")
+    Some(index) => index
+  }
+  let row = match state.selected_cell_row {
+    None => return Err("请先选择一个表格单元格")
+    Some(value) => value
+  }
+  let column = match state.selected_cell_column {
+    None => return Err("请先选择一个表格单元格")
+    Some(value) => value
+  }
+  let table = match doc.table_at(table_index) {
+    None => return Err("表格索引超出范围")
+    Some(table) => table
+  }
+  match write_table_readonly_reason(table) {
+    Some(reason) => return Err(reason)
+    None => ()
+  }
+  let cell = match table.origin_cell_at(row, column) {
+    None => return Err("单元格超出范围或无法解析 origin")
+    Some(cell) => cell
+  }
+  let snapshot = doc.save() catch {
+    error => return Err("撤销快照失败：" + error.to_string())
+  }
+  Ok({
+    doc,
+    table_id: table.id,
+    table_index,
+    row: cell.row,
+    column: cell.column,
+    snapshot,
+  })
+}
+
+///|
+fn finish_write_table_edit(
+  state : WriteState,
+  snapshot : FixedArray[Byte],
+  doc : @docx_engine.MoDoc,
+  table_index : Int32,
+  row_hint : Int32,
+  column_hint : Int32,
+  label : String,
+  clear_anchor : Bool,
+) -> WriteState {
+  let table = match doc.table_at(table_index) {
+    None =>
+      return {
+        ..state,
+        doc: Some(doc),
+        dirty: true,
+        undo: push_bounded(state.undo, snapshot),
+        redo: [],
+        status: label + "后表格消失",
+        error: Some("table disappeared after edit"),
+      }
+    Some(table) => table
+  }
+  let row = row_hint.clamp(min=0, max=(table.rows - 1).max(0))
+  let column = column_hint.clamp(min=0, max=(table.columns - 1).max(0))
+  let cell = match table.origin_cell_at(row, column) {
+    Some(cell) => cell
+    None =>
+      match table.cells.get(0) {
+        Some(cell) => cell
+        None =>
+          return {
+            ..state,
+            doc: Some(doc),
+            dirty: true,
+            undo: push_bounded(state.undo, snapshot),
+            redo: [],
+            status: label + "后没有可选单元格",
+            error: Some("table has no cells"),
+          }
+      }
+  }
+  match cell.paragraph_indexes.get(0) {
+    Some(index) => {
+      let selected_run = write_selected_run_index(doc, index, Some(0))
+      let page_index = match cell.page_index {
+        Some(page) => (page - 1).clamp(min=0, max=(doc.page_count() - 1).max(0))
+        None => write_clamp_page(doc, state.page_index)
+      }
+      let next = {
+        ..state,
+        doc: Some(doc),
+        page_index,
+        selected_table: Some(table_index),
+        selected_cell_row: Some(cell.row),
+        selected_cell_column: Some(cell.column),
+        selected_paragraph: Some(index),
+        selected_run,
+        edit_open: false,
+        edit_draft: write_selected_text(doc, Some(index), selected_run),
+        dirty: true,
+        undo: push_bounded(state.undo, snapshot),
+        redo: [],
+        status: label + "（未保存）",
+        error: None,
+        merge_anchor_table: if clear_anchor {
+          None
+        } else {
+          state.merge_anchor_table
+        },
+        merge_anchor_row: if clear_anchor {
+          None
+        } else {
+          state.merge_anchor_row
+        },
+        merge_anchor_col: if clear_anchor {
+          None
+        } else {
+          state.merge_anchor_col
+        },
+      }
+      return next
+    }
+    None => ()
+  }
+  {
+    ..state,
+    doc: Some(doc),
+    page_index: match cell.page_index {
+      Some(page) => (page - 1).clamp(min=0, max=(doc.page_count() - 1).max(0))
+      None => write_clamp_page(doc, state.page_index)
+    },
+    selected_table: Some(table_index),
+    selected_cell_row: Some(cell.row),
+    selected_cell_column: Some(cell.column),
+    selected_paragraph: None,
+    selected_run: None,
+    edit_open: false,
+    edit_draft: "",
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: label + "（未保存；该单元格暂无可编辑段落）",
+    error: None,
+    merge_anchor_table: if clear_anchor {
+      None
+    } else {
+      state.merge_anchor_table
+    },
+    merge_anchor_row: if clear_anchor {
+      None
+    } else {
+      state.merge_anchor_row
+    },
+    merge_anchor_col: if clear_anchor {
+      None
+    } else {
+      state.merge_anchor_col
+    },
+  }
+}
+
+///|
+fn write_table_edit_error(
+  state : WriteState,
+  label : String,
+  message : String,
+) -> WriteState {
+  { ..state, status: label + "失败", error: Some(message), }
+}
+
+///|
+fn write_insert_row_state(state : WriteState, before : Bool) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) => return write_table_edit_error(state, "插入行", message)
+  }
+  let edited = target.doc.insert_table_row(target.table_id, target.row, before) catch {
+    error =>
+      return write_table_edit_error(state, "插入行", error.to_string())
+  }
+  finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    if before {
+      "已在当前 cell 上方插入行"
+    } else {
+      "已在当前 cell 下方插入行"
+    },
+    true,
+  )
+}
+
+///|
+fn write_delete_row_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) => return write_table_edit_error(state, "删除行", message)
+  }
+  let edited = target.doc.delete_table_row(target.table_id, target.row) catch {
+    error =>
+      return write_table_edit_error(state, "删除行", error.to_string())
+  }
+  finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    "已删除当前行",
+    true,
+  )
+}
+
+///|
+fn write_insert_column_state(state : WriteState, before : Bool) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) => return write_table_edit_error(state, "插入列", message)
+  }
+  let edited = target.doc.insert_table_column(
+    target.table_id,
+    target.column,
+    before,
+  ) catch {
+    error =>
+      return write_table_edit_error(state, "插入列", error.to_string())
+  }
+  finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    if before {
+      "已在当前 cell 左侧插入列"
+    } else {
+      "已在当前 cell 右侧插入列"
+    },
+    true,
+  )
+}
+
+///|
+fn write_delete_column_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) => return write_table_edit_error(state, "删除列", message)
+  }
+  let edited = target.doc.delete_table_column(target.table_id, target.column) catch {
+    error =>
+      return write_table_edit_error(state, "删除列", error.to_string())
+  }
+  finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    "已删除当前列",
+    true,
+  )
+}
+
+///|
+fn write_apply_column_width_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let width = match parse_write_pt(state.col_width_draft, "列宽") {
+    Ok(value) => value
+    Err(message) =>
+      return write_table_edit_error(state, "设置列宽", message)
+  }
+  if width <= 0.0 {
+    return write_table_edit_error(
+      state, "设置列宽", "列宽必须是有限正数",
+    )
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) =>
+      return write_table_edit_error(state, "设置列宽", message)
+  }
+  let edited = target.doc.set_table_column_width(
+    target.table_id,
+    target.column,
+    width,
+  ) catch {
+    error =>
+      return write_table_edit_error(state, "设置列宽", error.to_string())
+  }
+  let next = finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    "已设置第 \{(target.column + 1).to_string()} 列宽度为 \{(width).to_string()} pt",
+    false,
+  )
+  { ..next, col_width_draft: width.to_string(), }
+}
+
+///|
+fn write_apply_row_height_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let height = match parse_write_pt(state.row_height_draft, "行高") {
+    Ok(value) => value
+    Err(message) =>
+      return write_table_edit_error(state, "设置行高", message)
+  }
+  if height <= 0.0 {
+    return write_table_edit_error(
+      state, "设置行高", "行高必须是有限正数",
+    )
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) =>
+      return write_table_edit_error(state, "设置行高", message)
+  }
+  let edited = target.doc.set_table_row_height(
+    target.table_id,
+    target.row,
+    height,
+    state.row_height_rule,
+  ) catch {
+    error =>
+      return write_table_edit_error(state, "设置行高", error.to_string())
+  }
+  let next = finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    "已设置第 \{(target.row + 1).to_string()} 行高度为 \{(height).to_string()} pt（" +
+    state.row_height_rule.label() +
+    "）",
+    false,
+  )
+  { ..next, row_height_draft: height.to_string(), }
+}
+
+///|
+fn write_set_row_height_rule_state(
+  state : WriteState,
+  rule : @docx_engine.MoDocHeightRule,
+) -> WriteState {
+  {
+    ..state,
+    row_height_rule: rule,
+    status: "行高规则已选择：" + rule.label(),
+    error: None,
+  }
+}
+
+///|
+fn write_set_merge_anchor_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let table_index = match state.selected_table {
+    None =>
+      return write_table_edit_error(
+        state, "设置合并起点", "请先选择表格 cell",
+      )
+    Some(index) => index
+  }
+  let table = match write_active_table_state(state) {
+    None =>
+      return write_table_edit_error(
+        state, "设置合并起点", "表格不存在",
+      )
+    Some(table) => table
+  }
+  match write_table_readonly_reason(table) {
+    Some(reason) =>
+      return write_table_edit_error(state, "设置合并起点", reason)
+    None => ()
+  }
+  let cell = match write_active_origin_cell_state(state) {
+    None =>
+      return write_table_edit_error(
+        state, "设置合并起点", "当前 cell 无法解析 origin",
+      )
+    Some(cell) => cell
+  }
+  {
+    ..state,
+    merge_anchor_table: Some(table_index),
+    merge_anchor_row: Some(cell.row),
+    merge_anchor_col: Some(cell.column),
+    status: "已设为合并起点 " +
+    cell.address +
+    "；再选择另一矩形 cell 后点击合并",
+    error: None,
+  }
+}
+
+///|
+fn write_merge_cells_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) =>
+      return write_table_edit_error(state, "合并单元格", message)
+  }
+  let anchor_table = match state.merge_anchor_table {
+    None =>
+      return write_table_edit_error(
+        state, "合并单元格", "请先设置合并起点",
+      )
+    Some(value) => value
+  }
+  if anchor_table != target.table_index {
+    return write_table_edit_error(
+      state, "合并单元格", "合并起点与当前 cell 不在同一表格",
+    )
+  }
+  let anchor_row = match state.merge_anchor_row {
+    None =>
+      return write_table_edit_error(
+        state, "合并单元格", "请先设置合并起点",
+      )
+    Some(value) => value
+  }
+  let anchor_col = match state.merge_anchor_col {
+    None =>
+      return write_table_edit_error(
+        state, "合并单元格", "请先设置合并起点",
+      )
+    Some(value) => value
+  }
+  let r1 = anchor_row.min(target.row)
+  let r2 = anchor_row.max(target.row)
+  let c1 = anchor_col.min(target.column)
+  let c2 = anchor_col.max(target.column)
+  let edited = target.doc.merge_table_cells(
+    target.table_id,
+    r1,
+    c1,
+    r2,
+    c2,
+    state.merge_policy,
+  ) catch {
+    error =>
+      return write_table_edit_error(state, "合并单元格", error.to_string())
+  }
+  finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    r1,
+    c1,
+    "已合并 " +
+    (r2 - r1 + 1).to_string() +
+    "×" +
+    (c2 - c1 + 1).to_string() +
+    " 单元格；策略：" +
+    state.merge_policy.label(),
+    true,
+  )
+}
+
+///|
+fn write_split_cell_state(state : WriteState) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) =>
+      return write_table_edit_error(state, "拆分单元格", message)
+  }
+  let edited = target.doc.split_table_cell(
+    target.table_id,
+    target.row,
+    target.column,
+  ) catch {
+    error =>
+      return write_table_edit_error(state, "拆分单元格", error.to_string())
+  }
+  finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    "已拆分当前合并单元格；origin 文本保留在左上",
+    true,
+  )
+}
+
+///|
+fn write_set_merge_policy_state(
+  state : WriteState,
+  policy : @docx_engine.MoDocMergeContentPolicy,
+) -> WriteState {
+  {
+    ..state,
+    merge_policy: policy,
+    status: "合并内容策略：" + policy.label(),
+    error: None,
+  }
+}
+
+///|
+fn write_set_cell_shading_state(
+  state : WriteState,
+  color : @docx_engine.MoDocColor?,
+) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) =>
+      return write_table_edit_error(state, "设置单元格底纹", message)
+  }
+  let edited = target.doc.set_table_cell_shading(
+    target.table_id,
+    target.row,
+    target.column,
+    color,
+  ) catch {
+    error =>
+      return write_table_edit_error(
+        state,
+        "设置单元格底纹",
+        error.to_string(),
+      )
+  }
+  finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    match color {
+      Some(value) => "已设置单元格底纹 #" + value.to_hex()
+      None => "已清除单元格底纹"
+    },
+    false,
+  )
+}
+
+///|
+fn write_set_cell_borders_state(
+  state : WriteState,
+  update : @docx_engine.MoDocCellBorderUpdate,
+) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) =>
+      return write_table_edit_error(state, "设置单元格边框", message)
+  }
+  let edited = target.doc.set_table_cell_borders(
+    target.table_id,
+    target.row,
+    target.column,
+    update,
+  ) catch {
+    error =>
+      return write_table_edit_error(
+        state,
+        "设置单元格边框",
+        error.to_string(),
+      )
+  }
+  finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    "已更新单元格边框",
+    false,
+  )
+}
+
+///|
+fn write_set_cell_border_side_state(
+  state : WriteState,
+  side : WriteBorderSide,
+) -> WriteState {
+  let border = @docx_engine.MoDocBorder::new(
+    1.0,
+    @docx_engine.MoDocColor::new(31, 78, 121),
+  )
+  let keep = @docx_engine.MoDocBorderChoice::Keep
+  let set = @docx_engine.MoDocBorderChoice::Set(border)
+  let update : @docx_engine.MoDocCellBorderUpdate = match side {
+    WriteBorderTop => { top: set, bottom: keep, left: keep, right: keep, }
+    WriteBorderBottom => { top: keep, bottom: set, left: keep, right: keep, }
+    WriteBorderLeft => { top: keep, bottom: keep, left: set, right: keep, }
+    WriteBorderRight => { top: keep, bottom: keep, left: keep, right: set, }
+  }
+  write_set_cell_borders_state(state, update)
+}
+
+///|
+fn write_clear_cell_borders_state(state : WriteState) -> WriteState {
+  write_set_cell_borders_state(
+    state,
+    @docx_engine.MoDocCellBorderUpdate::all(
+      @docx_engine.MoDocBorderChoice::Clear,
+    ),
+  )
+}
+
+///|
+fn write_set_cell_horizontal_alignment_state(
+  state : WriteState,
+  align : @docx_engine.MoDocAlign,
+) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) =>
+      return write_table_edit_error(state, "设置水平对齐", message)
+  }
+  let edited = target.doc.set_table_cell_horizontal_alignment(
+    target.table_id,
+    target.row,
+    target.column,
+    align,
+  ) catch {
+    error =>
+      return write_table_edit_error(
+        state,
+        "设置水平对齐",
+        error.to_string(),
+      )
+  }
+  finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    "已设置单元格水平对齐：" + align.label(),
+    false,
+  )
+}
+
+///|
+fn write_set_cell_vertical_alignment_state(
+  state : WriteState,
+  align : @docx_engine.MoDocVerticalAlign,
+) -> WriteState {
+  let state = commit_all_write_edits_state(state)
+  if state.edit_open || state.hf_editing {
+    return state
+  }
+  let target = match write_edit_target(state) {
+    Ok(target) => target
+    Err(message) =>
+      return write_table_edit_error(state, "设置垂直对齐", message)
+  }
+  let edited = target.doc.set_table_cell_vertical_alignment(
+    target.table_id,
+    target.row,
+    target.column,
+    align,
+  ) catch {
+    error =>
+      return write_table_edit_error(
+        state,
+        "设置垂直对齐",
+        error.to_string(),
+      )
+  }
+  finish_write_table_edit(
+    state,
+    target.snapshot,
+    edited,
+    target.table_index,
+    target.row,
+    target.column,
+    "已设置单元格垂直对齐：" + align.label(),
+    false,
+  )
 }
 
 ///|
@@ -10856,6 +11852,7 @@ pub fn update_with_save(
     LoadSheetBytes(bytes) => model.load_sheet_initial_bytes(bytes, "")
     LoadWriteDemo => model.load_write_demo()
     LoadWriteM3Demo => model.load_write_m3_demo()
+    LoadWriteM4Demo => model.load_write_m4_demo()
     LoadWriteBytes(bytes) => model.load_write_initial_bytes(bytes, "")
     SwitchDocument(kind) => model.switch_document(kind)
     SelectSheet(index) => model.select_sheet(index)
@@ -11207,6 +12204,150 @@ pub fn update_with_save(
         kind: MoWrite,
         write_state: select_write_page_break_state(model.write_state, index),
       }
+    ToggleWriteStructurePanel =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: toggle_write_structure_panel_state(model.write_state),
+      }
+    ToggleWriteFormatPanel =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: toggle_write_format_panel_state(model.write_state),
+      }
+    WriteInsertRowAbove =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_insert_row_state(model.write_state, true),
+      }
+    WriteInsertRowBelow =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_insert_row_state(model.write_state, false),
+      }
+    WriteInsertColumnLeft =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_insert_column_state(model.write_state, true),
+      }
+    WriteInsertColumnRight =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_insert_column_state(model.write_state, false),
+      }
+    WriteDeleteRow =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_delete_row_state(model.write_state),
+      }
+    WriteDeleteColumn =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_delete_column_state(model.write_state),
+      }
+    WriteColumnWidthDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: { ..model.write_state, col_width_draft: text, },
+      }
+    WriteRowHeightDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: { ..model.write_state, row_height_draft: text, },
+      }
+    WriteRowHeightRuleChanged(rule) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_set_row_height_rule_state(model.write_state, rule),
+      }
+    WriteApplyColumnWidth =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_apply_column_width_state(model.write_state),
+      }
+    WriteApplyRowHeight =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_apply_row_height_state(model.write_state),
+      }
+    WriteSetMergeAnchor =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_set_merge_anchor_state(model.write_state),
+      }
+    WriteMergeCells =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_merge_cells_state(model.write_state),
+      }
+    WriteSplitCell =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_split_cell_state(model.write_state),
+      }
+    WriteSetMergePolicy(policy) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_set_merge_policy_state(model.write_state, policy),
+      }
+    WriteSetCellShading(color) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_set_cell_shading_state(model.write_state, color),
+      }
+    WriteSetCellBorders(update) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_set_cell_borders_state(model.write_state, update),
+      }
+    WriteSetCellBorderSide(side) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_set_cell_border_side_state(model.write_state, side),
+      }
+    WriteClearCellBorders =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_clear_cell_borders_state(model.write_state),
+      }
+    WriteSetCellHorizontalAlignment(align) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_set_cell_horizontal_alignment_state(
+          model.write_state,
+          align,
+        ),
+      }
+    WriteSetCellVerticalAlignment(align) =>
+      {
+        ..model,
+        kind: MoWrite,
+        write_state: write_set_cell_vertical_alignment_state(
+          model.write_state,
+          align,
+        ),
+      }
     StartCellEdit =>
       {
         ..model,
@@ -11413,11 +12554,13 @@ fn format_button(
   message : Msg,
   width : Double,
   active : Bool,
+  enabled~ : Bool = true,
 ) -> @moui.View[Msg] {
   action_button(
     label,
     message,
     width,
+    enabled~,
     variant=if active {
       @views.ButtonVariant::Primary
     } else {
@@ -14630,6 +15773,731 @@ fn write_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
 }
 
 ///|
+fn write_m4_bar(model : Model, width : Double) -> @moui.View[Msg] {
+  let table = model.write_selected_table()
+  let summary = match table {
+    Some(table) =>
+      table.address +
+      " · " +
+      table.rows.to_string() +
+      "×" +
+      table.columns.to_string() +
+      " · 合并 " +
+      table.merged_cell_count.to_string()
+    None => "未选择表格（点击页面中的真实表格 cell）"
+  }
+  let cell = model.write_selected_origin_cell()
+  let cell_label = match cell {
+    Some(cell) =>
+      "cell " +
+      cell.address +
+      " · " +
+      cell.grid_span.to_string() +
+      "×" +
+      cell.row_span.to_string()
+    None => "cell —"
+  }
+  @views.container(
+    @views.row(
+      [
+        format_button(
+          if model.write_structure_panel_open() {
+            "表格结构 ▲"
+          } else {
+            "表格结构"
+          },
+          ToggleWriteStructurePanel,
+          98.0,
+          model.write_structure_panel_open(),
+        ),
+        format_button(
+          if model.write_format_panel_open() {
+            "单元格格式 ▲"
+          } else {
+            "单元格格式"
+          },
+          ToggleWriteFormatPanel,
+          104.0,
+          model.write_format_panel_open(),
+        ),
+        action_button("打开 M4 演示", LoadWriteM4Demo, 98.0),
+        @views.text(
+          summary + " · " + cell_label,
+          role=@views.TextRole::Caption,
+          width=if width > 900.0 { width - 580.0 } else { 170.0 },
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.22, g=0.36, b=0.52)),
+      ],
+      spacing=6.0,
+      align=@views.CrossAlign::Center,
+    ),
+    width~,
+    height=44.0,
+    background=@core.Color::rgba(r=0.93, g=0.98, b=0.96),
+    padding=6.0,
+  )
+}
+
+///|
+fn write_border_presence(border : @docx_engine.MoDocBorder?) -> String {
+  match border {
+    Some(_) => "有"
+    None => "无"
+  }
+}
+
+///|
+fn write_table_structure_panel(model : Model) -> @moui.View[Msg] {
+  let width = 304.0
+  let field_width = width - 28.0
+  let table = model.write_selected_table()
+  let cell = model.write_selected_origin_cell()
+  let has_cell = cell is Some(_)
+  let editable = match table {
+    Some(value) => value.editable
+    None => false
+  }
+  let rows = match table {
+    Some(value) => value.rows
+    None => 0
+  }
+  let columns = match table {
+    Some(value) => value.columns
+    None => 0
+  }
+  let merged = match table {
+    Some(value) => value.merged_cell_count
+    None => 0
+  }
+  let table_label = match table {
+    Some(value) =>
+      value.address +
+      " · " +
+      rows.to_string() +
+      " 行 × " +
+      columns.to_string() +
+      " 列 · 合并 " +
+      merged.to_string()
+    None => "未选择表格"
+  }
+  let cell_label = match cell {
+    Some(value) =>
+      "第 " +
+      (value.row + 1).to_string() +
+      " 行 / 第 " +
+      (value.column + 1).to_string() +
+      " 列 · " +
+      value.address +
+      " · " +
+      value.grid_span.to_string() +
+      "×" +
+      value.row_span.to_string()
+    None => "未选择单元格"
+  }
+  let current_col_width = match (table, cell) {
+    (Some(value), Some(origin)) =>
+      match value.grid_width_pt(origin.column) {
+        Some(width_pt) => "\{width_pt.to_int()} pt"
+        None => "—"
+      }
+    _ => "—"
+  }
+  let current_row_height = match (table, cell) {
+    (Some(value), Some(origin)) =>
+      match value.row_height_pt(origin.row) {
+        Some(height_pt) => "\{height_pt.to_int()} pt"
+        None => "自动"
+      }
+    _ => "—"
+  }
+  let row_rule = match (table, cell) {
+    (Some(value), Some(origin)) =>
+      match value.row_at(origin.row) {
+        Some(row) => row.height_rule
+        None => @docx_engine.Auto
+      }
+    _ => @docx_engine.Auto
+  }
+  let reason = match table {
+    Some(value) =>
+      match write_table_readonly_reason(value) {
+        Some(message) => message
+        None => ""
+      }
+    None => "请先点击页面中的真实表格 cell，再使用结构编辑"
+  }
+  let merge_anchor = match model.write_merge_anchor_label() {
+    Some(label) => label
+    None => "未设置"
+  }
+  let policy = model.write_merge_policy()
+  let children : Array[@moui.View[Msg]] = [
+    @views.row(
+      [
+        @views.text(
+          "表格结构",
+          role=@views.TextRole::Overline,
+          width=64.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+        ),
+        @views.text(
+          table_label,
+          role=@views.TextRole::Caption,
+          width=146.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.12, g=0.34, b=0.28)),
+        action_button("收起", ToggleWriteStructurePanel, 50.0),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+    @views.text(
+      cell_label,
+      role=@views.TextRole::Caption,
+      width=field_width,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(@core.Color::rgba(r=0.22, g=0.30, b=0.40)),
+  ]
+  if reason != "" {
+    children.push(
+      @views.text(
+        reason,
+        role=@views.TextRole::Caption,
+        width=field_width,
+        height=32.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ).foreground(@core.Color::rgba(r=0.62, g=0.28, b=0.16)),
+    )
+  }
+  children.push(
+    @views.row(
+      [
+        action_button(
+          "上方插行",
+          WriteInsertRowAbove,
+          70.0,
+          enabled=editable && has_cell,
+        ),
+        action_button(
+          "下方插行",
+          WriteInsertRowBelow,
+          70.0,
+          enabled=editable && has_cell,
+        ),
+        action_button(
+          "删除行",
+          WriteDeleteRow,
+          58.0,
+          enabled=editable && has_cell && rows > 1,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.row(
+      [
+        action_button(
+          "左侧插列",
+          WriteInsertColumnLeft,
+          70.0,
+          enabled=editable && has_cell,
+        ),
+        action_button(
+          "右侧插列",
+          WriteInsertColumnRight,
+          70.0,
+          enabled=editable && has_cell,
+        ),
+        action_button(
+          "删除列",
+          WriteDeleteColumn,
+          58.0,
+          enabled=editable && has_cell && columns > 1,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.row(
+      [
+        @views.text(
+          "列宽 " + current_col_width,
+          role=@views.TextRole::Caption,
+          width=84.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ),
+        @views.text_field(
+          model.write_state.col_width_draft,
+          on_input=text => WriteColumnWidthDraftChanged(text),
+          on_submit=Some(WriteApplyColumnWidth),
+          key="mooffice-write-col-width",
+          placeholder="pt/cm",
+          variant=@views.TextFieldVariant::Outline,
+          width=62.0,
+          height=30.0,
+        ),
+        action_button(
+          "应用列宽",
+          WriteApplyColumnWidth,
+          78.0,
+          enabled=editable && has_cell,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.row(
+      [
+        @views.text(
+          "行高 " + current_row_height,
+          role=@views.TextRole::Caption,
+          width=84.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ),
+        @views.text_field(
+          model.write_state.row_height_draft,
+          on_input=text => WriteRowHeightDraftChanged(text),
+          on_submit=Some(WriteApplyRowHeight),
+          key="mooffice-write-row-height",
+          placeholder="pt/cm 正数",
+          variant=@views.TextFieldVariant::Outline,
+          width=86.0,
+          height=30.0,
+        ),
+        action_button(
+          "应用行高",
+          WriteApplyRowHeight,
+          78.0,
+          enabled=editable && has_cell,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.row(
+      [
+        @views.text(
+          "行高规则",
+          role=@views.TextRole::Caption,
+          width=56.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+        ),
+        format_button(
+          "自动",
+          WriteRowHeightRuleChanged(@docx_engine.Auto),
+          48.0,
+          row_rule == @docx_engine.Auto,
+        ),
+        format_button(
+          "至少",
+          WriteRowHeightRuleChanged(@docx_engine.AtLeast),
+          48.0,
+          row_rule == @docx_engine.AtLeast,
+        ),
+        action_button(
+          "固定",
+          WriteRowHeightRuleChanged(@docx_engine.Exact),
+          48.0,
+          enabled=false,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.text(
+      "exact 固定高度会被 pagelayout 忽略，已禁用；至少/自动可用。",
+      role=@views.TextRole::Caption,
+      width=field_width,
+      height=24.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(@core.Color::rgba(r=0.50, g=0.36, b=0.22)),
+  )
+  children.push(
+    @views.row(
+      [
+        action_button(
+          "设为合并起点",
+          WriteSetMergeAnchor,
+          92.0,
+          enabled=editable && has_cell,
+        ),
+        action_button(
+          "合并到当前 cell",
+          WriteMergeCells,
+          112.0,
+          enabled=editable &&
+            has_cell &&
+            model.write_merge_anchor_label() is Some(_),
+        ),
+        action_button(
+          "拆分",
+          WriteSplitCell,
+          50.0,
+          enabled=editable &&
+            has_cell &&
+            model.write_selected_origin_cell() is Some(cell) &&
+            cell.merged,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.row(
+      [
+        @views.text(
+          "起点 " + merge_anchor,
+          role=@views.TextRole::Caption,
+          width=116.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ),
+        format_button(
+          "保留左上",
+          WriteSetMergePolicy(@docx_engine.KeepOrigin),
+          74.0,
+          policy == @docx_engine.KeepOrigin,
+        ),
+        format_button(
+          "追加文本",
+          WriteSetMergePolicy(@docx_engine.AppendText),
+          74.0,
+          policy == @docx_engine.AppendText,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  let diagnostic_suffix = match model.write_m4_diagnostics().get(0) {
+    Some(note) => " 诊断：" + note
+    None => ""
+  }
+  children.push(
+    @views.text(
+      "合并只允许矩形范围；非矩形/嵌套表格只读。" +
+      diagnostic_suffix,
+      role=@views.TextRole::Caption,
+      width=field_width,
+      height=32.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(@core.Color::rgba(r=0.42, g=0.38, b=0.26)),
+  )
+  @views.container(
+    @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
+    width~,
+    background=@core.Color::rgba(r=0.93, g=0.99, b=0.96),
+    padding=8.0,
+  )
+}
+
+///|
+fn write_cell_format_panel(model : Model) -> @moui.View[Msg] {
+  let width = 304.0
+  let field_width = width - 28.0
+  let table = model.write_selected_table()
+  let cell = model.write_selected_origin_cell()
+  let editable = (match table {
+      Some(value) => value.editable
+      None => false
+    }) &&
+    cell is Some(_)
+  let reason = match table {
+    Some(value) =>
+      match write_table_readonly_reason(value) {
+        Some(message) => message
+        None => ""
+      }
+    None => "请先点击页面中的真实表格 cell"
+  }
+  let cell_label = match cell {
+    Some(value) =>
+      value.address +
+      " · 底纹 " +
+      (match value.shading {
+        Some(color) => "#" + color.to_hex()
+        None => "无"
+      }) +
+      " · 上/下/左/右 " +
+      write_border_presence(value.borders.top) +
+      "/" +
+      write_border_presence(value.borders.bottom) +
+      "/" +
+      write_border_presence(value.borders.left) +
+      "/" +
+      write_border_presence(value.borders.right)
+    None => "未选择单元格"
+  }
+  let horizontal = match cell {
+    Some(value) => value.horizontal_alignment
+    None => @docx_engine.Unknown
+  }
+  let vertical = match cell {
+    Some(value) => value.vertical_alignment
+    None => @docx_engine.Unknown
+  }
+  let children : Array[@moui.View[Msg]] = [
+    @views.row(
+      [
+        @views.text(
+          "单元格格式",
+          role=@views.TextRole::Overline,
+          width=76.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+        ),
+        @views.text(
+          cell_label,
+          role=@views.TextRole::Caption,
+          width=134.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.18, g=0.32, b=0.48)),
+        action_button("收起", ToggleWriteFormatPanel, 50.0),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  ]
+  if reason != "" {
+    children.push(
+      @views.text(
+        reason,
+        role=@views.TextRole::Caption,
+        width=field_width,
+        height=30.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ).foreground(@core.Color::rgba(r=0.62, g=0.28, b=0.16)),
+    )
+  }
+  children.push(
+    @views.text(
+      "底纹 solid fill",
+      role=@views.TextRole::Caption,
+      width=field_width,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  )
+  children.push(
+    @views.row(
+      [
+        action_button(
+          "浅蓝",
+          WriteSetCellShading(Some(@docx_engine.MoDocColor::new(219, 238, 248))),
+          54.0,
+          enabled=editable,
+        ),
+        action_button(
+          "浅黄",
+          WriteSetCellShading(Some(@docx_engine.MoDocColor::new(255, 241, 181))),
+          54.0,
+          enabled=editable,
+        ),
+        action_button(
+          "浅绿",
+          WriteSetCellShading(Some(@docx_engine.MoDocColor::new(226, 239, 218))),
+          54.0,
+          enabled=editable,
+        ),
+        action_button(
+          "清除底纹",
+          WriteSetCellShading(None),
+          78.0,
+          enabled=editable,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.text(
+      "边框（单线 1pt）",
+      role=@views.TextRole::Caption,
+      width=field_width,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  )
+  children.push(
+    @views.row(
+      [
+        action_button(
+          "上线",
+          WriteSetCellBorderSide(WriteBorderTop),
+          50.0,
+          enabled=editable,
+        ),
+        action_button(
+          "下线",
+          WriteSetCellBorderSide(WriteBorderBottom),
+          50.0,
+          enabled=editable,
+        ),
+        action_button(
+          "左线",
+          WriteSetCellBorderSide(WriteBorderLeft),
+          50.0,
+          enabled=editable,
+        ),
+        action_button(
+          "右线",
+          WriteSetCellBorderSide(WriteBorderRight),
+          50.0,
+          enabled=editable,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.row(
+      [
+        action_button(
+          "清除四边",
+          WriteClearCellBorders,
+          78.0,
+          enabled=editable,
+        ),
+        @views.text(
+          "复杂边框/主题样式只读",
+          role=@views.TextRole::Caption,
+          width=168.0,
+          height=24.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.text(
+      "水平对齐",
+      role=@views.TextRole::Caption,
+      width=field_width,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  )
+  children.push(
+    @views.row(
+      [
+        format_button(
+          "左",
+          WriteSetCellHorizontalAlignment(@docx_engine.Left),
+          48.0,
+          horizontal == @docx_engine.Left,
+          enabled=editable,
+        ),
+        format_button(
+          "中",
+          WriteSetCellHorizontalAlignment(@docx_engine.Center),
+          48.0,
+          horizontal == @docx_engine.Center,
+          enabled=editable,
+        ),
+        format_button(
+          "右",
+          WriteSetCellHorizontalAlignment(@docx_engine.Right),
+          48.0,
+          horizontal == @docx_engine.Right,
+          enabled=editable,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.text(
+      "垂直对齐",
+      role=@views.TextRole::Caption,
+      width=field_width,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  )
+  children.push(
+    @views.row(
+      [
+        format_button(
+          "上",
+          WriteSetCellVerticalAlignment(@docx_engine.Top),
+          48.0,
+          vertical == @docx_engine.Top,
+          enabled=editable,
+        ),
+        format_button(
+          "中",
+          WriteSetCellVerticalAlignment(@docx_engine.Center),
+          48.0,
+          vertical == @docx_engine.Center,
+          enabled=editable,
+        ),
+        format_button(
+          "下",
+          WriteSetCellVerticalAlignment(@docx_engine.Bottom),
+          48.0,
+          vertical == @docx_engine.Bottom,
+          enabled=editable,
+        ),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+  )
+  children.push(
+    @views.text(
+      "M4 仅写 w:shd/w:tcBorders/w:jc/w:vAlign 可读子集；未识别样式保留原 XML。",
+      role=@views.TextRole::Caption,
+      width=field_width,
+      height=30.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(@core.Color::rgba(r=0.42, g=0.40, b=0.28)),
+  )
+  @views.container(
+    @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
+    width~,
+    background=@core.Color::rgba(r=1.0, g=0.97, b=0.91),
+    padding=8.0,
+  )
+}
+
+///|
 fn write_setup_field(
   model : Model,
   label : String,
@@ -15019,6 +16887,12 @@ fn write_m3_side_panel(model : Model) -> @moui.View[Msg] {
     WriteM3PageSetup => children.push(write_page_setup_panel(model))
     WriteM3HeaderFooter => children.push(write_header_footer_panel(model))
     WriteM3Closed => ()
+  }
+  if model.write_structure_panel_open() {
+    children.push(write_table_structure_panel(model))
+  }
+  if model.write_format_panel_open() {
+    children.push(write_cell_format_panel(model))
   }
   if model.write_text_inspector_open() {
     children.push(write_inspector(model))
@@ -15566,7 +17440,9 @@ fn write_workspace(model : Model) -> @moui.View[Msg] {
     @views.expanded(write_canvas_surface(model), weight=1.0),
   ]
   if model.write_text_inspector_open() ||
-    model.write_state.m3_panel != WriteM3Closed {
+    model.write_state.m3_panel != WriteM3Closed ||
+    model.write_structure_panel_open() ||
+    model.write_format_panel_open() {
     children.push(write_m3_side_panel(model))
   }
   @views.row(children, spacing=0.0, align=@views.CrossAlign::Stretch)
@@ -15601,6 +17477,20 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
       "已保存"
     },
   ]
+  match model.write_selected_table() {
+    Some(table) =>
+      items.push(
+        "表格 " +
+        table.address +
+        " " +
+        table.rows.to_string() +
+        "×" +
+        table.columns.to_string() +
+        " · merged " +
+        table.merged_cell_count.to_string(),
+      )
+    None => items.push("无表格选择")
+  }
   let setup = model.write_page_setup()
   items.push(write_header_footer_summary(model))
   items.push(setup.size_label())
@@ -15637,6 +17527,10 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     }
   }
   items.push(cell)
+  match model.write_m4_diagnostics().get(0) {
+    Some(message) => items.push("表格诊断：" + message)
+    None => ()
+  }
   items.push("段落 " + paragraph + " · run " + run)
   items.push(
     "撤销 \{model.write_state.undo.length().to_string()} / 重做 \{model.write_state.redo.length().to_string()}",
@@ -15664,6 +17558,7 @@ fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
         write_toolbar(model, width),
         write_format_bar(model, width),
         write_m3_bar(model, width),
+        write_m4_bar(model, width),
         @views.expanded(write_workspace(model), weight=1.0),
         write_status_line(model, width),
       ],

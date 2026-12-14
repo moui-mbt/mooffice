@@ -170,6 +170,7 @@ pub fn Model::undo_length(Self) -> Int32
 pub fn Model::write_edit_draft(Self) -> String
 pub fn Model::write_editable(Self) -> Bool
 pub fn Model::write_error(Self) -> String?
+pub fn Model::write_format_panel_open(Self) -> Bool
 pub fn Model::write_header_footer(Self, @mooffice_docx.MoHeaderFooterKind, @mooffice_docx.MoHeaderFooterVariant) -> @mooffice_docx.MoHeaderFooter?
 pub fn Model::write_header_footer_can_edit(Self) -> Bool
 pub fn Model::write_header_footer_draft(Self) -> String
@@ -180,6 +181,9 @@ pub fn Model::write_header_footer_reason(Self) -> String
 pub fn Model::write_header_footer_variant(Self) -> @mooffice_docx.MoHeaderFooterVariant
 pub fn Model::write_image_count(Self) -> Int32
 pub fn Model::write_is_editing(Self) -> Bool
+pub fn Model::write_m4_diagnostics(Self) -> Array[String]
+pub fn Model::write_merge_anchor_label(Self) -> String?
+pub fn Model::write_merge_policy(Self) -> @mooffice_docx.MoDocMergeContentPolicy
 pub fn Model::write_page_break_count(Self) -> Int32
 pub fn Model::write_page_breaks(Self) -> Array[@mooffice_docx.MoPageBreak]
 pub fn Model::write_page_count(Self) -> Int32
@@ -200,6 +204,7 @@ pub fn Model::write_selected_cell(Self) -> @mooffice_docx.MoDocTableCell?
 pub fn Model::write_selected_cell_address(Self) -> String?
 pub fn Model::write_selected_cell_editable(Self) -> Bool
 pub fn Model::write_selected_cell_reason(Self) -> String?
+pub fn Model::write_selected_origin_cell(Self) -> @mooffice_docx.MoDocTableCell?
 pub fn Model::write_selected_page(Self) -> Int32?
 pub fn Model::write_selected_page_break(Self) -> Int32?
 pub fn Model::write_selected_paragraph(Self) -> Int32?
@@ -212,7 +217,9 @@ pub fn Model::write_selected_run_address(Self) -> String?
 pub fn Model::write_selected_run_format(Self) -> @mooffice_docx.MoDocRunFormat?
 pub fn Model::write_selected_run_index(Self) -> Int32?
 pub fn Model::write_selected_run_text(Self) -> String
+pub fn Model::write_selected_table(Self) -> @mooffice_docx.MoDocTable?
 pub fn Model::write_selected_unsupported_reason(Self) -> String?
+pub fn Model::write_structure_panel_open(Self) -> Bool
 pub fn Model::write_tables(Self) -> Array[@mooffice_docx.MoDocTable]
 pub fn Model::write_text_inspector_open(Self) -> Bool
 pub fn Model::write_unsupported(Self) -> Array[String]
@@ -225,6 +232,7 @@ pub(all) enum Msg {
   LoadSheetBytes(Bytes)
   LoadWriteDemo
   LoadWriteM3Demo
+  LoadWriteM4Demo
   LoadWriteBytes(Bytes)
   SwitchDocument(DocKind)
   SelectSheet(Int32)
@@ -313,6 +321,29 @@ pub(all) enum Msg {
   InsertWritePageBreak
   DeleteWritePageBreak
   SelectWritePageBreak(Int32)
+  ToggleWriteStructurePanel
+  ToggleWriteFormatPanel
+  WriteInsertRowAbove
+  WriteInsertRowBelow
+  WriteInsertColumnLeft
+  WriteInsertColumnRight
+  WriteDeleteRow
+  WriteDeleteColumn
+  WriteColumnWidthDraftChanged(String)
+  WriteRowHeightDraftChanged(String)
+  WriteRowHeightRuleChanged(@mooffice_docx.MoDocHeightRule)
+  WriteApplyColumnWidth
+  WriteApplyRowHeight
+  WriteSetMergeAnchor
+  WriteMergeCells
+  WriteSplitCell
+  WriteSetMergePolicy(@mooffice_docx.MoDocMergeContentPolicy)
+  WriteSetCellShading(@mooffice_docx.MoDocColor?)
+  WriteSetCellBorders(@mooffice_docx.MoDocCellBorderUpdate)
+  WriteSetCellBorderSide(WriteBorderSide)
+  WriteClearCellBorders
+  WriteSetCellHorizontalAlignment(@mooffice_docx.MoDocAlign)
+  WriteSetCellVerticalAlignment(@mooffice_docx.MoDocVerticalAlign)
   StartCellEdit
   CellDraftChanged(String)
   CommitCell
@@ -419,6 +450,13 @@ pub(all) struct SheetPointerInput {
   wheel_y : Double
   control : Bool
   shift : Bool
+}
+
+pub(all) enum WriteBorderSide {
+  WriteBorderTop
+  WriteBorderBottom
+  WriteBorderLeft
+  WriteBorderRight
 }
 
 pub(all) enum WritePageSetupField {
