@@ -114,8 +114,15 @@ pub fn Model::sheet_charts(Self) -> Array[@mooffice_xlsx.MoSheetChart]
 pub fn Model::sheet_clipboard_cut(Self) -> Bool
 pub fn Model::sheet_clipboard_text(Self) -> String?
 pub fn Model::sheet_col_width(Self, Int32) -> Double
+pub fn Model::sheet_comment_author_draft(Self) -> String
+pub fn Model::sheet_comment_count(Self) -> Int32
+pub fn Model::sheet_comment_draft_ref(Self) -> String
+pub fn Model::sheet_comment_panel_open(Self) -> Bool
+pub fn Model::sheet_comment_text_draft(Self) -> String
+pub fn Model::sheet_comments(Self) -> Array[@mooffice_xlsx.MoCellComment]
 pub fn Model::sheet_conditional_formats(Self) -> Array[@mooffice_xlsx.MoConditionalFormat]
 pub fn Model::sheet_count(Self) -> Int32
+pub fn Model::sheet_data_validations(Self) -> Array[@mooffice_xlsx.MoDataValidation]
 pub fn Model::sheet_error(Self) -> String?
 pub fn Model::sheet_error_contains(Self, String) -> Bool
 pub fn Model::sheet_formula_draft(Self) -> String
@@ -123,6 +130,10 @@ pub fn Model::sheet_freeze_panel_open(Self) -> Bool
 pub fn Model::sheet_freeze_panes(Self) -> @mooffice_xlsx.MoFreezePanes
 pub fn Model::sheet_has_system_clipboard(Self) -> Bool
 pub fn Model::sheet_is_editing(Self) -> Bool
+pub fn Model::sheet_m4_diagnostics(Self) -> Array[String]
+pub fn Model::sheet_m4_summary(Self) -> String
+pub fn Model::sheet_merge_count(Self) -> Int32
+pub fn Model::sheet_merged_cells(Self) -> Array[@mooffice_xlsx.MoMergedRange]
 pub fn Model::sheet_names(Self) -> Array[String]
 pub fn Model::sheet_number_format(Self) -> @mooffice_xlsx.MoNumberFormat
 pub fn Model::sheet_number_format_label(Self) -> String
@@ -134,11 +145,17 @@ pub fn Model::sheet_rename_draft(Self) -> String
 pub fn Model::sheet_rename_open(Self) -> Bool
 pub fn Model::sheet_row_height(Self, Int32) -> Double
 pub fn Model::sheet_selected_chart(Self) -> Int32?
+pub fn Model::sheet_selected_comment(Self) -> @mooffice_xlsx.MoCellComment?
+pub fn Model::sheet_selected_validation(Self) -> @mooffice_xlsx.MoDataValidation?
 pub fn Model::sheet_selection_address(Self) -> String
 pub fn Model::sheet_selection_size(Self) -> String
 pub fn Model::sheet_state_status_contains(Self, String) -> Bool
 pub fn Model::sheet_style_label(Self) -> String
 pub fn Model::sheet_used_range(Self) -> @mooffice_xlsx.MoUsedRange?
+pub fn Model::sheet_validation_allow_blank(Self) -> Bool
+pub fn Model::sheet_validation_count(Self) -> Int32
+pub fn Model::sheet_validation_items_draft(Self) -> String
+pub fn Model::sheet_validation_panel_open(Self) -> Bool
 pub fn Model::sheet_zoom(Self) -> Double
 pub fn Model::slide_count(Self) -> Int32
 pub fn Model::status_value(Self) -> String
@@ -248,6 +265,19 @@ pub(all) enum Msg {
   SheetFreezeCols
   SheetFreezeAtCell
   SheetUnfreezePanes
+  SheetMergeCells
+  SheetUnmergeCells
+  SheetToggleValidationPanel(Bool)
+  SheetToggleCommentPanel(Bool)
+  SheetValidationItemsDraftChanged(String)
+  SheetToggleValidationAllowBlank
+  SheetApplyListValidation
+  SheetClearListValidation
+  SheetCommentAuthorDraftChanged(String)
+  SheetCommentTextDraftChanged(String)
+  SheetAddComment
+  SheetReplaceComment
+  SheetDeleteComment
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
   SelectWriteRun(Int32, Int32)

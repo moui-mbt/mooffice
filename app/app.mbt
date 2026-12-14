@@ -137,6 +137,13 @@ priv struct SheetState {
   cf_threshold2_draft : String
   cf_fill_draft : String
   cf_font_draft : String
+  validation_panel_open : Bool
+  comment_panel_open : Bool
+  validation_items_draft : String
+  validation_allow_blank : Bool
+  comment_author_draft : String
+  comment_text_draft : String
+  comment_draft_ref : String
 }
 
 ///|
@@ -343,6 +350,19 @@ pub(all) enum Msg {
   SheetFreezeCols
   SheetFreezeAtCell
   SheetUnfreezePanes
+  SheetMergeCells
+  SheetUnmergeCells
+  SheetToggleValidationPanel(Bool)
+  SheetToggleCommentPanel(Bool)
+  SheetValidationItemsDraftChanged(String)
+  SheetToggleValidationAllowBlank
+  SheetApplyListValidation
+  SheetClearListValidation
+  SheetCommentAuthorDraftChanged(String)
+  SheetCommentTextDraftChanged(String)
+  SheetAddComment
+  SheetReplaceComment
+  SheetDeleteComment
   SelectWritePage(Int32)
   SelectWriteParagraph(Int32)
   SelectWriteRun(Int32, Int32)
@@ -528,6 +548,13 @@ fn empty_sheet_state() -> SheetState {
     cf_threshold2_draft: "80",
     cf_fill_draft: "FFC7CE",
     cf_font_draft: "9C0006",
+    validation_panel_open: false,
+    comment_panel_open: false,
+    validation_items_draft: "",
+    validation_allow_blank: true,
+    comment_author_draft: "wzzc-dev",
+    comment_text_draft: "",
+    comment_draft_ref: "",
   }
 }
 
@@ -1686,6 +1713,139 @@ pub fn Model::sheet_chart_diagnostic_count(self : Model) -> Int32 {
 }
 
 ///|
+fn active_m4_sheet(state : SheetState) -> @xlsx_engine.MoSheet? {
+  match state.workbook {
+    None => None
+    Some(workbook) => {
+      let sheet = workbook.sheet_at(state.active_sheet) catch {
+        _ => return None
+      }
+      Some(sheet)
+    }
+  }
+}
+
+///|
+pub fn Model::sheet_merged_cells(
+  self : Model,
+) -> Array[@xlsx_engine.MoMergedRange] {
+  match active_m4_sheet(self.sheet_state) {
+    Some(sheet) => sheet.merged_cells
+    None => []
+  }
+}
+
+///|
+pub fn Model::sheet_data_validations(
+  self : Model,
+) -> Array[@xlsx_engine.MoDataValidation] {
+  match active_m4_sheet(self.sheet_state) {
+    Some(sheet) => sheet.data_validations
+    None => []
+  }
+}
+
+///|
+pub fn Model::sheet_comments(self : Model) -> Array[@xlsx_engine.MoCellComment] {
+  match active_m4_sheet(self.sheet_state) {
+    Some(sheet) => sheet.comments
+    None => []
+  }
+}
+
+///|
+pub fn Model::sheet_selected_validation(
+  self : Model,
+) -> @xlsx_engine.MoDataValidation? {
+  selected_sheet_validation(self.sheet_state)
+}
+
+///|
+pub fn Model::sheet_selected_comment(
+  self : Model,
+) -> @xlsx_engine.MoCellComment? {
+  selected_sheet_comment(self.sheet_state)
+}
+
+///|
+pub fn Model::sheet_merge_count(self : Model) -> Int32 {
+  self.sheet_merged_cells().length()
+}
+
+///|
+pub fn Model::sheet_validation_count(self : Model) -> Int32 {
+  self.sheet_data_validations().length()
+}
+
+///|
+pub fn Model::sheet_comment_count(self : Model) -> Int32 {
+  self.sheet_comments().length()
+}
+
+///|
+pub fn Model::sheet_validation_panel_open(self : Model) -> Bool {
+  self.sheet_state.validation_panel_open
+}
+
+///|
+pub fn Model::sheet_comment_panel_open(self : Model) -> Bool {
+  self.sheet_state.comment_panel_open
+}
+
+///|
+pub fn Model::sheet_validation_items_draft(self : Model) -> String {
+  self.sheet_state.validation_items_draft
+}
+
+///|
+pub fn Model::sheet_validation_allow_blank(self : Model) -> Bool {
+  self.sheet_state.validation_allow_blank
+}
+
+///|
+pub fn Model::sheet_comment_author_draft(self : Model) -> String {
+  self.sheet_state.comment_author_draft
+}
+
+///|
+pub fn Model::sheet_comment_text_draft(self : Model) -> String {
+  self.sheet_state.comment_text_draft
+}
+
+///|
+pub fn Model::sheet_comment_draft_ref(self : Model) -> String {
+  self.sheet_state.comment_draft_ref
+}
+
+///|
+pub fn Model::sheet_m4_diagnostics(self : Model) -> Array[String] {
+  match active_m4_sheet(self.sheet_state) {
+    Some(sheet) => sheet.m4_diagnostics
+    None => []
+  }
+}
+
+///|
+pub fn Model::sheet_m4_summary(self : Model) -> String {
+  let merged = self.sheet_merge_count()
+  let validations = self.sheet_validation_count()
+  let comments = self.sheet_comment_count()
+  let mut diagnostics = self.sheet_m4_diagnostics().length()
+  for range in self.sheet_merged_cells() {
+    if range.is_read_only() {
+      diagnostics = diagnostics + 1
+    }
+  }
+  "合并 " +
+  merged.to_string() +
+  " · 验证 " +
+  validations.to_string() +
+  " · 批注 " +
+  comments.to_string() +
+  (if diagnostics > 0 { " · 诊断 " + diagnostics.to_string() } else { "" })
+}
+
+///|
 pub fn Model::write_page_count(self : Model) -> Int32 {
   match self.write_state.doc {
     Some(doc) => doc.page_count()
@@ -2202,6 +2362,62 @@ fn cell_edit_text(state : SheetState) -> String {
 ///|
 fn refresh_formula_draft(state : SheetState) -> SheetState {
   { ..state, formula_draft: cell_edit_text(state), }
+}
+
+///|
+fn selected_sheet_validation(
+  state : SheetState,
+) -> @xlsx_engine.MoDataValidation? {
+  let workbook = match state.workbook {
+    None => return None
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch { _ => return None }
+  sheet.validation_at(state.selected_row, state.selected_col)
+}
+
+///|
+fn selected_sheet_comment(state : SheetState) -> @xlsx_engine.MoCellComment? {
+  let workbook = match state.workbook {
+    None => return None
+    Some(workbook) => workbook
+  }
+  let sheet = workbook.sheet_at(state.active_sheet) catch { _ => return None }
+  sheet.comment_for_cell(state.selected_row, state.selected_col)
+}
+
+///|
+fn refresh_m4_panel_drafts(state : SheetState) -> SheetState {
+  let validation = selected_sheet_validation(state)
+  let validation_items = match validation {
+    Some(rule) if rule.is_list() => rule.items.join(", ")
+    _ => ""
+  }
+  let validation_allow_blank = match validation {
+    Some(rule) => rule.allow_blank
+    None => state.validation_allow_blank
+  }
+  let comment = selected_sheet_comment(state)
+  let comment_author = match comment {
+    Some(value) => value.author
+    None => "wzzc-dev"
+  }
+  let comment_text = match comment {
+    Some(value) => value.text
+    None => ""
+  }
+  let comment_ref = match comment {
+    Some(value) => value.anchor_ref()
+    None => ""
+  }
+  {
+    ..state,
+    validation_items_draft: validation_items,
+    validation_allow_blank,
+    comment_author_draft: comment_author,
+    comment_text_draft: comment_text,
+    comment_draft_ref: comment_ref,
+  }
 }
 
 ///|
@@ -5546,6 +5762,414 @@ fn Model::sheet_set_number_format(
 }
 
 ///|
+fn Model::sheet_merge_cells(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return invalid_sheet_state(
+        self, "无法合并单元格", "workbook is not loaded",
+      )
+    Some(workbook) => workbook
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(self, "合并快照失败", error.to_string())
+  }
+  workbook.merge_range(
+    state.active_sheet,
+    first_row,
+    first_col,
+    last_row,
+    last_col,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "合并失败：" + error.to_string(),
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let address = @sheet_renderer.range_address(
+    first_row, first_col, last_row, last_col,
+  )
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已合并 " + address + " · origin 保留（未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
+  }
+}
+
+///|
+fn Model::sheet_unmerge_cells(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return invalid_sheet_state(
+        self, "无法取消合并", "workbook is not loaded",
+      )
+    Some(workbook) => workbook
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "取消合并快照失败",
+        error.to_string(),
+      )
+  }
+  workbook.unmerge_range(
+    state.active_sheet,
+    first_row,
+    first_col,
+    last_row,
+    last_col,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "取消合并失败：" + error.to_string(),
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let address = @sheet_renderer.range_address(
+    first_row, first_col, last_row, last_col,
+  )
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已取消合并 " +
+    address +
+    " · covered cell 为空（未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
+  }
+}
+
+///|
+fn Model::sheet_apply_list_validation(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return invalid_sheet_state(
+        self, "无法应用数据验证", "workbook is not loaded",
+      )
+    Some(workbook) => workbook
+  }
+  let raw = state.validation_items_draft
+    .replace_all(old="，", new=",")
+    .replace_all(old="\n", new=",")
+  if raw.trim() == "" {
+    return {
+      ..self,
+      kind: MoSheet,
+      sheet_state: {
+        ..state,
+        status: "数据验证列表不能为空",
+        error: Some("请输入以逗号分隔的列表项"),
+      },
+    }
+  }
+  let items : Array[String] = []
+  for part in raw.split(",") {
+    items.push(part.trim().to_owned())
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "数据验证快照失败",
+        error.to_string(),
+      )
+  }
+  workbook.apply_list_validation(
+    state.active_sheet,
+    first_row,
+    first_col,
+    last_row,
+    last_col,
+    items,
+    state.validation_allow_blank,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "应用数据验证失败：" + error.to_string(),
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let address = @sheet_renderer.range_address(
+    first_row, first_col, last_row, last_col,
+  )
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已应用列表验证 " +
+    address +
+    " · " +
+    items.join(" / ") +
+    (if state.validation_allow_blank {
+      " · 允许空值"
+    } else {
+      " · 不允许空值"
+    }) +
+    "（同范围规则按上游追加；未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
+  }
+}
+
+///|
+fn Model::sheet_clear_list_validations(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return invalid_sheet_state(
+        self, "无法清除数据验证", "workbook is not loaded",
+      )
+    Some(workbook) => workbook
+  }
+  let (first_row, first_col, last_row, last_col) = sheet_selection_bounds(state)
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(
+        self,
+        "清除验证快照失败",
+        error.to_string(),
+      )
+  }
+  workbook.clear_list_validations(
+    state.active_sheet,
+    first_row,
+    first_col,
+    last_row,
+    last_col,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "清除数据验证失败：" + error.to_string(),
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let address = @sheet_renderer.range_address(
+    first_row, first_col, last_row, last_col,
+  )
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已清除 " +
+    address +
+    " 的列表验证（其他范围保留；未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
+  }
+}
+
+///|
+fn Model::sheet_add_comment(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return invalid_sheet_state(
+        self, "无法添加批注", "workbook is not loaded",
+      )
+    Some(workbook) => workbook
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(self, "批注快照失败", error.to_string())
+  }
+  workbook.add_cell_comment(
+    state.active_sheet,
+    state.selected_row,
+    state.selected_col,
+    state.comment_author_draft,
+    state.comment_text_draft,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "添加批注失败：" + error.to_string(),
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let anchor = @xlsx_engine.MoCellAddress::new(
+    state.selected_row,
+    state.selected_col,
+  ).ref_name()
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已添加批注到 " + anchor + "（未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_m4_panel_drafts(refresh_formula_draft(next)),
+  }
+}
+
+///|
+fn Model::sheet_replace_comment(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return invalid_sheet_state(
+        self, "无法编辑批注", "workbook is not loaded",
+      )
+    Some(workbook) => workbook
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(self, "批注快照失败", error.to_string())
+  }
+  workbook.replace_cell_comment(
+    state.active_sheet,
+    state.selected_row,
+    state.selected_col,
+    state.comment_author_draft,
+    state.comment_text_draft,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "编辑批注失败：" + error.to_string(),
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let anchor = @xlsx_engine.MoCellAddress::new(
+    state.selected_row,
+    state.selected_col,
+  ).ref_name()
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已更新 " + anchor + " 的批注（未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_m4_panel_drafts(refresh_formula_draft(next)),
+  }
+}
+
+///|
+fn Model::sheet_delete_comment(self : Model) -> Model {
+  let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+  let workbook = match state.workbook {
+    None =>
+      return invalid_sheet_state(
+        self, "无法删除批注", "workbook is not loaded",
+      )
+    Some(workbook) => workbook
+  }
+  let snapshot = workbook.save() catch {
+    error =>
+      return invalid_sheet_state(self, "批注快照失败", error.to_string())
+  }
+  workbook.delete_cell_comment(
+    state.active_sheet,
+    state.selected_row,
+    state.selected_col,
+  ) catch {
+    error =>
+      return {
+        ..self,
+        kind: MoSheet,
+        sheet_state: {
+          ..state,
+          status: "删除批注失败：" + error.to_string(),
+          error: Some(error.to_string()),
+        },
+      }
+  }
+  let anchor = @xlsx_engine.MoCellAddress::new(
+    state.selected_row,
+    state.selected_col,
+  ).ref_name()
+  let next : SheetState = {
+    ..state,
+    dirty: true,
+    undo: push_bounded(state.undo, snapshot),
+    redo: [],
+    status: "已删除 " + anchor + " 的批注（未保存）",
+    error: None,
+  }
+  {
+    ..self,
+    kind: MoSheet,
+    sheet_state: refresh_m4_panel_drafts(refresh_formula_draft(next)),
+  }
+}
+
+///|
 fn m3_chart_anchor_blocked(
   sheet : @xlsx_engine.MoSheet,
   row : Int32,
@@ -5680,7 +6304,9 @@ fn Model::sheet_insert_chart(
   {
     ..self,
     kind: MoSheet,
-    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
   }
 }
 
@@ -6083,7 +6709,9 @@ fn Model::sheet_apply_freeze(
   {
     ..self,
     kind: MoSheet,
-    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
   }
 }
 
@@ -6143,7 +6771,9 @@ fn Model::sheet_add(self : Model) -> Model {
   {
     ..self,
     kind: MoSheet,
-    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
   }
 }
 
@@ -6231,7 +6861,9 @@ fn Model::sheet_delete(self : Model) -> Model {
   {
     ..self,
     kind: MoSheet,
-    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
   }
 }
 
@@ -6381,7 +7013,9 @@ fn Model::sheet_set_row_height(
   {
     ..self,
     kind: MoSheet,
-    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
   }
 }
 
@@ -6424,7 +7058,9 @@ fn Model::sheet_set_col_width(
   {
     ..self,
     kind: MoSheet,
-    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
   }
 }
 
@@ -6506,29 +7142,46 @@ fn select_sheet_state_target(
   }
   let clamped_row = @sheet_renderer.clamp_i32(row, 1, sheet.row_count)
   let clamped_col = @sheet_renderer.clamp_i32(col, 1, sheet.col_count)
+  let merged = sheet.merge_at(clamped_row, clamped_col)
   let anchor_row = if extend_range {
     @sheet_renderer.clamp_i32(committed.anchor_row, 1, sheet.row_count)
   } else {
-    clamped_row
+    match merged {
+      Some(range) => range.end_row
+      None => clamped_row
+    }
   }
   let anchor_col = if extend_range {
     @sheet_renderer.clamp_i32(committed.anchor_col, 1, sheet.col_count)
   } else {
-    clamped_col
+    match merged {
+      Some(range) => range.end_col
+      None => clamped_col
+    }
+  }
+  let selected_row = match merged {
+    Some(range) => range.start_row
+    None => clamped_row
+  }
+  let selected_col = match merged {
+    Some(range) => range.start_col
+    None => clamped_col
   }
   let next : SheetState = {
     ..committed,
     anchor_row,
     anchor_col,
-    selected_row: clamped_row,
-    selected_col: clamped_col,
+    selected_row,
+    selected_col,
     selected_chart: None,
     edit_open: false,
     edit_draft: "",
-    status: sheet_range_status(anchor_row, anchor_col, clamped_row, clamped_col),
+    status: sheet_range_status(
+      anchor_row, anchor_col, selected_row, selected_col,
+    ),
     error: None,
   }
-  refresh_formula_draft(ensure_selection_visible(next))
+  refresh_m4_panel_drafts(refresh_formula_draft(ensure_selection_visible(next)))
 }
 
 ///|
@@ -6632,6 +7285,7 @@ fn apply_cell_edit(
       }
     Some(workbook) => workbook
   }
+  let validation = selected_sheet_validation(state)
   let snapshot = workbook.save() catch {
     error =>
       return {
@@ -6653,6 +7307,51 @@ fn apply_cell_edit(
         error: Some(error.to_string()),
       }
   }
+  let accepted = match validation {
+    None => true
+    Some(rule) => {
+      let display = match
+        workbook.cell_at(
+          state.active_sheet,
+          state.selected_row,
+          state.selected_col,
+        ) {
+        Some(cell) => cell.formatted_display
+        None => ""
+      }
+      rule.accepts(display)
+    }
+  }
+  if !accepted {
+    let restored = @xlsx_engine.MoWorkbook::load(snapshot) catch {
+      error =>
+        return {
+          ..state,
+          edit_open: true,
+          edit_draft: text,
+          status: "值不在列表中，且恢复原单元格失败",
+          error: Some(error.to_string()),
+        }
+    }
+    let allowed = match validation {
+      Some(rule) => rule.items.join(" / ")
+      None => ""
+    }
+    let message = if text == "" {
+      "该单元格不允许空值；值必须在列表中（" + allowed + "）"
+    } else {
+      "值必须在列表中（" + allowed + "）"
+    }
+    let restored_state : SheetState = {
+      ..state,
+      workbook: Some(restored),
+      edit_open: true,
+      edit_draft: text,
+      status: message + " · 草稿已保留",
+      error: Some(message),
+    }
+    return refresh_m4_panel_drafts(refresh_formula_draft(restored_state))
+  }
   let next = {
     ..state,
     dirty: true,
@@ -6663,7 +7362,7 @@ fn apply_cell_edit(
     status,
     error: None,
   }
-  refresh_formula_draft(next)
+  refresh_m4_panel_drafts(refresh_formula_draft(next))
 }
 
 ///|
@@ -6702,7 +7401,36 @@ fn start_cell_edit_state(state : SheetState, initial : String) -> SheetState {
         status: "没有可编辑的 XLSX 文档",
         error: Some("workbook is not loaded"),
       }
-    Some(_) => {
+    Some(workbook) => {
+      let sheet = workbook.sheet_at(state.active_sheet) catch {
+        error =>
+          return {
+            ..state,
+            status: "无法定位工作表",
+            error: Some(error.to_string()),
+          }
+      }
+      if sheet.cell_is_covered(state.selected_row, state.selected_col) {
+        return {
+          ..state,
+          status: "covered cell 只读；请编辑合并区域左上角 origin",
+          error: Some("merged covered cell is read-only"),
+        }
+      }
+      match sheet.merge_at(state.selected_row, state.selected_col) {
+        Some(merged) if merged.is_read_only() =>
+          return {
+            ..state,
+            status: "该合并范围包含不支持的重叠/嵌套结构，当前只读",
+            error: Some(
+              match merged.diagnostic {
+                Some(message) => message
+                None => "unsupported merge diagnostic"
+              },
+            ),
+          }
+        _ => ()
+      }
       let draft = if initial == "" { cell_edit_text(state) } else { initial }
       {
         ..state,
@@ -6776,7 +7504,9 @@ fn Model::select_sheet(self : Model, index : Int32) -> Model {
   {
     ..self,
     kind: MoSheet,
-    sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+    sheet_state: refresh_m4_panel_drafts(
+      refresh_formula_draft(ensure_selection_visible(next)),
+    ),
   }
 }
 
@@ -7377,7 +8107,9 @@ fn Model::undo_sheet(self : Model) -> Model {
       {
         ..self,
         kind: MoSheet,
-        sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+        sheet_state: refresh_m4_panel_drafts(
+          refresh_formula_draft(ensure_selection_visible(next)),
+        ),
       }
     }
   }
@@ -7461,7 +8193,9 @@ fn Model::redo_sheet(self : Model) -> Model {
       {
         ..self,
         kind: MoSheet,
-        sheet_state: refresh_formula_draft(ensure_selection_visible(next)),
+        sheet_state: refresh_m4_panel_drafts(
+          refresh_formula_draft(ensure_selection_visible(next)),
+        ),
       }
     }
   }
@@ -10257,6 +10991,58 @@ pub fn update_with_save(
         "冻结到当前单元格",
       )
     SheetUnfreezePanes => model.sheet_apply_freeze(0, 0, "", "取消冻结")
+    SheetMergeCells => model.sheet_merge_cells()
+    SheetUnmergeCells => model.sheet_unmerge_cells()
+    SheetToggleValidationPanel(open) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: refresh_m4_panel_drafts({
+          ..model.sheet_state,
+          validation_panel_open: open,
+        }),
+      }
+    SheetToggleCommentPanel(open) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: refresh_m4_panel_drafts({
+          ..model.sheet_state,
+          comment_panel_open: open,
+        }),
+      }
+    SheetValidationItemsDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, validation_items_draft: text, },
+      }
+    SheetToggleValidationAllowBlank =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: {
+          ..model.sheet_state,
+          validation_allow_blank: !model.sheet_state.validation_allow_blank,
+        },
+      }
+    SheetApplyListValidation => model.sheet_apply_list_validation()
+    SheetClearListValidation => model.sheet_clear_list_validations()
+    SheetCommentAuthorDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, comment_author_draft: text, },
+      }
+    SheetCommentTextDraftChanged(text) =>
+      {
+        ..model,
+        kind: MoSheet,
+        sheet_state: { ..model.sheet_state, comment_text_draft: text, },
+      }
+    SheetAddComment => model.sheet_add_comment()
+    SheetReplaceComment => model.sheet_replace_comment()
+    SheetDeleteComment => model.sheet_delete_comment()
     SelectWritePage(index) => model.select_write_page(index)
     SelectWriteParagraph(index) => model.select_write_paragraph(index)
     SelectWriteCell(table_index, row, column) =>
@@ -12600,6 +13386,75 @@ fn sheet_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
 }
 
 ///|
+fn sheet_m4_bar(model : Model, width : Double) -> @moui.View[Msg] {
+  let has_sheet = model.sheet_state.workbook is Some(_)
+  let summary = if has_sheet {
+    model.sheet_m4_summary()
+  } else {
+    "合并 0 · 验证 0 · 批注 0"
+  }
+  @views.container(
+    @views.row(
+      [
+        @views.text(
+          "M4",
+          role=@views.TextRole::Overline,
+          width=28.0,
+          height=26.0,
+          align=@core.TextAlign::TextStart,
+        ).foreground(@core.Color::rgba(r=0.18, g=0.48, b=0.42)),
+        action_button(
+          "合并单元格",
+          SheetMergeCells,
+          82.0,
+          enabled=has_sheet,
+        ),
+        action_button(
+          "取消合并",
+          SheetUnmergeCells,
+          68.0,
+          enabled=has_sheet && model.sheet_merge_count() > 0,
+        ),
+        action_button(
+          if model.sheet_validation_panel_open() {
+            "收起数据验证"
+          } else {
+            "数据验证"
+          },
+          SheetToggleValidationPanel(!model.sheet_validation_panel_open()),
+          92.0,
+          enabled=has_sheet,
+        ),
+        action_button(
+          if model.sheet_comment_panel_open() {
+            "收起批注"
+          } else {
+            "批注"
+          },
+          SheetToggleCommentPanel(!model.sheet_comment_panel_open()),
+          76.0,
+          enabled=has_sheet,
+        ),
+        @views.text(
+          summary,
+          role=@views.TextRole::Caption,
+          width=if width > 980.0 { width - 760.0 } else { 180.0 },
+          height=26.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(@core.Color::rgba(r=0.24, g=0.42, b=0.36)),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+    width~,
+    height=44.0,
+    background=@core.Color::rgba(r=0.91, g=0.98, b=0.94),
+    padding=6.0,
+  )
+}
+
+///|
 fn sheet_cf_panel(model : Model) -> @moui.View[Msg] {
   @views.container(
     @views.column(
@@ -12797,6 +13652,240 @@ fn sheet_m3_panel(model : Model) -> @moui.View[Msg] {
     height=92.0,
     background=@core.Color::rgba(r=0.97, g=0.98, b=0.99),
     padding=4.0,
+  )
+}
+
+///|
+fn sheet_validation_panel(model : Model) -> @moui.View[Msg] {
+  let selected = model.sheet_selected_validation()
+  let current_label = match selected {
+    Some(rule) => rule.summary()
+    None => "当前单元格无数据验证"
+  }
+  let children : Array[@moui.View[Msg]] = [
+    @views.text(
+      "数据验证",
+      role=@views.TextRole::Overline,
+      width=260.0,
+      height=24.0,
+      align=@core.TextAlign::TextStart,
+    ),
+    @views.text(
+      current_label,
+      role=@views.TextRole::Caption,
+      width=260.0,
+      height=40.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(@core.Color::rgba(r=0.12, g=0.30, b=0.44)),
+    @views.text(
+      "列表项（逗号分隔）",
+      role=@views.TextRole::Caption,
+      width=260.0,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ),
+    @views.text_field(
+      model.sheet_validation_items_draft(),
+      on_input=text => SheetValidationItemsDraftChanged(text),
+      key="mooffice-sheet-validation-items",
+      placeholder="未开始, 进行中, 已完成",
+      variant=@views.TextFieldVariant::Outline,
+      width=260.0,
+      height=30.0,
+    ),
+    @views.row(
+      [
+        action_button(
+          "允许空值：" +
+          (if model.sheet_validation_allow_blank() { "是" } else { "否" }),
+          SheetToggleValidationAllowBlank,
+          104.0,
+        ),
+        action_button("应用", SheetApplyListValidation, 50.0),
+        action_button("清除", SheetClearListValidation, 50.0),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+    @views.text(
+      "仅支持 List + inline items；范围/命名 list 保留为只读 Unsupported。",
+      role=@views.TextRole::Caption,
+      width=260.0,
+      height=34.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(@core.Color::rgba(r=0.52, g=0.34, b=0.12)),
+    @views.text(
+      "工作表规则 " + model.sheet_validation_count().to_string() + " 条",
+      role=@views.TextRole::Caption,
+      width=260.0,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  ]
+  for rule in model.sheet_data_validations() {
+    children.push(
+      @views.text(
+        rule.range_address() +
+        " · " +
+        rule.kind.label() +
+        (if rule.is_list() { " · " + rule.items.join("/") } else { "" }),
+        role=@views.TextRole::Caption,
+        width=260.0,
+        height=24.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ).foreground(
+        if rule.is_list() {
+          @core.Color::rgba(r=0.20, g=0.38, b=0.54)
+        } else {
+          @core.Color::rgba(r=0.68, g=0.30, b=0.16)
+        },
+      ),
+    )
+  }
+  @views.container(
+    @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
+    width=284.0,
+    background=@core.Color::rgba(r=0.93, g=0.98, b=0.97),
+    padding=8.0,
+  )
+}
+
+///|
+fn sheet_comment_panel(model : Model) -> @moui.View[Msg] {
+  let selected = model.sheet_selected_comment()
+  let has_comment = selected is Some(_)
+  let current_label = match selected {
+    Some(comment) =>
+      comment.anchor_ref() +
+      " · " +
+      comment.author +
+      (if comment.has_diagnostic() {
+        " · 诊断（原始批注已保留）"
+      } else {
+        ""
+      })
+    None => "当前单元格无批注"
+  }
+  let children : Array[@moui.View[Msg]] = [
+    @views.text(
+      "批注",
+      role=@views.TextRole::Overline,
+      width=260.0,
+      height=24.0,
+      align=@core.TextAlign::TextStart,
+    ),
+    @views.text(
+      current_label,
+      role=@views.TextRole::Caption,
+      width=260.0,
+      height=24.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(@core.Color::rgba(r=0.52, g=0.16, b=0.18)),
+    @views.text(
+      "作者",
+      role=@views.TextRole::Caption,
+      width=260.0,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ),
+    @views.text_field(
+      model.sheet_comment_author_draft(),
+      on_input=text => SheetCommentAuthorDraftChanged(text),
+      key="mooffice-sheet-comment-author",
+      placeholder="wzzc-dev",
+      variant=@views.TextFieldVariant::Outline,
+      width=260.0,
+      height=30.0,
+    ),
+    @views.text(
+      "纯文本（保留换行）",
+      role=@views.TextRole::Caption,
+      width=260.0,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ),
+    @views.text_area(
+      model.sheet_comment_text_draft(),
+      on_input=text => SheetCommentTextDraftChanged(text),
+      placeholder="输入批注文本",
+      lines=3,
+      variant=@views.TextFieldVariant::Outline,
+      width=260.0,
+      line_height=24.0,
+    ),
+    @views.row(
+      [
+        action_button("添加", SheetAddComment, 50.0, enabled=!has_comment),
+        action_button("更新", SheetReplaceComment, 50.0, enabled=has_comment),
+        action_button("删除", SheetDeleteComment, 50.0, enabled=has_comment),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+    @views.text(
+      "不支持回复/线程、富文本、图片、@提醒或作者管理。",
+      role=@views.TextRole::Caption,
+      width=260.0,
+      height=24.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(@core.Color::rgba(r=0.52, g=0.34, b=0.12)),
+    @views.text(
+      "工作表批注 " + model.sheet_comment_count().to_string() + " 条",
+      role=@views.TextRole::Caption,
+      width=260.0,
+      height=22.0,
+      align=@core.TextAlign::TextStart,
+    ),
+  ]
+  for comment in model.sheet_comments() {
+    children.push(
+      @views.text(
+        comment.anchor_ref() +
+        " · " +
+        comment.author +
+        " · " +
+        comment.preview(),
+        role=@views.TextRole::Caption,
+        width=260.0,
+        height=24.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ).foreground(
+        if comment.has_diagnostic() {
+          @core.Color::rgba(r=0.68, g=0.30, b=0.16)
+        } else {
+          @core.Color::rgba(r=0.20, g=0.38, b=0.54)
+        },
+      ),
+    )
+  }
+  @views.container(
+    @views.column(children, spacing=4.0, align=@views.CrossAlign::Stretch),
+    width=284.0,
+    background=@core.Color::rgba(r=1.0, g=0.94, b=0.94),
+    padding=8.0,
+  )
+}
+
+///|
+fn sheet_m4_right_panel(model : Model) -> @moui.View[Msg] {
+  let children : Array[@moui.View[Msg]] = []
+  if model.sheet_validation_panel_open() {
+    children.push(sheet_validation_panel(model))
+  }
+  if model.sheet_comment_panel_open() {
+    children.push(sheet_comment_panel(model))
+  }
+  @views.container(
+    @views.column(children, spacing=8.0, align=@views.CrossAlign::Stretch),
+    width=300.0,
+    background=@core.Color::rgba(r=0.93, g=0.95, b=0.97),
+    padding=8.0,
   )
 }
 
@@ -13021,7 +14110,7 @@ fn sheet_in_place_editor(
     scroll_y=model.sheet_state.scroll_y,
     zoom=model.sheet_state.zoom,
   )
-  let rect = @sheet_renderer.cell_rect_frozen(
+  let rect = @sheet_renderer.cell_edit_rect_frozen(
     metrics,
     viewport,
     sheet,
@@ -13063,11 +14152,14 @@ fn sheet_workspace(
   canvas_width : Double,
   canvas_height : Double,
 ) -> @moui.View[Msg] {
-  @views.row(
-    [sheet_rail(model), sheet_canvas_area(model, canvas_width, canvas_height)],
-    spacing=0.0,
-    align=@views.CrossAlign::Stretch,
-  )
+  let children : Array[@moui.View[Msg]] = [
+    sheet_rail(model),
+    sheet_canvas_area(model, canvas_width, canvas_height),
+  ]
+  if model.sheet_validation_panel_open() || model.sheet_comment_panel_open() {
+    children.push(sheet_m4_right_panel(model))
+  }
+  @views.row(children, spacing=0.0, align=@views.CrossAlign::Stretch)
 }
 
 ///|
@@ -13095,10 +14187,25 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     model.sheet_conditional_formats().length().to_string() +
     " · " +
     model.sheet_freeze_panes().label()
+  let selected_validation = match model.sheet_selected_validation() {
+    Some(rule) =>
+      "验证 " +
+      rule.range_address() +
+      " " +
+      rule.kind.label() +
+      (if rule.is_list() { " " + rule.items.join("/") } else { "" })
+    None => "验证 无"
+  }
+  let selected_comment = match model.sheet_selected_comment() {
+    Some(comment) => "批注 " + comment.anchor_ref() + " " + comment.author
+    None => "批注 无"
+  }
   let items : Array[String] = [
     "MoSheet · \{sheet_name} (\{(active + 1).to_string()}/\{names.length().to_string()})",
     selection_label,
     m3_summary,
+    model.sheet_m4_summary(),
+    selected_validation + " · " + selected_comment,
     if model.is_dirty() {
       "未保存"
     } else {
@@ -13131,7 +14238,13 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
 fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
-  let canvas_width = (width - 180.0).max(480.0)
+  let m4_panel_width = if model.sheet_validation_panel_open() ||
+    model.sheet_comment_panel_open() {
+    300.0
+  } else {
+    0.0
+  }
+  let canvas_width = (width - 180.0 - m4_panel_width).max(360.0)
   let panel_height = if model.sheet_cf_panel_open() ||
     model.sheet_freeze_panel_open() {
     92.0
@@ -13141,6 +14254,7 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let canvas_height = (height -
   46.0 -
   50.0 -
+  44.0 -
   44.0 -
   44.0 -
   44.0 -
@@ -13154,6 +14268,7 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
         formula_bar(model, width),
         sheet_format_bar(model, width),
         sheet_m3_bar(model, width),
+        sheet_m4_bar(model, width),
       ]
       if panel_height > 0.0 {
         children.push(sheet_m3_panel(model))
