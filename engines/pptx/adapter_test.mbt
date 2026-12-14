@@ -260,7 +260,7 @@ test "insert duplicate delete and reorder shapes with save round-trip" {
     updated = result.0
     inserted_ids.push(result.1)
   }
-  inspect(updated.slides()[0].shapes.length(), content="8")
+  inspect(updated.slides()[0].shapes.length(), content="9")
   inspect(inserted_ids.length(), content="4")
   let inserted = match test_find_shape(updated, 0, inserted_ids[0]) {
     Some(shape) => shape
@@ -272,7 +272,7 @@ test "insert duplicate delete and reorder shapes with save round-trip" {
   let duplicate = updated.duplicate_shape(0, inserted_ids[0]) catch {
     error => fail("duplicate failed: " + error.to_string())
   }
-  inspect(duplicate.0.slides()[0].shapes.length(), content="9")
+  inspect(duplicate.0.slides()[0].shapes.length(), content="10")
   inspect(duplicate.1 == inserted_ids[0], content="false")
   let duplicate_shape = match test_find_shape(duplicate.0, 0, duplicate.1) {
     Some(shape) => shape
@@ -289,12 +289,12 @@ test "insert duplicate delete and reorder shapes with save round-trip" {
   let deleted = reordered.delete_shape(0, duplicate.1) catch {
     error => fail("delete failed: " + error.to_string())
   }
-  inspect(deleted.slides()[0].shapes.length(), content="8")
+  inspect(deleted.slides()[0].shapes.length(), content="9")
 
   let reopened = @mooffice_pptx.PptxDocument::load(shape_bytes(deleted)) catch {
     error => fail("reopen failed: " + error.to_string())
   }
-  inspect(reopened.slides()[0].shapes.length(), content="8")
+  inspect(reopened.slides()[0].shapes.length(), content="9")
   inspect(
     test_shape_text(reopened.slides()[0], inserted_ids[0]),
     content="插入形状",

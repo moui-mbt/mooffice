@@ -305,6 +305,7 @@ fn map_shape(
         paragraphs: map_paragraphs(shape.text_body),
         image: None,
         chart: None,
+        table: None,
         z,
       }
     @slide.Picture(shape) =>
@@ -318,6 +319,7 @@ fn map_shape(
         paragraphs: [],
         image: Some(map_picture_image(prs, slide_part, shape)),
         chart: None,
+        table: None,
         z,
       }
     @slide.Connector(shape) =>
@@ -331,6 +333,7 @@ fn map_shape(
         paragraphs: [],
         image: None,
         chart: None,
+        table: None,
         z,
       }
     @slide.Group(shape) =>
@@ -346,16 +349,20 @@ fn map_shape(
         paragraphs: [],
         image: None,
         chart: None,
+        table: None,
         z,
       }
     @slide.GraphicFrame(shape) => {
       let frame = frame_from_transform(shape.transform)
-      let (kind, chart) : (MoShapeKind, MoChart?) = match shape.content {
-        @slide.TableContent(_) => (MoShapeKind::Unsupported("table"), None)
+      let (kind, chart, table) : (MoShapeKind, MoChart?, MoTable?) = match
+        shape.content {
+        @slide.TableContent(value) =>
+          (MoShapeKind::Table, None, Some(map_table(frame, value)))
         @slide.ChartContent(rid) =>
           (
             MoShapeKind::Chart,
             Some(parse_chart_shape(prs, slide_part, frame, rid)),
+            None,
           )
         @slide.ChartExContent(_) =>
           (
@@ -365,9 +372,10 @@ fn map_shape(
                 "chartex", frame, "暂不支持 ChartEx 图表，已保留图表框架",
               ),
             ),
+            None,
           )
         @slide.OtherGraphic(uri, _) =>
-          (MoShapeKind::Unsupported("graphic:" + uri), None)
+          (MoShapeKind::Unsupported("graphic:" + uri), None, None)
       }
       {
         id: shape.id,
@@ -379,6 +387,7 @@ fn map_shape(
         paragraphs: [],
         image: None,
         chart,
+        table,
         z,
       }
     }
@@ -393,6 +402,7 @@ fn map_shape(
         paragraphs: [],
         image: None,
         chart: None,
+        table: None,
         z,
       }
   }
@@ -441,12 +451,15 @@ fn map_slide(
   for index, shape in slide.shapes {
     shapes.push(map_shape(prs, slide_part, shape, index))
   }
+  let (animations, animation_diagnostic) = slide_animations(slide)
   {
     title: infer_slide_title(slide),
     background: map_background(slide.background),
     shapes,
     transition: map_transition(slide.transition),
     notes: parse_notes_for_slide(prs, slide_part),
+    animations,
+    animation_diagnostic,
   }
 }
 
@@ -874,16 +887,31 @@ pub fn PptxDocument::delete_shape(
   slide_index : Int32,
   shape_id : Int32,
 ) -> PptxDocument raise MoOfficeError {
-  let slide = self.prs.slides()[slide_index] catch {
+  let mut has_animation = false
+  if slide_index >= 0 && slide_index < self.slides_data.length() {
+    for animation in self.slides_data[slide_index].animations {
+      if animation.target_shape_id == shape_id {
+        has_animation = true
+      }
+    }
+  }
+  let cleaned = if has_animation {
+    self.remove_animations_for_shape(slide_index, shape_id) catch {
+      _ => self
+    }
+  } else {
+    self
+  }
+  let slide = cleaned.prs.slides()[slide_index] catch {
       error => raise EditFailed(error.to_string())
     }
   let trimmed = slide.without_shape_by_id(shape_id) catch {
     error => raise EditFailed(error.to_string())
   }
-  self.prs.update_slide_mut(slide_index, trimmed) catch {
+  cleaned.prs.update_slide_mut(slide_index, trimmed) catch {
     error => raise EditFailed(error.to_string())
   }
-  refresh_document(self)
+  refresh_document(cleaned)
 }
 
 ///|

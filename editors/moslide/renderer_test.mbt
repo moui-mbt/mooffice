@@ -29,6 +29,7 @@ test "shape_px_rect maps EMU through the slide origin" {
     paragraphs: [],
     image: None,
     chart: None,
+    table: None,
     z: 0,
   }
   let rect = @moslide.shape_px_rect(shape, 0.5, 10.0, 20.0)
@@ -82,6 +83,7 @@ fn test_shape(
     paragraphs: [],
     image: None,
     chart: None,
+    table: None,
     z: 0,
   }
 }
@@ -96,6 +98,8 @@ test "hit_test_shape returns the topmost overlapping shape and misses empty spac
     shapes: [lower, upper],
     transition: None,
     notes: @engine.MoNotes::empty(),
+    animations: [],
+    animation_diagnostic: None,
   }
   inspect(
     @moslide.hit_test_shape(slide, 500.0, 500.0, 1.0, 0.0, 0.0) == Some(20),
@@ -116,6 +120,8 @@ test "hit_test_shape keeps zero-height lines selectable with tolerance" {
     shapes: [line],
     transition: None,
     notes: @engine.MoNotes::empty(),
+    animations: [],
+    animation_diagnostic: None,
   }
   inspect(
     @moslide.hit_test_shape(slide, 300.0, 204.0, 1.0, 0.0, 0.0) == Some(30),
@@ -277,4 +283,321 @@ test "chart renderer emits clipped multi-color bar line and pie paint commands" 
       _ => fail("unexpected chart kind")
     }
   }
+}
+
+///|
+fn renderer_text_count(
+  commands : Array[@core.DrawCommand],
+  text : String,
+) -> Int32 {
+  let mut count = 0
+  for command in commands {
+    match command {
+      @core.DrawCommand::DrawText(run) =>
+        if run.text == text {
+          count = count + 1
+        }
+      _ => ()
+    }
+  }
+  count
+}
+
+///|
+fn renderer_has_clip_rect(
+  commands : Array[@core.DrawCommand],
+  rect : @core.Rect,
+) -> Bool {
+  for command in commands {
+    match command {
+      @core.DrawCommand::PushClip(value) => if value == rect { return true }
+      _ => ()
+    }
+  }
+  false
+}
+
+///|
+fn renderer_shape_by_id(
+  slide : @engine.MoSlide,
+  shape_id : Int32,
+) -> @engine.MoShape? {
+  for shape in slide.shapes {
+    if shape.id == shape_id {
+      return Some(shape)
+    }
+  }
+  None
+}
+
+///|
+fn renderer_demo_table(
+  slide : @engine.MoSlide,
+  shape_id : Int32,
+) -> (@engine.MoShape, @engine.MoTable) raise {
+  let shape = match renderer_shape_by_id(slide, shape_id) {
+    Some(shape) => shape
+    None => fail("demo table shape missing")
+  }
+  let table = match shape.table {
+    Some(table) => table
+    None => fail("demo table DTO missing")
+  }
+  (shape, table)
+}
+
+///|
+test "table renderer paints a real grid and merged origin text once" {
+  let document = @engine.PptxDocument::demo() catch {
+    error => fail("demo failed: " + error.to_string())
+  }
+  let slide = document.slide_at(0) catch { error => fail(error.to_string()) }
+  let (shape, table) = renderer_demo_table(slide, 9)
+  inspect(table.rows, content="3")
+  inspect(table.cols, content="3")
+  inspect(table.col_widths_emu.length(), content="3")
+  inspect(table.row_heights_emu.length(), content="3")
+  let frame = @core.Rect::new(x=0.0, y=0.0, width=1000.0, height=700.0)
+  let ctx = @views.PaintContext::new()
+  @moslide.draw_slide(
+    ctx,
+    slide,
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    frame,
+  )
+  let commands = @views.PaintContext::finish(ctx)
+  inspect(commands.length() > 10, content="true")
+  inspect(renderer_text_count(commands, "合并单元格"), content="1")
+  inspect(renderer_text_count(commands, "区域"), content="1")
+  inspect(renderer_text_count(commands, "华东"), content="1")
+  let mut paths = 0
+  for command in commands {
+    match command {
+      @core.DrawCommand::DrawPath(_) => paths = paths + 1
+      _ => ()
+    }
+  }
+  inspect(paths >= 8, content="true")
+  let scale = @moslide.fit_scale(
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    frame,
+    28.0,
+  )
+  let page = @moslide.slide_rect(
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    frame,
+  )
+  let table_rect = @moslide.shape_px_rect(
+    shape,
+    scale,
+    page.origin.x,
+    page.origin.y,
+  )
+  inspect(renderer_has_clip_rect(commands, table_rect), content="true")
+  let mut merged_frame_inside = false
+  for command in commands {
+    match command {
+      @core.DrawCommand::DrawText(run) =>
+        if run.text == "合并单元格" {
+          merged_frame_inside = run.frame.origin.x >= table_rect.origin.x - 0.01 &&
+            run.frame.origin.y >= table_rect.origin.y - 0.01 &&
+            run.frame.max_x() <= table_rect.max_x() + 0.01 &&
+            run.frame.max_y() <= table_rect.max_y() + 0.01
+        }
+      _ => ()
+    }
+  }
+  inspect(merged_frame_inside, content="true")
+}
+
+///|
+test "table cell geometry scales with the grid and merged spans" {
+  let document = @engine.PptxDocument::demo() catch {
+    error => fail("demo failed: " + error.to_string())
+  }
+  let slide = document.slide_at(0) catch { error => fail(error.to_string()) }
+  let (_, table) = renderer_demo_table(slide, 9)
+  let origin_x = 100.0
+  let origin_y = 50.0
+  let scale = 0.5
+  let cell = match
+    @moslide.table_cell_px_rect(table, 0, 0, scale, origin_x, origin_y) {
+    Some(rect) => rect
+    None => fail("cell rect missing")
+  }
+  inspect(
+    cell.origin.x == origin_x + table.frame.x_emu.to_double() * scale,
+    content="true",
+  )
+  inspect(
+    cell.origin.y == origin_y + table.frame.y_emu.to_double() * scale,
+    content="true",
+  )
+  inspect(cell.size.width == 1600000.0 * scale, content="true")
+  inspect(cell.size.height == 550000.0 * scale, content="true")
+  let merged = match
+    @moslide.table_cell_px_rect(table, 1, 1, scale, origin_x, origin_y) {
+    Some(rect) => rect
+    None => fail("merged cell rect missing")
+  }
+  inspect(merged.size.width == 3800000.0 * scale, content="true")
+  inspect(merged.size.height == 550000.0 * scale, content="true")
+  inspect(
+    merged.origin.x ==
+    origin_x + (table.frame.x_emu + 1600000L).to_double() * scale,
+    content="true",
+  )
+  let hit = @moslide.hit_test_table_cell(
+    table,
+    merged.max_x() - 1.0,
+    merged.max_y() - 1.0,
+    scale,
+    origin_x,
+    origin_y,
+  )
+  inspect(hit == Some((1, 1)), content="true")
+  inspect(
+    @moslide.hit_test_table_cell(
+      table,
+      origin_x - 10.0,
+      origin_y - 10.0,
+      scale,
+      origin_x,
+      origin_y,
+    )
+    is None,
+    content="true",
+  )
+}
+
+///|
+fn renderer_preview_commands(
+  document : @engine.PptxDocument,
+  slide : @engine.MoSlide,
+  step : Int32,
+  progress : Double,
+) -> Array[@core.DrawCommand] {
+  let ctx = @views.PaintContext::new()
+  @moslide.draw_slide_preview(
+    ctx,
+    slide,
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    @core.Rect::new(x=0.0, y=0.0, width=1000.0, height=700.0),
+    step,
+    progress,
+  )
+  @views.PaintContext::finish(ctx)
+}
+
+///|
+test "animation preview reveals steps in order and restores the static slide" {
+  let document = @engine.PptxDocument::demo() catch {
+    error => fail("demo failed: " + error.to_string())
+  }
+  let slide = document.slide_at(0) catch { error => fail(error.to_string()) }
+  inspect(slide.animations.length(), content="3")
+  inspect(slide.animations[0].target_shape_id, content="2")
+  inspect(slide.animations[1].target_shape_id, content="9")
+  inspect(slide.animations[2].target_shape_id, content="3")
+
+  let start = renderer_preview_commands(document, slide, 0, 0.0)
+  inspect(renderer_text_count(start, "MoOffice M0"), content="0")
+  inspect(renderer_text_count(start, "合并单元格"), content="0")
+  inspect(renderer_text_count(start, "MoSlide 演示 · "), content="0")
+
+  let fading = renderer_preview_commands(document, slide, 0, 0.5)
+  inspect(renderer_text_count(fading, "MoOffice M0"), content="1")
+  inspect(renderer_text_count(fading, "合并单元格"), content="0")
+  let mut half_opacity = false
+  for command in fading {
+    match command {
+      @core.DrawCommand::PushOpacity(value) =>
+        if value == 0.5 {
+          half_opacity = true
+        }
+      _ => ()
+    }
+  }
+  inspect(half_opacity, content="true")
+
+  let fly_start = renderer_preview_commands(document, slide, 1, 0.0)
+  inspect(renderer_text_count(fly_start, "MoOffice M0"), content="1")
+  inspect(renderer_text_count(fly_start, "合并单元格"), content="0")
+  let flying = renderer_preview_commands(document, slide, 1, 0.5)
+  inspect(renderer_text_count(flying, "合并单元格"), content="1")
+  inspect(renderer_text_count(flying, "MoSlide 演示 · "), content="0")
+  let mut fly_transform = false
+  for command in flying {
+    match command {
+      @core.DrawCommand::PushTransform(value) =>
+        if value.tx > 0.0 {
+          fly_transform = true
+        }
+      _ => ()
+    }
+  }
+  inspect(fly_transform, content="true")
+
+  let wipe = renderer_preview_commands(document, slide, 2, 0.5)
+  inspect(renderer_text_count(wipe, "合并单元格"), content="1")
+  inspect(renderer_text_count(wipe, "MoSlide 演示 · "), content="1")
+  let scale = @moslide.fit_scale(
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    @core.Rect::new(x=0.0, y=0.0, width=1000.0, height=700.0),
+    28.0,
+  )
+  let page = @moslide.slide_rect(
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    @core.Rect::new(x=0.0, y=0.0, width=1000.0, height=700.0),
+  )
+  let subtitle = match renderer_shape_by_id(slide, 3) {
+    Some(shape) => shape
+    None => fail("subtitle shape missing")
+  }
+  let subtitle_rect = @moslide.shape_px_rect(
+    subtitle,
+    scale,
+    page.origin.x,
+    page.origin.y,
+  )
+  let expected_wipe = @core.Rect::new(
+    x=subtitle_rect.origin.x,
+    y=subtitle_rect.origin.y,
+    width=subtitle_rect.size.width,
+    height=subtitle_rect.size.height * 0.5,
+  )
+  let mut wipe_clip = false
+  for command in wipe {
+    match command {
+      @core.DrawCommand::PushClip(rect) =>
+        if rect == expected_wipe {
+          wipe_clip = true
+        }
+      _ => ()
+    }
+  }
+  inspect(wipe_clip, content="true")
+
+  let ctx = @views.PaintContext::new()
+  @moslide.draw_slide(
+    ctx,
+    slide,
+    document.slide_width_emu(),
+    document.slide_height_emu(),
+    @core.Rect::new(x=0.0, y=0.0, width=1000.0, height=700.0),
+  )
+  let static_commands = @views.PaintContext::finish(ctx)
+  inspect(renderer_text_count(static_commands, "MoOffice M0"), content="1")
+  inspect(renderer_text_count(static_commands, "合并单元格"), content="1")
+  inspect(
+    renderer_text_count(static_commands, "MoSlide 演示 · "),
+    content="1",
+  )
+  inspect(slide.animations.length(), content="3")
 }

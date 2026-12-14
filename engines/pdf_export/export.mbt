@@ -9,6 +9,10 @@ pub fn export_pdf(pptx_bytes : Bytes) -> MoPdfResult raise MoPdfError {
   for slide in document.slides() {
     for shape in slide.shapes {
       match shape.kind {
+        @mooffice_pptx.Table =>
+          raise Unsupported(
+            "PDF 导出不支持图表/表格：pagelayout 不渲染 graphicFrame（表格）。",
+          )
         @mooffice_pptx.Chart =>
           raise Unsupported(
             "PDF 导出不支持图表/表格：pagelayout 不渲染 graphicFrame（图表）。",
@@ -16,7 +20,7 @@ pub fn export_pdf(pptx_bytes : Bytes) -> MoPdfResult raise MoPdfError {
         @mooffice_pptx.Unsupported(name) =>
           if name == "table" {
             raise Unsupported(
-              "PDF 导出不支持图表/表格：pagelayout 不渲染 graphicFrame（表格）。",
+              "PDF 导出不支持图表/表格：表格 graphicFrame 无法在 pagelayout 渲染。",
             )
           }
         _ => ()

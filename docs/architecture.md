@@ -1,25 +1,26 @@
-# MoOffice 架构（MoWrite M3 + MoSheet M3 + MoSlide M3）
+# MoOffice 架构（MoSlide M4 + MoWrite M3 + MoSheet M3）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2 已合并到
+MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 已合并到
 `main`。MoWrite M2 由 PR #9 合并到
 `6103c919eac7e6664a33f50e5a68084a0f5fe46f`，MoSlide M3 由 PR #10 合并到
 `1d9842f2126de8ee20461a6f54f887f6d65a5b10`，MoSheet M3 由 PR #11 合并到
-`5a479bad7391ea39a170b155ed0f153f688a5692`。当前工作基线为
-`main@5a479bad`。当前分支 `wzzc-dev/mooffice-mowrite-m3` 交付
-**MoWrite M3**：页眉页脚读取/渲染/编辑、显式分页符、单节页面设置、
-PDF furniture 回归、fixture/截图/测试与文档。MoSlide M0/M1/M2/M3、
-MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2 行为保持不变，且不带参数启动仍
-默认加载 MoSlide。
+`5a479bad7391ea39a170b155ed0f153f688a5692`，MoWrite M3 由 PR #12 合并到
+`bb9e0df85ed00df87f365a4d04c56859bd7c6385`。当前工作基线为
+`main@bb9e0df8`。当前分支 `wzzc-dev/mooffice-moslide-m4` 交付
+**MoSlide M4**：真实 table graphic frame、table/cell/行列编辑、基础入场
+动画、编辑器内预览、精确 PDF `Unsupported` 边界、fixture/截图/测试与文档。
+MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2/M3 行为保持
+不变，且不带参数启动仍默认加载 MoSlide。
 
 ## 分层
 
 ```text
 app/                       共享 TEA model/update/view；只依赖 MoOffice DTO
-editors/moslide/           幻灯片自绘 renderer、命中测试、handle、缩略图
+editors/moslide/           幻灯片自绘 renderer、table DTO 绘制、命中测试、handle、缩略图
 editors/mosheet/           虚拟表格 metrics/viewport、范围命中、grid paint、resize、M3 DTO overlay
 editors/mowrite/           DOCX 页面 viewport、文本/表格 cell 命中、纸张/文字/表格/图片绘制
-engines/pptx/              pptx/chart/notes 适配器；拥有 MoOffice DTO、图表/媒体解析与编辑/保存
+engines/pptx/              pptx/chart/notes 适配器；拥有 MoOffice DTO、table/timing、图表/媒体解析与编辑/保存
 engines/pdf_export/        native-only PPTX→PDF seam，拥有 FontRegistry 接线
 engines/pdf_export_stub/   wasm-gc 同形 PDF API，明确返回 native-only
 engines/xlsx/              xlsx 适配器；唯一接触 moonbitlang/mbtexcel + inspect 的 native 包，拥有 M3 DTO
@@ -37,6 +38,7 @@ tools/docx_fixture/        DOCX fixture 生成器
 tools/screenshot_m1/       MoSlide M1 截图状态
 tools/screenshot_moslide_m2/ MoSlide M2 截图状态
 tools/screenshot_moslide_m3/ MoSlide M3 图表/切换/备注截图状态
+tools/screenshot_moslide_m4/ MoSlide M4 表格/动画/预览截图状态
 tools/screenshot_sheet_m0/ MoSheet M0 截图状态
 tools/screenshot_sheet_m1/ MoSheet M1 截图状态
 tools/screenshot_sheet_m2/ MoSheet M2 截图状态（公式/格式/工作表）
@@ -64,11 +66,15 @@ platform entrypoint -> app -> editors/moslide -> engines/pptx -> moonbitlang/ppt
 `@pptx` / `@presentation` / `@slide` / `@chart` / `@notes` 类型不会出现在
 `app`、`editors` 或平台入口的 model/view 代码中。适配器公开
 `PptxDocument`、`MoSlide`、`MoShape`、`MoFrame`、`MoParagraph`、`MoRun`、
-`MoRunFormat`、`MoImage`、`MoChart`、`MoTransition`、`MoNotes`、
+`MoRunFormat`、`MoImage`、`MoChart`、`MoTable`、`MoTableCell`、
+`MoAnimation`、`MoTransition`、`MoNotes`、
 `MoInsertKind` 等 MoOffice-owned DTO。`MoImage` 同时携带原始 media bytes、
 MIME、OPC part 名、像素尺寸、矩形 crop 和可读诊断；`MoChart` 携带
 kind/title/categories/series/frame/诊断，renderer 只消费这些字段，不重新打开
-PPTX 或 chart XML。
+PPTX 或 chart XML。`MoTable` 携带 rows/cols、row_heights/col_widths（EMU）、
+cell 文本/段数/grid_span/row_span/merge/covered、fill/border 与 `MoFrame`；
+`MoAnimation` 携带 target shape id、effect、start、duration、paragraph 与
+step order。app/editors 只消费这些 DTO，不接触 table/timing XML。
 
 `@pagelayout_pptx` / `@pagelayout_pdf` 类型只存在于 `engines/pdf_export`。
 该包只接收当前内存 PPTX bytes，返回 `MoPdfResult`（PDF bytes、页数、字体替换
@@ -133,7 +139,8 @@ segmented control 只切换当前工作区；每个工作区保留自己的 docu
 selection、dirty、save path、编辑状态与 undo/redo 历史：
 
 - `Model` 顶层字段继续承载 MoSlide 的 `document`、`selected`、run 选择、
-  run/文本草稿、chart draft、transition、notes draft、dirty、PDF 状态与
+  run/文本草稿、chart draft、transition、notes draft、M4 table cell/
+  column-width draft、animation draft 与 preview 状态、dirty、PDF 状态与
   历史。
 - `SheetState` 承载 MoSheet workbook、sheet/cell 选择、滚动/zoom 与历史。
 - `WriteState` 承载 `MoDoc`、当前页、段落/run/table cell 选择、滚动/zoom、
@@ -141,14 +148,15 @@ selection、dirty、save path、编辑状态与 undo/redo 历史：
   分页符、编辑草稿与历史。
 
 切换前若当前工作区有 pending edit，会先提交：MoSlide 提交当前 run、文本
-overlay、chart data 或 notes draft，
+overlay、chart data、table cell draft 或 notes draft，
 MoSheet 提交 cell/formula draft，MoWrite 提交段落 draft 与 header/footer
 draft。切回已有工作区时恢复
-其状态；尚无 DOCX 时加载内置 MoWrite demo。M3 仍不尝试完整多文档
+其状态；尚无 DOCX 时加载内置 MoWrite demo。M4 仍不尝试完整多文档
 `DocumentSession` 重构，默认启动页仍是 MoSlide。MoSlide 在切换 shape/slide、
-格式命令、插入图片、图表/切换/备注变更、保存、undo/redo、PDF 导出与幻灯片
-管理前都会提交 pending run/chart/notes 草稿；切换 shape 时只有同一个 shape
-保留 run 选择，否则清空。图表、切换与备注状态只属于 MoSlide Model 顶层，
+格式命令、插入图片、图表/切换/备注/表格/动画变更、保存、undo/redo、PDF
+导出与幻灯片管理前都会提交 pending run/chart/notes/table 草稿；切换 shape
+时只有同一个 shape 保留 run 选择，否则清空。图表、表格、切换、动画与备注
+状态只属于 MoSlide Model 顶层，
 不进入 MoSheet/MoWrite 的 `SheetState` / `WriteState`。MoWrite M3 的
 m3 panel/header-footer editing/page setup draft/break selection 只属于
 `WriteState`，不会影响 MoSlide/MoSheet 的 selection、dirty 或历史。
@@ -195,13 +203,35 @@ MoSlide M3 新增命令面：
 - 备注：`NotesDraftChanged` / `CommitNotes` / `CancelNotes` /
   `ToggleNotesInspector`；`PptxDocument::set_notes` 写回纯文本段落。
 
+MoSlide M4 新增命令面：
+
+- 表格插入与选择：`InsertTable` / `ToggleTableInspector` /
+  `SelectTableCell(row, column)`；插入走
+  `PptxDocument::insert_table`（真实 `Table::of_grid` +
+  `GraphicFrame::of_table`），生成 3×3 table graphic frame 并立即选中。
+- cell 编辑：`StartTableCellEdit` / `TableCellDraftChanged` /
+  `CommitTableCell` / `CancelTableCellEdit`；只改目标 cell 的 text body，
+  CJK/回车分段/清空均可，covered cell 只读。
+- 行列与 grid：`InsertTableRow` / `DeleteTableRow` / `InsertTableColumn` /
+  `DeleteTableColumn` / `TableColumnWidthDraftChanged` /
+  `ApplyTableColumnWidth`；结构命令同步更新 grid 与每行 cell 数，至少保留
+  1×1；已有 merge 的表格拒绝结构编辑，避免破坏合并几何。
+- 动画：`ToggleAnimationInspector` / `AnimationEffectChanged` /
+  `AnimationStartChanged` / `AnimationDurationDraftChanged` / `AddAnimation` /
+  `RemoveShapeAnimations`；写入 typed `Timeline`，时长限制 200–2000ms。
+- 预览：`StartAnimationPreview` / `ExitAnimationPreview` /
+  `AnimationPreviewAdvance` / `AnimationPreviewBack` /
+  `AnimationPreviewRestart`；预览只改 paint 状态，不进入 undo，不写文档。
+
 文本 shape 的 `StartTextEditSelected` 优先进入 run 模式；没有 run 的旧 shape
 仍使用 plain-text overlay。`CommitTextAndNewParagraph` 在一次 undo 快照内提交
 当前 run 并插入新段落，`Backspace` 只在当前 run 内删除，不跨段合并。
 
 图表、切换与备注命令都先确保 pending chart/notes draft 已提交，再把当前内存
 deck 序列化为一个字节快照 push 到有界 50 步 undo/redo；切换 shape/slide、
-保存、undo/redo 前也会提交 pending 编辑。view 只发 `Msg`，不直接修改 DTO。
+保存、undo/redo 前也会提交 pending 编辑。M4 的 table cell、行列/列宽与动画
+命令使用同一 50 步快照路径；预览命令不 push 历史。view 只发 `Msg`，不直接
+修改 DTO。
 
 MoSheet M1/M2 的命令面：
 
@@ -414,6 +444,97 @@ Push / Wipe、方向、speed 与 auto-advance 均可再读；M3 不播放动画�
 notes master、notesSlide 与关系。备注不进入 shape 列表；UI 文本区使用
 Enter 分段，切换 slide/shape、保存前提交 pending 文本。M3 只承诺纯文本。
 
+## MoSlide table graphic frame 与 DTO-only renderer
+
+表格的读取边界在 `engines/pptx/adapter.mbt` 与
+`engines/pptx/table_animation.mbt`：
+
+1. `@slide.Shape::GraphicFrame(frame)` 只在
+   `frame.content = @slide.GraphicFrameContent::TableContent(table)` 时映射为
+   `MoShapeKind::Table`；chart/chartEx/other 仍走 M3 的 chart 或 unsupported
+   分支，不能把 table 误判为 chart/图片。
+2. `map_table` 读取 `Table.rows`、`Table.grid`、每行 `TableRow.height`、
+   每个 `TableCell` 的 `text_body`、`grid_span`/`row_span`、
+   `h_merge`/`v_merge`、cell properties 的 fill/border 与 owning
+   `GraphicFrame` 的 `MoFrame`。`TextBody` 段落逐段保留为
+   `MoTableCell.paragraphs`，`text` 是段落 plain text 拼接；row/col 使用
+   cell 在 grid 中的零基 origin 坐标，covered cell 显式记录。
+3. DTO 单位统一为 EMU：`row_heights_emu`、`col_widths_emu`、`frame`。渲染
+   时若 grid 总和与 frame extent 不一致，按 track 比例归一化；保存时写回
+   原值。row/cell 数量与 grid 不一致、merge 数据损坏或 cell 缺失时保留
+   shape frame 与已读出的 cell，同时在 `MoTable.diagnostic` 中给出可读
+   诊断，不让整份 deck 打开失败。
+4. `MoTable` 是唯一跨包表示。`app` 和 `editors/moslide` 不接触
+   `@slide.Table`、`TableRow`、`TableCell` 或 OOXML XML。
+
+`editors/moslide/table_renderer.mbt` 只消费 `MoTable`：
+
+- 按 `col_widths_emu` / `row_heights_emu` 生成 col/row offsets，绘制真实
+  网格、cell fill、读取到的 border 与默认细边框；表头行缺省 fill 使用
+  header 底色。
+- 合并区域只在 origin cell 绘制一次文本；covered cell 跳过 fill 文本绘制，
+  但 grid 内部线按 origin span 隐藏。cell 文本按 cell rect `push_clip`，
+  支持 CJK、多段与换行/省略，不画到 table frame 外。
+- 主画布、缩略图与截图共用同一 `draw_table`；选择框复用 M1 的 frame 与
+  8 handles，cell 选择 overlay 只画 origin 的实际 span。命中测试把合并区域
+  解析为 origin，covered cell 不会被当成独立可编辑文本。
+- 表格插入走 `PptxDocument::insert_table`：engine 内用
+  `Table::of_grid(rows~, cols~, col_width~, row_height~)` 或等价
+  `Table::of_rows(rows, col_widths~)` 构造真实 table，再用
+  `GraphicFrame::of_table(id~, name~, x~, y~, cx~, cy~, table)` 写入
+  `<p:graphicFrame>`。新增 shape 进入同一 z-order、选择和 50 步 undo；
+  frame 默认居中并落在 slide 边界内。
+- 删除/复制只作用于目标 `MoShapeKind::Table`；复制保持 table DTO 与 frame，
+  但不复制动画（见下节）。保存写回原 table part 的 grid/cell 结构，不把
+  整张表替换成图片。
+
+## MoSlide cell 编辑、行列更新与 typed Timeline
+
+cell 文本编辑走 `PptxDocument::edit_table_cell`：
+
+1. 先定位目标 slide 的 `GraphicFrame`，确认是 `TableContent`，再按
+   row/col 找到 origin cell。covered cell 直接返回可读拒绝，不允许写回
+   重复文本。
+2. 新文本按 `\n` 分成段落，优先保留 origin cell 第一个 run 的字体、字号、
+   颜色等可读属性；无法读取的属性使用 table/cell 现有格式，不把整个 cell
+   降级成 plain text shape。空字符串清空文本但保留 cell/grid 结构。
+3. 写回只修改目标 cell 的 `TextBody`；其他 cell、table grid、merge 结构、
+   table properties、图片、未知 part 与 slide 其他 shape 不变。
+4. 行列命令先校验 row/col 与 merge：已有 merge 的表格在 M4 拒绝结构编辑，
+   只在 UI 中保留 origin 文本编辑；增删行列同步更新 grid、每行 cell 数和
+   frame 内 track 数，至少保留 1×1，列宽编辑只改选中列并校验正数 EMU。
+5. 插入/删除/编辑/列宽均把当前 deck `save()` 成字节快照 push 到 50 步
+   undo/redo；保存/重开后 cell 文本逐段一致，grid、row/col 与 frame 逐项
+   一致。
+
+动画读取与写入使用 engine 内部边界：
+
+1. build 目标优先读取 upstream `Slide.timing : Timeline?` 的
+   `Timeline.steps`；每个 step 映射为 `MoAnimation { step, target_shape_id,
+   effect, start, duration_ms, paragraph, diagnostic }`。Fade、FlyIn、
+   Wipe、Appear 映射到 `MoAnimEffect`；其他 effect 映射为
+   `Unsupported(label)` 并保留原 `<p:timing>` XML，UI 显示“未识别动画”，
+   写回时拒绝该 step，不删除原有 XML。
+2. 当前依赖的 parsed deck 还把原始 timing 保存在 `Slide.extension`；当
+   typed timing 不可用或需要保留未知 step 时，engine 从
+   `<p:timing>` XML 解析 step/order/target/start/duration，作为只读 DTO
+   暴露。损坏 timing 只设置 `MoSlide.animation_diagnostic`，slide 仍可打开。
+3. 对 M4 写入的 step，engine 用 `Timeline::new` +
+   `on_click` / `with_previous` / `after_previous` 重建 typed timeline，
+   `Slide::with_animations` 写回；动画列表按 step 顺序保存，删除 shape 时
+   用 `remove_animations_for_shape` 清理其引用。添加/移除动画都进入 50 步
+   undo，M3 transition/notes 通过保留 slide extension/其他 XML 共存。
+4. 复制 shape 不复制动画：复制出的 shape 得到新 id 与空动画引用；原
+   shape 的动画保留。该限制在动画面板/文档中显示，不伪装成“复制动画”。
+
+预览不是文档状态机：`StartAnimationPreview` 记录 paint-only 的
+`preview_active`/`preview_step`/`preview_progress`；`draw_slide_preview`
+按 step 顺序显示，Fade 使用 opacity、FlyIn 使用 translate+opacity、Wipe 使用
+clip rect，Appear 到半程后出现；On Click/With Previous/After Previous 的
+顺序在预览按钮中可逐步推进。预览不 push undo、不写 `MoSlide`，退出时清空
+preview 状态并恢复 `draw_slide` 静态视图。PDF 导出忽略 preview 状态，只导出
+当前 DTO 文档。
+
 ## PDF export 边界与 native-only seam
 
 `engines/pdf_export/export_pdf(Bytes)` 的顺序固定为：
@@ -452,8 +573,11 @@ UI 按钮 disabled 并显示“PDF 导出仅 native”，不会生成假 PDF。
 `moslide-m2-pdftext.txt`；第一页 PNG 由真实 `pdftoppm` 生成，文本抽取包含
 CJK，像素检查确认图片区域不是占位色块。该证据使用保留的 non-chart demo
 （`demo_non_chart_bytes()`），不包含 M3 chart/table graphic frame；含 chart
-deck 的 PDF 路径由 app/adapter 测试断言返回 `Unsupported` 且 `pdf_path=""`、
-`pdf_pages=0`、`pdf_bytes=0`，不生成半截文件。
+deck 与仅含 table deck 的 PDF 路径都由 app/adapter 测试断言返回
+`Unsupported` 且 `pdf_path=""`、`pdf_pages=0`、`pdf_bytes=0`，不生成半截
+文件。M4 额外断言 Fade/FlyIn/Wipe 动画与 preview 状态存在时，非表格 deck
+的静态 PDF bytes 与无动画静态 deck 相同；动画不会进入 PDF，也不会影响
+`Unsupported` 的 table/chart 判定。
 
 ## DOCX 全篇页面 DTO、多 run 与编辑边界
 
@@ -1206,14 +1330,15 @@ MoSheet 状态。
 - web scaffold 因此继续 `moon check --target wasm-gc` 编译，但 Web 不具备
   XLSX/DOCX 往返与 PDF 导出能力，README 明确记录。
 
-## MoSlide M3 保留行为与边界
+## MoSlide M3/M4 保留行为与边界
 
 MoSlide M0/M1 的选择、移动/缩放、原位文本、格式、shape/slide 增删排序、50 步
 undo/redo、真实缩略图和保存重开均保持不变。`editors/moslide` 按 z-order 逆序
 命中 shape，绘制 1.5px selection 与 8 个 handle；交互渲染不使用 `pagelayout`。
 M2 renderer 从 `MoImage` 绘制真实 PNG/JPEG、从 `MoRun` 逐 run 绘制文本；
-M3 增加 `MoChart` bar/line/pie 绘制。缩略图、主画布与截图使用同一 DTO 和
-同一 paint 路径。
+M3 增加 `MoChart` bar/line/pie 绘制，M4 增加 `MoTable` grid/merge 绘制与
+`MoAnimation` paint-only 预览。缩略图、主画布与截图使用同一 DTO 和同一
+paint 路径。
 
 M3 只承诺 bar/line/pie；其他 chart 类型保留 frame 与原始 part，显示可读
 占位与诊断，不渲染假数据。图表数据编辑重建 chart shape 并重置样式；只保留
@@ -1221,6 +1346,13 @@ M3 只承诺 bar/line/pie；其他 chart 类型保留 frame 与原始 part，显
 Push/Wipe 与方向/speed/auto-advance，不播放动画；未知切换保留原始 XML。
 备注只支持纯文本段落。PDF 对 chart/table graphic frame 明确 `Unsupported`，
 不生成半截文件；non-chart M2 deck 仍可 native 导出。
+
+M4 的 merged cell 只读：covered cell 不能选择为编辑目标，已有 merge 的表格
+拒绝增删行列/列宽结构编辑；M4 不提供合并/取消合并。表格样式/主题和未知
+cell 样式不承诺完整保真，但读取到的 fill/border 会保留并尽量绘制。动画只
+支持基础 Entrance Fade/FlyIn/Wipe/Appear，不支持路径/音效/触发器/曲线；
+未知动画保留原始 XML 并在 UI 标注只读。复制 shape 不复制动画。所有上述
+降级在表格/动画面板与 README 可见，不静默丢内容。
 
 M2 仍是 **run 级富文本**：没有跨 run 的文字范围选择/格式化；Enter 新增段落，
 Backspace 不跨段合并；图片缩放保留初始 aspect，但旋转 shape 的命中框仍是未旋转
@@ -1236,9 +1368,9 @@ bytes 但显示诊断，不渲染假图。所有这些降级在 UI/README 可见
   文本编辑、更多 run 属性写回与更精细的 OOXML fidelity。M3 只承诺 fixture
   覆盖的默认变体纯文本编辑、显式 `w:br` 分页符、单节 `w:sectPr` 写回、
   3×3 表格、PNG/JPEG 只读图片与全篇 PDF。
-- MoSlide 后续可在同一 OPC chart/media 边界增加 chartEx/3D 图表、样式保留、
-  动画播放/时间线和更多 raster 格式；M3 的 `pagelayout` 只用于 native PDF，
-  MoSheet 保持自绘虚拟网格。
+- MoSlide 后续可在同一 OPC chart/table/media 边界增加 chartEx/3D 图表、完整
+  表格样式、merge/unmerge、路径动画与完整时间线；M4 的 `pagelayout` 只用于
+  native PDF，MoSheet 保持自绘虚拟网格。
 - 单一 MoUI 壳保持平台无关；平台差异只在 entrypoint 与文件 I/O 回调。
 
 ## English Summary
@@ -1285,7 +1417,38 @@ map to plain-text `MoNotes` through `rt_notes_slide`; both round-trip through
 save/reopen with 50-step undo. PDF export detects chart/table graphic frames
 before layout and returns a precise `Unsupported` without writing a partial
 PDF, while the preserved non-chart M2 deck still exports natively. Animation
-XML remains non-editable until M4.
+XML is preserved by M3; M4 adds typed table/animation editing.
+
+MoSlide M4 keeps `engines/pptx` as the only package importing `@pptx` (with
+`@pagelayout_pptx`/`@pagelayout_pdf` confined to the native PDF seam), and
+exposes `MoTable`/`MoTableCell`/`MoAnimation` DTOs. A real table is mapped only
+from `Shape::GraphicFrame` +
+`GraphicFrameContent::TableContent`; rows, grid widths, row heights, cell
+text/paragraphs, spans/merges, fill/border and frame are retained, while
+charts/chartEx stay on the M3 path. The DTO-only table renderer draws the
+scaled grid, styles, clipped CJK text, and only the merged origin's text;
+covered cells never duplicate text. Insertion builds a real
+`Table::of_grid` + `GraphicFrame::of_table`; cell editing rewrites only the
+target text body, and row/column/width edits keep grid and frame geometry
+consistent with at least 1x1. Existing merges are read-only in M4 (covered
+cells and structural edits are refused). Table edits use 50-step undo and
+save/reopen round-trip.
+
+Animations map typed `Slide.timing.steps` when available, otherwise the engine
+parses preserved `<p:timing>` XML into ordered `MoAnimation` entries. Entrance
+Fade/FlyIn/Wipe/Appear and OnClick/WithPrevious/AfterPrevious round-trip
+through a typed `Timeline` rebuilt with `Timeline::new` and
+`Slide::with_animations`; unknown effects are read-only and keep their original
+XML. Deleting a shape removes its animation references; duplicated shapes do
+not copy animations. Preview is paint-only: Fade/FlyIn/Wipe/Appear use
+opacity/translate/clip, step buttons expose the requested order, and exit
+restores the static DTO drawing without undo or document mutation. PDF detects
+table/chart graphic frames before layout and returns precise `Unsupported`
+without a partial file; animations and preview state never change the static
+PDF. Wasm-gc keeps the same DTO/API shapes with native-only I/O. Known limits:
+merged-cell structural edits and merge/unmerge are out of scope, table
+style/theme fidelity is approximate, animation is basic entrance only (no
+paths/audio/triggers/curve editing), and copied shapes do not copy animations.
 
 MoSheet M3 keeps `engines/xlsx` as the only package importing `@mbtexcel`,
 `@mbtexcel/inspect`, or upstream `@xlsx` types. Charts stay in

@@ -92,6 +92,27 @@ fn demo_paragraph(
 }
 
 ///|
+fn demo_table_cell(
+  text : String,
+  size_pt : Double,
+  color : @units.RgbColor,
+  bold : Bool,
+  header : Bool,
+) -> @slide.TableCell {
+  let cell = @slide.TableCell::of_text(text)
+  let body = @slide.TextBody::of_paragraphs([
+    demo_paragraph(text, size_pt, color, bold, @slide.AlignLeft),
+  ])
+  let mut properties = @slide.TableCellProperties::default().with_border_all(
+    demo_stroke(demo_rgb(168, 184, 200), 12700L),
+  )
+  if header {
+    properties = properties.with_fill(demo_fill(219, 234, 247))
+  }
+  { ..cell, text_body: Some(body), properties: Some(properties), }
+}
+
+///|
 fn demo_base_presentation() -> @presentation.Presentation raise MoOfficeError {
   let prs = @presentation.Presentation::new() catch {
     error => raise BuildFailed(error.to_string())
@@ -295,6 +316,104 @@ fn demo_base_presentation() -> @presentation.Presentation raise MoOfficeError {
 fn demo_presentation() -> @presentation.Presentation raise MoOfficeError {
   let prs = demo_base_presentation()
   let navy = demo_rgb(31, 78, 121)
+  let teal = demo_rgb(17, 124, 120)
+  let ink = demo_rgb(38, 48, 61)
+  let header_cells = [
+    demo_table_cell("区域", 16.0, navy, true, true),
+    demo_table_cell("一季度", 16.0, navy, true, true),
+    demo_table_cell("二季度", 16.0, navy, true, true),
+  ]
+  let merged_origin = {
+    ..@slide.TableCell::merged_origin("合并单元格", grid_span=2),
+    text_body: Some(
+      @slide.TextBody::of_paragraphs([
+        demo_paragraph("合并单元格", 16.0, teal, true, @slide.AlignLeft),
+      ]),
+    ),
+    properties: Some(
+      @slide.TableCellProperties::default()
+      .with_border_all(demo_stroke(demo_rgb(168, 184, 200), 12700L))
+      .with_fill(demo_fill(235, 246, 242)),
+    ),
+  }
+  let covered = {
+    ..@slide.TableCell::h_merge_covered(),
+    properties: Some(
+      @slide.TableCellProperties::default()
+      .with_border_all(demo_stroke(demo_rgb(168, 184, 200), 12700L))
+      .with_fill(demo_fill(235, 246, 242)),
+    ),
+  }
+  let table_rows = [
+    @slide.TableRow::of_cells(header_cells, height=@units.Emu(550000L)),
+    @slide.TableRow::of_cells(
+      [
+        demo_table_cell("华东", 16.0, ink, false, false),
+        merged_origin,
+        covered,
+      ],
+      height=@units.Emu(550000L),
+    ),
+    @slide.TableRow::of_cells(
+      [
+        demo_table_cell("华南", 16.0, ink, false, false),
+        demo_table_cell("120", 16.0, ink, false, false),
+        demo_table_cell("95", 16.0, ink, false, false),
+      ],
+      height=@units.Emu(550000L),
+    ),
+  ]
+  let table = @slide.Table::of_rows(table_rows, col_widths=[
+    @units.Emu(1600000L),
+    @units.Emu(1900000L),
+    @units.Emu(1900000L),
+  ])
+  let table = {
+    ..table,
+    properties: Some({
+      ..@slide.TableProperties::default(),
+      first_row: Some(true),
+      band_row: Some(false),
+      fill: Some(demo_fill(255, 255, 255)),
+    }),
+  }
+  let table_frame = @slide.GraphicFrame::of_table(
+    id=9,
+    name="CJK Table",
+    x=@units.Emu(3200000L),
+    y=@units.Emu(4389120L),
+    cx=@units.Emu(5400000L),
+    cy=@units.Emu(1650000L),
+    table,
+  )
+  let slide_zero = prs.slides()[0] catch {
+      error => raise BuildFailed(error.to_string())
+    }
+  let slide_zero = slide_zero.with_shape(@slide.GraphicFrame(table_frame))
+  let timeline = @slide.Timeline::new()
+    .on_click(
+      @slide.AnimEffect::Entrance(@slide.VisualEffect::Fade),
+      2,
+      duration_ms=600,
+    )
+    .after_previous(
+      @slide.AnimEffect::Entrance(
+        @slide.VisualEffect::FlyIn(@slide.AnimDirection::Right),
+      ),
+      9,
+      duration_ms=800,
+    )
+    .after_previous(
+      @slide.AnimEffect::Entrance(
+        @slide.VisualEffect::Wipe(@slide.AnimDirection::Up),
+      ),
+      3,
+      duration_ms=500,
+    )
+  let slide_zero = slide_zero.with_animations(timeline)
+  prs.update_slide_mut(0, slide_zero) catch {
+    error => raise BuildFailed(error.to_string())
+  }
   let _ = prs.add_slide_mut(0) catch {
     error => raise BuildFailed(error.to_string())
   }

@@ -60,6 +60,21 @@ pub struct Model {
   priv notes_draft : String
   priv notes_draft_slide : Int32
   priv notes_draft_dirty : Bool
+  priv table_inspector_open : Bool
+  priv animation_inspector_open : Bool
+  priv selected_table_cell : (Int32, Int32)?
+  priv cell_edit_open : Bool
+  priv cell_edit_draft : String
+  priv cell_edit_shape_id : Int32
+  priv cell_edit_row : Int32
+  priv cell_edit_col : Int32
+  priv table_col_width_draft : String
+  priv animation_effect : @engine.MoAnimEffect
+  priv animation_start : @engine.MoAnimStart
+  priv animation_duration_draft : String
+  priv preview_active : Bool
+  priv preview_step : Int32
+  priv preview_progress : Double
   priv source_path : String
   priv save_path : String
   priv status : String
@@ -372,6 +387,7 @@ pub(all) enum Msg {
   SelectSlide(Int32)
   CanvasPointer(CanvasPointerInput)
   CanvasKey(CanvasKeyInput)
+  CanvasDoubleTap
   ClearSelection
   DeleteSelected
   NudgeSelected(Int64, Int64)
@@ -423,6 +439,30 @@ pub(all) enum Msg {
   NotesDraftChanged(String)
   CommitNotes
   CancelNotes
+  InsertTable
+  ToggleTableInspector
+  ToggleAnimationInspector
+  SelectTableCell(Int32, Int32)
+  StartTableCellEdit
+  TableCellDraftChanged(String)
+  CommitTableCell
+  CancelTableCellEdit
+  InsertTableRow
+  DeleteTableRow
+  InsertTableColumn
+  DeleteTableColumn
+  TableColumnWidthDraftChanged(String)
+  ApplyTableColumnWidth
+  AnimationEffectChanged(@engine.MoAnimEffect)
+  AnimationStartChanged(@engine.MoAnimStart)
+  AnimationDurationDraftChanged(String)
+  AddAnimation
+  RemoveShapeAnimations
+  StartAnimationPreview
+  ExitAnimationPreview
+  AnimationPreviewAdvance
+  AnimationPreviewBack
+  AnimationPreviewRestart
   ExportPdf
   AddSlide
   DuplicateSlide
@@ -563,6 +603,21 @@ fn empty_model() -> Model {
     notes_draft: "",
     notes_draft_slide: -2,
     notes_draft_dirty: false,
+    table_inspector_open: false,
+    animation_inspector_open: false,
+    selected_table_cell: None,
+    cell_edit_open: false,
+    cell_edit_draft: "",
+    cell_edit_shape_id: 0,
+    cell_edit_row: 0,
+    cell_edit_col: 0,
+    table_col_width_draft: "",
+    animation_effect: @engine.MoAnimEffect::Fade,
+    animation_start: @engine.MoAnimStart::OnClick,
+    animation_duration_draft: "600",
+    preview_active: false,
+    preview_step: 0,
+    preview_progress: 0.0,
     source_path: "",
     save_path: default_save_path(),
     status: "正在加载演示",
@@ -622,6 +677,21 @@ fn load_document(
     notes_draft: "",
     notes_draft_slide: -2,
     notes_draft_dirty: false,
+    table_inspector_open: false,
+    animation_inspector_open: false,
+    selected_table_cell: None,
+    cell_edit_open: false,
+    cell_edit_draft: "",
+    cell_edit_shape_id: 0,
+    cell_edit_row: 0,
+    cell_edit_col: 0,
+    table_col_width_draft: "",
+    animation_effect: @engine.MoAnimEffect::Fade,
+    animation_start: @engine.MoAnimStart::OnClick,
+    animation_duration_draft: "600",
+    preview_active: false,
+    preview_step: 0,
+    preview_progress: 0.0,
     source_path,
     save_path,
     status,
@@ -1166,6 +1236,16 @@ pub fn Model::pdf_bytes_value(self : Model) -> Int32 {
 ///|
 pub fn Model::pdf_error_value(self : Model) -> String? {
   self.pdf_error
+}
+
+///|
+pub fn Model::status_value(self : Model) -> String {
+  self.status
+}
+
+///|
+pub fn Model::error_value(self : Model) -> String? {
+  self.error
 }
 
 ///|
@@ -2270,6 +2350,7 @@ fn shape_kind_label(kind : @engine.MoShapeKind) -> String {
     @engine.Line => "线条"
     @engine.Image => "图片"
     @engine.Chart => "图表"
+    @engine.Table => "表格"
     @engine.Unsupported(name) => "不支持(" + name + ")"
   }
 }
@@ -2380,6 +2461,9 @@ fn commit_document(
     dirty: true,
     edit_open: false,
     edit_draft: "",
+    selected_table_cell: None,
+    cell_edit_open: false,
+    cell_edit_draft: "",
     drag: None,
     undo: push_bounded(model.undo, snapshot),
     redo: [],
@@ -2441,6 +2525,10 @@ fn Model::select_slide(self : Model, index : Int32) -> Model {
       selected_shape_id: None,
       selected_run: None,
       run_draft: "",
+      selected_table_cell: None,
+      cell_edit_open: false,
+      cell_edit_draft: "",
+      preview_active: false,
       edit_open: false,
       edit_draft: "",
       edit_run_mode: false,
@@ -2462,6 +2550,10 @@ fn Model::clear_selection(self : Model) -> Model {
     selected_shape_id: None,
     selected_run: None,
     run_draft: "",
+    selected_table_cell: None,
+    cell_edit_open: false,
+    cell_edit_draft: "",
+    preview_active: false,
     edit_run_mode: false,
     status: "已清除形状选择",
     error: None,
@@ -2679,7 +2771,8 @@ fn Model::has_pending_edit(self : Model) -> Bool {
   self.edit_open ||
   self.run_draft_is_dirty() ||
   self.chart_draft_dirty ||
-  self.notes_draft_dirty
+  self.notes_draft_dirty ||
+  self.cell_edit_open
 }
 
 ///|
@@ -2688,6 +2781,12 @@ fn Model::has_pending_edit(self : Model) -> Bool {
 /// inserting, and exporting all call this first so typed text is never lost.
 fn Model::commit_pending_edits(self : Model) -> Model {
   let mut model = self
+  if model.cell_edit_open {
+    model = model.commit_table_cell()
+    if model.cell_edit_open {
+      return model
+    }
+  }
   if model.edit_open {
     model = model.commit_text()
     if model.edit_open {
@@ -3180,9 +3279,18 @@ fn begin_drag(
       return invalid_state(model, "撤销快照失败", error.to_string())
   }
   let keep_run = model.selected_shape_id == Some(shape_id)
+  let keep_cell = model.selected_shape_id == Some(shape_id) &&
+    shape.kind == @engine.Table
   sync_editor_context({
     ..model,
     selected_shape_id: Some(shape_id),
+    selected_table_cell: if keep_cell {
+      model.selected_table_cell
+    } else {
+      None
+    },
+    cell_edit_open: false,
+    cell_edit_draft: "",
     selected_run: if keep_run {
       model.selected_run
     } else {
@@ -3240,19 +3348,7 @@ fn Model::pointer_down(self : Model, input : CanvasPointerInput) -> Model {
         ) {
         Some(handle) =>
           begin_drag(model, ResizeDrag, Some(handle), shape.id, input)
-        None =>
-          match
-            @renderer.hit_test_shape(
-              slide,
-              input.x,
-              input.y,
-              scale,
-              page.origin.x,
-              page.origin.y,
-            ) {
-            Some(shape_id) => begin_drag(model, MoveDrag, None, shape_id, input)
-            None => { ..model.clear_selection(), drag: None, }
-          }
+        None => select_shape_or_cell(model, slide, shape, input, page, scale)
       }
     None =>
       match
@@ -3264,7 +3360,10 @@ fn Model::pointer_down(self : Model, input : CanvasPointerInput) -> Model {
           page.origin.x,
           page.origin.y,
         ) {
-        Some(shape_id) => begin_drag(model, MoveDrag, None, shape_id, input)
+        Some(shape_id) => {
+          let started = begin_drag(model, MoveDrag, None, shape_id, input)
+          select_cell_after_begin(started, slide, shape_id, input, page, scale)
+        }
         None => { ..model.clear_selection(), drag: None, }
       }
   }
@@ -4590,6 +4689,10 @@ fn Model::undo_command(self : Model) -> Model {
         edit_run: 0,
         selected_run: None,
         run_draft: "",
+        selected_table_cell: None,
+        cell_edit_open: false,
+        cell_edit_draft: "",
+        preview_active: false,
         drag: None,
         undo: stack,
         redo: push_bounded(self.redo, current),
@@ -4640,6 +4743,10 @@ fn Model::redo_command(self : Model) -> Model {
         edit_run: 0,
         selected_run: None,
         run_draft: "",
+        selected_table_cell: None,
+        cell_edit_open: false,
+        cell_edit_draft: "",
+        preview_active: false,
         drag: None,
         undo: push_bounded(self.undo, current),
         redo: stack,
@@ -4666,6 +4773,15 @@ fn Model::keyboard(self : Model, key : CanvasKeyInput) -> Model {
   if command && (key.key == "d" || key.key == "D") {
     return self.duplicate_selected()
   }
+  if self.cell_edit_open {
+    if key.key == "Escape" {
+      return self.cancel_table_cell_edit()
+    }
+    if key.key == "Enter" {
+      return self.commit_table_cell()
+    }
+    return self
+  }
   if self.edit_open {
     if key.key == "Escape" {
       return self.cancel_text_edit()
@@ -4675,7 +4791,12 @@ fn Model::keyboard(self : Model, key : CanvasKeyInput) -> Model {
   match key.key {
     "Delete" | "Backspace" => self.delete_selected()
     "Escape" => self.clear_selection()
-    "Enter" => self.start_text_edit_selected()
+    "Enter" =>
+      match self.selected_shape() {
+        Some(shape) if shape.kind == @engine.Table =>
+          self.start_table_cell_edit()
+        _ => self.start_text_edit_selected()
+      }
     "ArrowLeft" => self.nudge(if key.shift { -635000L } else { -127000L }, 0L)
     "ArrowRight" => self.nudge(if key.shift { 635000L } else { 127000L }, 0L)
     "ArrowUp" => self.nudge(0L, if key.shift { -635000L } else { -127000L })
@@ -10345,6 +10466,7 @@ pub fn update_with_save(
     SelectSlide(index) => model.select_slide(index)
     CanvasPointer(input) => model.pointer(input)
     CanvasKey(input) => model.keyboard(input)
+    CanvasDoubleTap => model.canvas_double_tap()
     ClearSelection => model.clear_selection()
     DeleteSelected => model.delete_selected()
     NudgeSelected(dx, dy) => model.nudge(dx, dy)
@@ -10419,6 +10541,44 @@ pub fn update_with_save(
     }
     CommitNotes => model.commit_notes()
     CancelNotes => model.cancel_notes()
+    InsertTable => model.insert_table()
+    ToggleTableInspector => model.toggle_table_inspector()
+    ToggleAnimationInspector => model.toggle_animation_inspector()
+    SelectTableCell(row, col) => model.select_table_cell(row, col)
+    StartTableCellEdit => model.start_table_cell_edit()
+    TableCellDraftChanged(text) => { ..model, cell_edit_draft: text, }
+    CommitTableCell => model.commit_table_cell()
+    CancelTableCellEdit => model.cancel_table_cell_edit()
+    InsertTableRow => model.insert_table_row_at_selection()
+    DeleteTableRow => model.delete_table_row_at_selection()
+    InsertTableColumn => model.insert_table_column_at_selection()
+    DeleteTableColumn => model.delete_table_column_at_selection()
+    TableColumnWidthDraftChanged(text) =>
+      { ..model, table_col_width_draft: text, }
+    ApplyTableColumnWidth => model.apply_table_column_width()
+    AnimationEffectChanged(effect) =>
+      {
+        ..model,
+        animation_effect: effect,
+        status: "动画效果已选择（尚未应用）",
+        error: None,
+      }
+    AnimationStartChanged(start) =>
+      {
+        ..model,
+        animation_start: start,
+        status: "动画触发已选择（尚未应用）",
+        error: None,
+      }
+    AnimationDurationDraftChanged(text) =>
+      { ..model, animation_duration_draft: text, }
+    AddAnimation => model.add_animation_to_selected()
+    RemoveShapeAnimations => model.remove_selected_shape_animations()
+    StartAnimationPreview => model.start_animation_preview()
+    ExitAnimationPreview => model.exit_animation_preview()
+    AnimationPreviewAdvance => model.animation_preview_advance()
+    AnimationPreviewBack => model.animation_preview_back()
+    AnimationPreviewRestart => model.animation_preview_restart()
     ExportPdf => model.export_pdf(save)
     AddSlide => model.add_slide()
     DuplicateSlide => model.duplicate_slide()
@@ -10596,6 +10756,7 @@ fn toolbar(model : Model, width : Double) -> @moui.View[Msg] {
         action_button("前移", BringForward, 50.0, enabled=has_shape),
         action_button("后移", SendBackward, 50.0, enabled=has_shape),
         action_button("文本框", InsertShape(@engine.InsertTextBox), 62.0),
+        action_button("插入表格", InsertTable, 74.0),
         action_button("矩形", InsertShape(@engine.InsertRectangle), 50.0),
         action_button("椭圆", InsertShape(@engine.InsertEllipse), 50.0),
         action_button("线条", InsertShape(@engine.InsertLine), 50.0),
@@ -10720,10 +10881,28 @@ fn format_bar(model : Model, width : Double) -> @moui.View[Msg] {
           ToggleNotesInspector,
           62.0,
         ),
+        action_button(
+          if model.table_inspector_open {
+            "表格 ▾"
+          } else {
+            "表格 ▸"
+          },
+          ToggleTableInspector,
+          62.0,
+        ),
+        action_button(
+          if model.animation_inspector_open {
+            "动画 ▾"
+          } else {
+            "动画 ▸"
+          },
+          ToggleAnimationInspector,
+          62.0,
+        ),
         @views.text(
           label + run_label,
           role=@views.TextRole::Caption,
-          width=if width > 920.0 { width - 710.0 } else { 160.0 },
+          width=if width > 1050.0 { width - 840.0 } else { 160.0 },
           height=26.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
@@ -10842,13 +11021,25 @@ fn draw_current_slide(
   match model.document {
     Some(document) => {
       let slide = document.slide_at(model.selected) catch { _ => return () }
-      @renderer.draw_slide(
-        ctx,
-        slide,
-        document.slide_width_emu(),
-        document.slide_height_emu(),
-        frame,
-      )
+      if model.preview_active {
+        @renderer.draw_slide_preview(
+          ctx,
+          slide,
+          document.slide_width_emu(),
+          document.slide_height_emu(),
+          frame,
+          model.preview_step,
+          model.preview_progress,
+        )
+      } else {
+        @renderer.draw_slide(
+          ctx,
+          slide,
+          document.slide_width_emu(),
+          document.slide_height_emu(),
+          frame,
+        )
+      }
       match model.selected_shape() {
         Some(shape) => {
           let page = @renderer.slide_rect(
@@ -10869,6 +11060,21 @@ fn draw_current_slide(
             page.origin.x,
             page.origin.y,
           )
+          if shape.kind == @engine.Table {
+            match (shape.table, model.selected_table_cell) {
+              (Some(table), Some((row, col))) =>
+                @renderer.draw_table_cell_selection(
+                  ctx,
+                  table,
+                  row,
+                  col,
+                  scale,
+                  page.origin.x,
+                  page.origin.y,
+                )
+              _ => ()
+            }
+          }
         }
         None => ()
       }
@@ -10925,7 +11131,7 @@ fn canvas_surface(
   )
   .on_pointer(pointer_message)
   .on_key(key_message)
-  .on_double_tap(StartTextEditSelected)
+  .on_double_tap(CanvasDoubleTap)
 }
 
 ///|
@@ -11001,6 +11207,10 @@ fn canvas_area(
   height : Double,
 ) -> @moui.View[Msg] {
   let children : Array[@moui.View[Msg]] = [canvas_surface(model, width, height)]
+  match table_cell_editor(model, width, height) {
+    Some(editor) => children.push(editor)
+    None => ()
+  }
   match in_place_editor(model, width, height) {
     Some(editor) => children.push(editor)
     None => ()
@@ -11810,6 +12020,17 @@ fn slide_inspector(
   }
   entries.push(
     inspector_header(
+      "表格",
+      model.table_inspector_open,
+      ToggleTableInspector,
+      content_width,
+    ),
+  )
+  if model.table_inspector_open {
+    entries.push(table_inspector_content(model, content_width))
+  }
+  entries.push(
+    inspector_header(
       "图表数据",
       model.chart_inspector_open,
       ToggleChartInspector,
@@ -11818,6 +12039,17 @@ fn slide_inspector(
   )
   if model.chart_inspector_open {
     entries.push(chart_inspector_content(model, content_width))
+  }
+  entries.push(
+    inspector_header(
+      "动画",
+      model.animation_inspector_open,
+      ToggleAnimationInspector,
+      content_width,
+    ),
+  )
+  if model.animation_inspector_open {
+    entries.push(animation_inspector_content(model, content_width))
   }
   entries.push(
     inspector_header(
@@ -11918,6 +12150,45 @@ fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
       }
     None => ()
   }
+  match model.selected_shape() {
+    Some(shape) =>
+      match shape.table {
+        Some(table) =>
+          items.push(
+            "表格 " +
+            table.rows.to_string() +
+            "×" +
+            table.cols.to_string() +
+            (if table.has_merges() { " · 合并只读" } else { "" }),
+          )
+        None => ()
+      }
+    None => ()
+  }
+  match model.selected_table_cell {
+    Some((row, col)) =>
+      items.push(
+        "单元格 R" + (row + 1).to_string() + "C" + (col + 1).to_string(),
+      )
+    None => ()
+  }
+  match model.current_slide() {
+    Some(slide) =>
+      if model.preview_active {
+        items.push(
+          "动画预览 " +
+          (model.preview_step + 1).to_string() +
+          "/" +
+          slide.animations.length().to_string() +
+          " · 进度 " +
+          (model.preview_progress * 100.0).to_int().to_string() +
+          "%",
+        )
+      } else {
+        items.push("动画 " + slide.animations.length().to_string())
+      }
+    None => ()
+  }
   items.push("切换 " + transition_summary(model.current_transition()))
   items.push(
     "备注 " + model.current_notes().paragraphs.length().to_string() + " 段",
@@ -11928,6 +12199,8 @@ fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
   }
   if !model.pdf_available_value() {
     items.push("PDF 导出仅 native")
+  } else if model.pdf_error_value() != None {
+    items.push("PDF 诊断：" + model.pdf_error_value().unwrap_or(""))
   } else if model.pdf_path_value() != "" {
     match model.pdf_error_value() {
       Some(message) => items.push("PDF 错误：" + message)
@@ -14296,7 +14569,9 @@ fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let inspector_width = if model.text_inspector_open() ||
     model.chart_inspector_open ||
     model.transition_inspector_open ||
-    model.notes_inspector_open {
+    model.notes_inspector_open ||
+    model.table_inspector_open ||
+    model.animation_inspector_open {
     300.0
   } else {
     0.0
