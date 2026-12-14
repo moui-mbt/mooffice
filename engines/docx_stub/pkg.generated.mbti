@@ -8,6 +8,8 @@ import {
 // Values
 pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError
 
+pub fn demo_m3_bytes() -> FixedArray[Byte] raise MoDocxError
+
 pub fn pdf_available() -> Bool
 
 pub fn pdf_unavailable_reason() -> String?
@@ -32,19 +34,30 @@ pub struct MoDoc {
 }
 pub fn MoDoc::cell_at(Self, Int32, Int32, Int32) -> MoDocTableCell?
 pub fn MoDoc::cell_for_paragraph(Self, Int32) -> MoDocTableCell?
+pub fn MoDoc::delete_page_break(Self, Int32, Int32) -> Self raise MoDocxError
 pub fn MoDoc::delete_paragraph(Self, Int32) -> Self raise MoDocxError
 pub fn MoDoc::demo() -> Self
+pub fn MoDoc::demo_m3() -> Self
+pub fn MoDoc::edit_header_footer(Self, MoHeaderFooterKind, MoHeaderFooterVariant, Array[String]) -> Self raise MoDocxError
 pub fn MoDoc::editable(Self) -> Bool
 pub fn MoDoc::export_pdf(Self) -> MoDocPdfResult raise MoDocxError
 pub fn MoDoc::first_editable_paragraph(Self) -> Int32?
 pub fn MoDoc::format_cell_run(Self, Int32, Int32, Int32, Int32, bold? : Bool, italic? : Bool, underline? : Bool, font_size_pt? : Double, color? : MoDocColor) -> Self raise MoDocxError
 pub fn MoDoc::format_run(Self, Int32, Int32, bold? : Bool, italic? : Bool, underline? : Bool, font_size_pt? : Double, color? : MoDocColor) -> Self raise MoDocxError
+pub fn MoDoc::furniture_degraded(Self) -> Bool
 pub fn MoDoc::has_unsupported_editing(Self) -> Bool
+pub fn MoDoc::header_footer(Self, MoHeaderFooterKind, MoHeaderFooterVariant) -> MoHeaderFooter?
+pub fn MoDoc::header_footers(Self) -> Array[MoHeaderFooter]
+pub fn MoDoc::insert_page_break_after(Self, Int32) -> Self raise MoDocxError
 pub fn MoDoc::insert_paragraph_after(Self, Int32, String) -> Self raise MoDocxError
 pub fn MoDoc::load(FixedArray[Byte]) -> Self raise MoDocxError
 pub fn MoDoc::page_at(Self, Int32) -> MoDocPage?
+pub fn MoDoc::page_break_at(Self, Int32) -> MoPageBreak?
+pub fn MoDoc::page_break_count(Self) -> Int32
+pub fn MoDoc::page_breaks(Self) -> Array[MoPageBreak]
 pub fn MoDoc::page_count(Self) -> Int32
 pub fn MoDoc::page_for_paragraph(Self, Int32) -> Int32?
+pub fn MoDoc::page_setup(Self) -> MoPageSetup
 pub fn MoDoc::pages(Self) -> Array[MoDocPage]
 pub fn MoDoc::paragraph_at(Self, Int32) -> MoDocParagraph?
 pub fn MoDoc::paragraph_count(Self) -> Int32
@@ -53,6 +66,7 @@ pub fn MoDoc::replace_cell_run_text(Self, Int32, Int32, Int32, Int32, String) ->
 pub fn MoDoc::replace_paragraph_text(Self, Int32, String) -> Self raise MoDocxError
 pub fn MoDoc::replace_run_text(Self, Int32, Int32, String) -> Self raise MoDocxError
 pub fn MoDoc::save(Self) -> FixedArray[Byte] raise MoDocxError
+pub fn MoDoc::set_page_setup(Self, MoPageSetup) -> Self raise MoDocxError
 pub fn MoDoc::set_paragraph_alignment(Self, Int32, MoDocAlign) -> Self raise MoDocxError
 pub fn MoDoc::table_at(Self, Int32) -> MoDocTable?
 pub fn MoDoc::table_count(Self) -> Int32
@@ -260,6 +274,82 @@ pub(all) enum MoDocVMerge {
   MergeStart
   MergeContinue
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoHeaderFooter {
+  kind : MoHeaderFooterKind
+  variant : MoHeaderFooterVariant
+  paragraphs : Array[String]
+  present : Bool
+  diagnostic : String?
+}
+pub fn MoHeaderFooter::empty(MoHeaderFooterKind, MoHeaderFooterVariant) -> Self
+pub fn MoHeaderFooter::plain_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoHeaderFooterKind {
+  Header
+  Footer
+}
+pub fn MoHeaderFooterKind::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoHeaderFooterVariant {
+  Default
+  First
+  Even
+}
+pub fn MoHeaderFooterVariant::label(Self) -> String
+pub fn MoHeaderFooterVariant::ooxml(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoOrientation {
+  Portrait
+  Landscape
+}
+pub fn MoOrientation::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoPageBreak {
+  paragraph_index : Int32
+  anchor_address : String
+  ordinal : Int32
+  kind : MoPageBreakKind
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoPageBreakKind {
+  Explicit
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoPageSetup {
+  paper : MoPaper
+  orientation : MoOrientation
+  page_width_pt : Double
+  page_height_pt : Double
+  margin_top_pt : Double
+  margin_right_pt : Double
+  margin_bottom_pt : Double
+  margin_left_pt : Double
+  header_pt : Double
+  footer_pt : Double
+  multi_section : Bool
+  section_count : Int32
+  editable : Bool
+  diagnostic : String?
+}
+pub fn MoPageSetup::default() -> Self
+pub fn MoPageSetup::size_label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MoPaper {
+  A4
+  Letter
+  Custom
+}
+pub fn MoPaper::label(Self) -> String
+pub fn MoPaper::size_pt(Self, MoOrientation) -> (Double, Double)?
 
 // Type aliases
 

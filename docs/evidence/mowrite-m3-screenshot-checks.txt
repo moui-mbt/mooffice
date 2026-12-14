@@ -1,0 +1,95 @@
+MoWrite M3 screenshot and PDF checks
+
+Artifact: docs/images/mowrite-m3.png
+Geometry: 2160x1440 RGBA PNG, 8-bit sRGB, non-interlaced
+SHA-256: bfc8e54cab03671d146cc01f4691c5bf8d33df95b144165b637a4d333fd2e55c
+Renderer (from raw JSON): skia
+Diagnostics (from raw JSON): []
+
+Screenshot command (local cached Skia release/stub and a local libvulkan.so
+link alias; raw JSON saved as mowrite-m3-screenshot-skia.json):
+
+  ROOT="$PWD"
+  CACHE="$ROOT/.mooncakes/wzzc-dev/moui_skia/.skia-cache"
+  mkdir -p /tmp/mooffice-vulkan-dev
+  ln -sfn /usr/lib/x86_64-linux-gnu/libvulkan.so.1 /tmp/mooffice-vulkan-dev/libvulkan.so
+  MOUI_SKIA_SKIA_INCLUDE="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package" \
+  MOUI_SKIA_SKIA_LIB_DIR="$CACHE/release/dev-6d73578a36/linux-Release-x64-static/package/out/Release-linux-x64" \
+  MOUI_SKIA_STUB_LIB="$CACHE/stub-build/linux-skia-392403-10-299/libmoui_skia_stub.a" \
+  MOUI_SKIA_EXTRA_CC_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0 \
+  MOUI_SKIA_EXTRA_LINK_FLAGS='-lfontconfig -lfreetype -lharfbuzz -lpthread -ldl -lm' \
+  LIBRARY_PATH=/tmp/mooffice-vulkan-dev \
+  moui agent screenshot --project "$ROOT" --app tools/screenshot_mowrite_m3 \
+    --out "$ROOT/docs/images/mowrite-m3.png" --width 1080 --height 720 \
+    --scale 2.0 --json
+
+Seeded through public Msg/update: load fixtures/mooffice-mowrite-m3.docx via
+initial_path + initial_bytes, select page 2 (index 1) so evenAndOdd uses the
+Even story, and expand the page-setup inspector. The fixture is the checked-in
+M3 DOCX with default/first/even header/footer parts, a 3x3 CJK table, real
+PNG/JPEG media, A4 portrait and two explicit page breaks. No screenshot-only
+data or placeholder pages are used.
+
+The capture shows:
+  - left rail pages, selected page 2, "显式分页符 2", table 1 and image 2;
+  - page 2 paper with real pagelayout text and the even-page furniture:
+    header "MoOffice 偶数页机密" and footer "偶数页内部文档";
+  - the expanded 页面设置 panel with A4 selected, 纵向 selected,
+    "595x841 pt - 页眉距离 30 pt", margin fields 72/63/81 and 54,
+    header/footer fields 30/27, and "单位 pt；非法值会被拒绝";
+  - status bar "MoWrite · 第 2/3 页 已保存 页眉 3/3 页脚 3/3
+    A4 · 纵向 显式分页符 2 无单元格选择 段落 p[1] · run p[1]/r[1]
+    ... 100%".
+
+Pixel checks on the exact PNG:
+  Page paper rect: x=636..1276, y=417..1326 (641x910 px, A4 portrait ratio)
+  Header ink band inside paper: y=39..51, 447 dark (<160 RGB) pixels
+  Body first ink band: y=87..105; header/body gap = 36 px, no overlap
+  Footer ink band inside paper: y=874..886, 367 dark pixels
+  Body last ink band: y=176..188; content ends before the explicit page
+  break, leaving the rest of page 2 empty rather than a fake empty paragraph.
+
+Tesseract OCR (chi_sim+eng, psm 6) confirms (mixed CJK/Latin OCR variants are
+expected; the focused crops below are exact):
+  full PNG: "MoWrite ·第 2/3 页" ... "页眉 3/3 页脚 3/3" ...
+    "A4 ·纵向" ... "显式分页符 2" ... "100%"
+  page top crop: "MoOffice偶数页机密" / "第二页 · 页面导航与段落操作"
+  page bottom crop: "偶数页内部文档"
+
+Re-running the capture produced the same SHA-256. This is a real offscreen
+Skia render of the checked-in fixture, not a mocked or copied image.
+
+PDF round-trip artifacts:
+  docs/evidence/mowrite-m3.pdf
+    SHA-256: 868ddc3b13b5bad9840c517ffd08a54bbc6fa4225f9e6fe094db91b4edf5b44f
+    pdfinfo: 3 pages, 595.3x841.9 pts (A4), 214793 bytes, PDF 1.7
+    pdftotext page 1: "MoOffice 首页机密" + "首页内部文档"
+    pdftotext page 2: "MoOffice 偶数页机密" + "偶数页内部文档"
+    pdftotext page 3: "MoOffice 机密" + "内部文档"
+    pdfimages: page 3 has a 240x135 RGB PNG (with smask) and a 240x135 JPEG
+    pdftoppm: docs/evidence/mowrite-m3-page-2.png (1241x1754, 79275 bytes,
+      SHA-256 1c91b6ee1af2ffc80b72960c743caed07a1ad969163b6377a1cadceb306ae36e)
+    pdftoppm: docs/evidence/mowrite-m3-page-3.png (1241x1754, 102611 bytes,
+      SHA-256 fa45b3fd48b1ffa87d98a1d5016032a9ca17593909573af523f43ed60a75843c)
+  docs/evidence/mowrite-m3-letter-landscape.pdf
+    SHA-256: ef29d6d6e2be24cf3a5e9e4fd5061efb35edad36f1b82bebab5e53d970e6d172
+    pdfinfo: 3 pages, 792x612 pts (letter landscape), 214714 bytes
+    pdftotext: same per-page header/footer variants after set_page_setup
+
+Pixel checks on the rendered PDF page 2 (tolerance +/-8 per RGB channel):
+  header ink band y=0..109: 1672 dark pixels; footer y=1644..1753: 1469
+  dark pixels, proving furniture was painted, not left blank.
+Pixel checks on rendered PDF page 3:
+  #E05206 real orange image content: 22168 pixels
+  #1F4E7A real blue image content: 22562 pixels
+  #1F4E79 table outer border: 22608 pixels
+  #9DB3C8 table inner border: 5746 pixels
+  #C1E375 and #2F7D32 fixture image greens: 7147 and 5345 pixels
+
+The PDF artifacts were produced by tools/mowrite_m3_pdf_export after loading
+the checked-in fixture, save(), and reopen, so they prove the persisted
+header/footer, page breaks, table and media state. A second document was
+modified through set_page_setup(Letter, Landscape, margins=54,
+header/footer=24) and exported to prove page size and furniture survive a
+page-setup reflow. If a page or variant were missing the fixture builder
+would fail with its page number; no blank page is treated as success.

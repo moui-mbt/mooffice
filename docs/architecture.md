@@ -1,17 +1,16 @@
-# MoOffice 架构（MoSheet M3 + MoSlide M3 + MoWrite M2）
+# MoOffice 架构（MoWrite M3 + MoSheet M3 + MoSlide M3）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 已合并到 `main`；
-MoSheet M2 由 PR #8 合并到
-`df03fae995b28787c2fb36d232f4c6d888009234`，MoWrite M2 由 PR #9 合并到
+MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2 已合并到
+`main`。MoWrite M2 由 PR #9 合并到
 `6103c919eac7e6664a33f50e5a68084a0f5fe46f`，MoSlide M3 由 PR #10 合并到
-`1d9842f2126de8ee20461a6f54f887f6d65a5b10`。当前工作基线为
-`main@1d9842f2`。当前分支 `wzzc-dev/mooffice-sheet-m3` 交付 **MoSheet M3**：
-真实 XLSX chart part 读取与 `c:f` → cell range 映射、MoOffice-owned
-`MoSheetChart`/`MoConditionalFormat`/`MoFreezePanes` DTO、DTO-only 图表/
-条件格式/冻结窗格渲染与编辑、按选区插入真实图表，以及 50 步 undo/redo 与
-保存重开。MoSlide M0/M1/M2/M3、MoSheet M0/M1/M2 与 MoWrite M0/M1/M2 行为
-保持不变，且不带参数启动仍默认加载 MoSlide。
+`1d9842f2126de8ee20461a6f54f887f6d65a5b10`，MoSheet M3 由 PR #11 合并到
+`5a479bad7391ea39a170b155ed0f153f688a5692`。当前工作基线为
+`main@5a479bad`。当前分支 `wzzc-dev/mooffice-mowrite-m3` 交付
+**MoWrite M3**：页眉页脚读取/渲染/编辑、显式分页符、单节页面设置、
+PDF furniture 回归、fixture/截图/测试与文档。MoSlide M0/M1/M2/M3、
+MoSheet M0/M1/M2/M3 与 MoWrite M0/M1/M2 行为保持不变，且不带参数启动仍
+默认加载 MoSlide。
 
 ## 分层
 
@@ -45,7 +44,9 @@ tools/screenshot_sheet_m3/ MoSheet M3 图表/条件格式/冻结截图状态
 tools/screenshot_mowrite_m0/ MoWrite M0 截图状态
 tools/screenshot_mowrite_m1/ MoWrite M1 截图状态
 tools/screenshot_mowrite_m2/ MoWrite M2 表格/图片/cell 编辑/PDF 截图状态
+tools/screenshot_mowrite_m3/ MoWrite M3 页眉页脚/分页符/页面设置截图状态
 tools/mowrite_pdf_export/    MoWrite M2 native PDF 证据导出 CLI
+tools/mowrite_m3_pdf_export/ MoWrite M3 native PDF/furniture 证据导出 CLI
 tools/pdf_export_demo/      native PDF 证据导出 CLI
 core/                      （后续）session、共享命令总线、undo/autosave
 ```
@@ -98,17 +99,30 @@ clipboard、zoom、dirty、编辑 drafts、resize 状态与历史，不接触
 `MoDocPageItem`（含 `Text` / `Rect` / `Image` / `Table` / `LineBreak` /
 `Unsupported`）、`MoDocTextItem`、`MoDocTable`、`MoDocTableItem`、
 `MoDocTableCell`、`MoDocCellRect`、`MoDocCellBorders`、`MoDocVMerge`、
-`MoDocImageItem`、`MoDocPdfResult`、`MoDocColor` 与 `MoDocxError`；页面带
+`MoDocImageItem`、`MoHeaderFooterKind`、`MoHeaderFooterVariant`、
+`MoHeaderFooter`、`MoPaper`、`MoOrientation`、`MoPageSetup`、
+`MoPageBreakKind`、`MoPageBreak`、`MoDocPdfResult`、`MoDocColor` 与
+`MoDocxError`；页面带
 一基页码、pt 尺寸和页面项，文本项带 `paragraph_index` / `run_index` 回映，
 table cell 带稳定地址、行列、边框/合并、页内矩形与 cell 内段落索引，图片
 项带原始 bytes、MIME、像素尺寸、显示 frame、relationship id、part name 与
-`renderable` 诊断。操作面为
+`renderable` 诊断。M3 的页眉页脚 DTO 以 `kind`（Header/Footer）、
+`variant`（Default/First/Even）、逐段纯文本 `paragraphs`、`present` 与可空
+`diagnostic` 表示 story；页眉页脚不进入正文 paragraph 列表。`MoPageSetup`
+暴露 paper/orientation、page width/height、四边 margin、header/footer
+distance、`multi_section`/`section_count` 与 `editable`/`diagnostic`；
+`MoPageBreak` 暴露段落索引、稳定 anchor 地址、paragraph 内 ordinal 与
+`Explicit` kind，明确不与自动分页混淆。操作面为
 `load` / `save` / `replace_paragraph_text`（M0 单 run 兼容路径）/
 `replace_run_text` / `format_run` / `set_paragraph_alignment` /
 `insert_paragraph_after` / `delete_paragraph` / `replace_cell_run_text` /
-`format_cell_run` / `export_pdf`，以及只读访问器 `table_count` / `table_at` /
-`cell_at`。app 的 `WriteState` 只持有这些 DTO、当前页、段落/run 与 table
-cell 选择、viewport、dirty、编辑草稿、PDF 状态与历史。
+`format_cell_run` / `edit_header_footer` / `insert_page_break_after` /
+`delete_page_break` / `set_page_setup` / `export_pdf`，以及只读访问器
+`table_count` / `table_at` / `cell_at` / `header_footers` /
+`header_footer` / `page_setup` / `page_breaks` / `page_break_at` /
+`furniture_degraded`。app 的 `WriteState` 只持有这些 DTO、当前页、
+段落/run 与 table cell 选择、页眉页脚 kind/variant/draft/editing、页面设置
+draft、选中的显式分页符、viewport、dirty、编辑草稿、PDF 状态与历史。
 MoSlide M2 的 PDF 输出路径、页数、字节数与错误仍放在 `Model` 顶层，和
 MoSlide 文档状态绑定，不进入 MoSheet/MoWrite。
 
@@ -122,17 +136,22 @@ selection、dirty、save path、编辑状态与 undo/redo 历史：
   run/文本草稿、chart draft、transition、notes draft、dirty、PDF 状态与
   历史。
 - `SheetState` 承载 MoSheet workbook、sheet/cell 选择、滚动/zoom 与历史。
-- `WriteState` 承载 `MoDoc`、当前页、段落选择、滚动/zoom、编辑草稿与历史。
+- `WriteState` 承载 `MoDoc`、当前页、段落/run/table cell 选择、滚动/zoom、
+  M3 页眉页脚 kind/variant/draft/editing、页面设置 draft、选中的显式
+  分页符、编辑草稿与历史。
 
 切换前若当前工作区有 pending edit，会先提交：MoSlide 提交当前 run、文本
 overlay、chart data 或 notes draft，
-MoSheet 提交 cell/formula draft，MoWrite 提交段落 draft。切回已有工作区时恢复
-其状态；尚无 DOCX 时加载内置 MoWrite demo。M2 不尝试完整多文档
+MoSheet 提交 cell/formula draft，MoWrite 提交段落 draft 与 header/footer
+draft。切回已有工作区时恢复
+其状态；尚无 DOCX 时加载内置 MoWrite demo。M3 仍不尝试完整多文档
 `DocumentSession` 重构，默认启动页仍是 MoSlide。MoSlide 在切换 shape/slide、
 格式命令、插入图片、图表/切换/备注变更、保存、undo/redo、PDF 导出与幻灯片
 管理前都会提交 pending run/chart/notes 草稿；切换 shape 时只有同一个 shape
 保留 run 选择，否则清空。图表、切换与备注状态只属于 MoSlide Model 顶层，
-不进入 MoSheet/MoWrite 的 `SheetState` / `WriteState`。
+不进入 MoSheet/MoWrite 的 `SheetState` / `WriteState`。MoWrite M3 的
+m3 panel/header-footer editing/page setup draft/break selection 只属于
+`WriteState`，不会影响 MoSlide/MoSheet 的 selection、dirty 或历史。
 
 ## 命令与状态
 
@@ -221,6 +240,16 @@ MoWrite M1/M2 的命令面：
   `WriteToggleUnderline` / `WriteSetFontSize` / `WriteSetColor` /
   `WriteSetAlignment`；`ToggleWriteTextInspector` 折叠/展开右侧检查器。
 - 段落结构：`InsertWriteParagraph` / `DeleteWriteParagraph`。
+- M3 页眉页脚：`ToggleWriteHeaderFooter` / `WriteSelectHeaderFooterKind` /
+  `WriteSelectHeaderFooterVariant` / `StartWriteHeaderFooterEdit` /
+  `WriteHeaderFooterDraftChanged` / `CommitWriteHeaderFooter` /
+  `CancelWriteHeaderFooterEdit`。
+- M3 分页符：`InsertWritePageBreak` / `DeleteWritePageBreak` /
+  `SelectWritePageBreak`；只暴露 XML 中的真实
+  `<w:br w:type="page"/>`，不把 pagelayout 自动分页生成可删除 DTO。
+- M3 页面设置：`ToggleWritePageSetup` / `WriteSetPaper` /
+  `WriteSetOrientation` / `WritePageSetupDraftChanged` /
+  `WriteApplyPageSetup`；应用后立即重新 load/分页，多节文档 disabled。
 - PDF 导出：`ExportPdf`；MoWrite 先提交 pending edit、序列化当前 `MoDoc`，
   再 native `export_pdf`；MoSlide 保持原有 PPTX PDF 路径。
 - 历史与保存：`Undo` / `Redo` / `Save`，均按当前 `DocKind` 分发。
@@ -610,6 +639,134 @@ run 数、表格结构、cell 文本/格式、media/rels 与未知 part 保持�
 `docs/evidence/mowrite-m2.pdf`、`docs/evidence/mowrite-m2-page-3.png` 与
 `docs/evidence/mowrite-m2-screenshot-checks.txt`；M1 历史证据仍保留在
 `docs/evidence/mowrite-m1.json` 与 `docs/images/mowrite-m1.png`。
+
+## MoWrite header/footer story 与 furniture 映射
+
+M3 的页眉页脚读取同时使用 `docx2html` 的 mutation-safe 注解与
+`pagelayout.docx` 的 document/furniture 模型：
+
+1. `@pagelayout/docx::read_docx` 返回 `DocxDocument`，其中
+   `furniture : PageFurniture`、`furniture_refs : FurnitureRefs`、
+   `section : SectionProps` 与 `unsupported`。M3 读取默认、首页、偶数页
+   六条 story：`header` / `footer` / `first_header` / `first_footer` /
+   `even_header` / `even_footer`，同时读取 `title_page` 与
+   `even_and_odd` 渲染开关。
+2. 注解结果的 final `SectionProps` 给出 header/footer `SectionRef`
+   （variant/default/first/even）；ref 的 `part` 索引进 `annotated.result()
+   .headers` / `.footers`，得到真实 part 名与 `HeaderFooterPart`。
+   引用存在但 part 缺失、part 损坏、只有表格/图片无段落、或定义了
+   first/even story 却没有 `w:titlePg` / `w:evenAndOddHeaders` 时，
+   `MoHeaderFooter.present` 与 `diagnostic` 分开表达，不把空 story 伪装成
+   存在，也不让整份文档打开失败。
+3. `story_plain_paragraphs` 只收集 story body 的直接段落，
+   `MoHeaderFooter.paragraphs` 每项对应一个 story 段落；页眉页脚不进入
+   正文 `MoDoc.paragraphs` 列表。没有引用时 `present=false`，UI 显示
+   “当前文档无页眉/页脚”；存在但为空时保持 `present=true` 与空文本，
+   两者语义不同。
+4. `@pagelayout/docx::render_docx(Bytes)` 把每页 furniture 渲染进
+   `PageModel` 的 page items。适配器原样把这些 items 放入
+   `MoDocPage.items`，因此 header/footer 文本、表格与图片可与正文一起
+   DTO-only 绘制，页眉页脚区域由 pagelayout 的 section 几何决定，不占用
+   正文内容区。`MoDocPage` 不新增伪造的“header paragraph”；正文 text
+   run 仍回映 `paragraph_index`/`run_index`，furniture run 不参与正文回映。
+5. 某条 story part 损坏时，`MoDoc::load` 捕获上游 layout 错误，生成一份
+   只把 `word/header*.xml` / `word/footer*.xml` 替换为空根节点的临时
+   archive 重新 layout：正文仍分页/打开，`furniture_degraded=true`，
+   对应 DTO 保留 `present` 与可读 diagnostic，编辑入口 disabled。原
+   `source_bytes` 仍是未清理的源文件，保存不会静默丢弃原 header/footer
+   part。
+
+编辑写回走目标 story part 的 XML splice，而不是重建整份 DOCX：
+
+- `edit_header_footer(kind, variant, paragraphs)` 要求提交的段数与现有
+  story 段数一致（M3 只替换现有段落，不新增/删除 story 段落）。
+- 对每个 `w:p`，收集其全部 `w:t`；第一个 text node 写入目标纯文本，后续
+  text node 清空，保留第一个 run 的 `w:rPr`、段落 `w:pPr`、其他 run、
+  表格、图片、关系和未知 part。没有 `w:t` 的段落会在段落内插入一个新的
+  text run，或展开 self-closing `w:p`。
+- 修改后立即 `MoDoc::load` 读回，逐段比对；不一致则报
+  `EditFailed`，不返回半成功文档。输入空字符串表示清空该 story 文本；
+  不存在的 story 明确拒绝，不从零新建 part。
+- app 的 header/footer 编辑先提交 pending body edit，提交/保存/切页/
+  undo/redo 前都会先提交 header/footer draft；一次提交只 push 一个 50 步
+  有界历史快照。首页/偶数变体 M3 至少可读、可渲染；若存在且可编辑，
+  与默认 story 使用同一 splice/round-trip 路径。
+
+## MoWrite 显式分页符与自动分页边界
+
+M3 把“用户插入/可删除的显式分页符”与“pagelayout 自动分页”严格分开：
+
+1. `collect_page_breaks` 只在正文直接段落（非 table cell）的
+   `paragraph_span` 内扫描真实的 `<w:br w:type="page"/>` 空元素。扫描器
+   按完整属性解析 `w:type="page"`，并忽略不同名的
+   `w:lastRenderedPageBreak`（Word 的渲染缓存，不是用户分页符）。
+2. 每个匹配产生 `MoPageBreak { paragraph_index, anchor_address,
+   ordinal, kind: Explicit }`；`ordinal` 是同一段内第几个显式 break。
+   自动分页只影响 `MoDocPage` 数量和 glyph 坐标，不产生 `MoPageBreak`，
+   因此 UI 不会提供删除自动分页的入口。
+3. `insert_page_break_after(paragraph_index)` 通过
+   `insert_page_break_before_paragraph_close` 在目标段落 `</w:p>` 前插入
+   `<w:r><w:br w:type="page"/></w:r>`，立即重新 load/分页并读回 break
+   数量；app 选中新 break，保存/重开仍是显式 break。
+4. `delete_page_break(paragraph_index, ordinal)` 重新定位该段落内第
+   ordinal 个显式 `<w:br w:type="page"/>` 字节区间并删除，不删除其他 run
+   文本或 run 属性；删除后内容回流，页数/break 数重新计算。app 可选中
+   rail 中的 break 后删除，未选中时删除当前段落末尾的 break。
+5. break 不渲染为可见字符；pagelayout 在 break 后另起一页。M2 表格/
+   图片/段落编辑共用同一 splice 与重新 load 路径；分页符在正文段落中插入，
+   不改表格 XML，因此不切断既有表格行 pagination。
+
+## MoWrite 单节 sectPr 写回与多节保留
+
+页面设置读取 final body `w:sectPr` 对应的 `SectionProps`：
+
+- page width/height 由 pt 读入，A4（595.3×841.9 pt，对应 11906×16838
+  twip）与 Letter（612×792 pt，12240×15840 twip）在容差内识别，
+  其他尺寸为 `Custom`；宽高关系决定 Portrait/Landscape。
+- 四边 margin 与 header/footer distance 从 pt 暴露到 `MoPageSetup`。
+  `pages`/`w:pgSz`/`w:pgMar` 的 twip 值只在 engine 内以
+  `pt_to_twips` 安全换算（0.5 pt 容差/合法范围校验），app 不接触 twip
+  或 XML。
+- `annotated.result().sections.length()` > 1 时 `multi_section=true`、
+  `section_count` 为真实节数、`editable=false`。UI 显示多节只读诊断，
+  不静默只改第一节；保存仍是源字节，所有原 `w:sectPr` 保留。
+- 只有单节且存在可直接写回的 final body `w:sectPr` 时
+  `set_page_setup` 才执行：`patch_page_setup_bytes` 只更新该 sectPr 的
+  `w:pgSz`（`w:w`/`w:h`/`w:orient`）与 `w:pgMar`
+  （top/right/bottom/left/header/footer），其他子元素（columns、docGrid、
+  header/footer refs、unknown children）和其余 package 字节原样保留。
+  写回后立即 `MoDoc::load` 校验尺寸、方向、margin、header/footer
+  全部读回一致；非法值/无 sectPr/多节明确拒绝或 disabled。
+- app 的 paper/orientation 按钮和 pt 输入先更新 draft，应用时校验并对
+  非法数字显示可读错误；一次应用只形成一个 undo 快照，保存/重开后
+  DTO 数值逐项一致。页面设置修改立即重新分页，PDF 页尺寸随 `w:pgSz`
+  变化。
+
+## MoWrite PDF furniture 验证
+
+`MoDoc::export_pdf` 的 native seam 继续是
+`save() bytes → pagelayout render_docx → pagelayout.pdf.render_pdf`。
+M3 fixture/证据用 `tools/mowrite_m3_pdf_export/` 先 load、save、reopen，
+再从重开的 `MoDoc` 导出，确保 PDF 使用持久化后的 header/footer、break、
+table 与 media 状态：
+
+- 默认 A4 portrait 输出 `docs/evidence/mowrite-m3.pdf`。`pdfinfo` 为
+  3 页、595.3×841.9 pts；`pdftotext` 每页分别出现
+  `MoOffice 首页机密/首页内部文档`、
+  `MoOffice 偶数页机密/偶数页内部文档`、`MoOffice 机密/内部文档`，
+  proof titlePage/evenAndOdd/default 规则。
+- `pdfimages -list` 在第 3 页列出真实 240×135 PNG（带 smask）与
+  240×135 JPEG；`pdftoppm` 第 2/3 页 PNG 的像素检查确认表格边框与
+  图片原始橙/蓝/绿色不是占位色块，header/footer 带独立墨迹区域。
+- 同一工具再从重开文档应用 `Letter Landscape` + 54 pt margins +
+  24 pt header/footer，导出
+  `docs/evidence/mowrite-m3-letter-landscape.pdf`；`pdfinfo` 为
+  792×612 pts，`pdftotext` 仍按页包含正确 furniture，证明页面设置写回
+  与 PDF 页尺寸/reflow 一致。
+- 若某页 furniture 缺失，fixture builder 在生成时逐页断言文本存在并
+  以 `BuildFailed` 报告具体页/变体；证据工具若 layout/PDF 失败会打印
+  可读错误且不写半截 PDF。wasm-gc 仍使用同形 `docx_stub`，PDF 明确
+  native-only。
 
 ## MoSheet DTO、范围选择与虚拟网格
 
@@ -1032,14 +1189,18 @@ MoSheet 状态。
   public DTO/API 形状相同，demo 提供预览。
 - stub 的 `load`/`save`/`set_cell`/`replace_paragraph_text` /
   `replace_run_text`/`format_run`/`set_paragraph_alignment` /
-  `insert_paragraph_after`/`delete_paragraph`/`export_pdf` 明确返回
+  `insert_paragraph_after`/`delete_paragraph`/`edit_header_footer`/
+  `insert_page_break_after`/`delete_page_break`/`set_page_setup`/
+  `export_pdf` 明确返回
   native-only 错误；不假装 I/O 或 PDF 成功。`xlsx_stub` 同步 M2 的
   `MoNumberFormat`/`MoCalcError`/`MoUsedRange`/`MoRecalcInfo` 形状、
   数字格式与工作表预览命令，但 `recalculate_all` 不求值真实公式，
   `load`/`save` 仍报 native-only。`docx_stub` 同步 M2 的
   `MoDocTable`/`MoDocTableCell`/`MoDocImageItem`/`MoDocTableItem`/
-  `MoDocPdfResult` 与 `MoDocPageItem::Table` 形状、分页文本预览和
-  `replace_cell_run_text`/`format_cell_run` 命令，但 `pdf_available()`
+  `MoDocPdfResult`、M3 `MoHeaderFooter`/`MoPageSetup`/`MoPageBreak`
+  与 `MoDocPageItem::Table` 形状、分页文本预览和
+  `replace_cell_run_text`/`format_cell_run`/header-footer/break/setup
+  命令，但 `pdf_available()`
   返回 false，`export_pdf` 返回 `NativeOnly("PDF 导出仅 native...")`，
   `load`/`save` 与 cell 编辑仍报 native-only。
 - web scaffold 因此继续 `moon check --target wasm-gc` 编译，但 Web 不具备
@@ -1070,15 +1231,43 @@ bytes 但显示诊断，不渲染假图。所有这些降级在 UI/README 可见
 
 - `core/` 将承载跨应用 session、共享命令总线、undo/redo 与 autosave；当前
   MoSlide/MoSheet/MoWrite 三套字节快照历史是以后接入该层的临时实现。
-- MoWrite 后续可在同一 adapter boundary 中增加跨 run 范围替换、表格行列/
-  合并/列宽编辑、页眉页脚、更多 run 属性写回与更精细的 OOXML fidelity；
-  M2 只承诺 fixture 覆盖的 3×3 表格、PNG/JPEG 只读图片与全篇 PDF。
+- MoWrite M3 已在同一 adapter boundary 中交付页眉页脚、显式分页符与单节页面
+  设置；后续可增加跨 run 范围替换、表格行列/合并/列宽编辑、首页/奇偶变体纯
+  文本编辑、更多 run 属性写回与更精细的 OOXML fidelity。M3 只承诺 fixture
+  覆盖的默认变体纯文本编辑、显式 `w:br` 分页符、单节 `w:sectPr` 写回、
+  3×3 表格、PNG/JPEG 只读图片与全篇 PDF。
 - MoSlide 后续可在同一 OPC chart/media 边界增加 chartEx/3D 图表、样式保留、
   动画播放/时间线和更多 raster 格式；M3 的 `pagelayout` 只用于 native PDF，
   MoSheet 保持自绘虚拟网格。
 - 单一 MoUI 壳保持平台无关；平台差异只在 entrypoint 与文件 I/O 回调。
 
 ## English Summary
+
+MoWrite M3 keeps `engines/docx` as the only package importing
+docx2html/pagelayout. It exposes `MoHeaderFooter`, `MoPageSetup`, and
+`MoPageBreak`, plus app/editor commands for the M3 workflows. The reader maps
+the final section's default/first/even header/footer references to real
+`word/headerN.xml` / `word/footerN.xml` parts, distinguishes a missing story
+(`present=false`) from a present empty one, converts each story into paragraph
+text while retaining paragraph count, and exposes corrupt stories as readable
+diagnostics while still rendering the body. `render_docx` furniture is carried
+into the per-page DTO and painted with the body; first/even/default selection
+follows titlePage/evenAndOdd. Default header/footer text editing splices only
+the target story paragraph's `w:t` nodes, preserving other paragraphs, first-run
+formatting, media, tables, relationships, and unknown parts. Page breaks are
+detected only from explicit `<w:br w:type="page"/>` (not
+`w:lastRenderedPageBreak`), can be inserted after a paragraph or deleted by
+paragraph/ordinal, and survive save/reopen. `set_page_setup` patches only the
+final `w:sectPr` `w:pgSz`/`w:pgMar`; A4/Letter, orientation, margins, and
+header/footer distances round-trip, while multi-section documents report
+`multi_section=true`, disable the UI, and preserve every sectPr. All edits use
+50-step undo. Native PDF evidence after load/save/reopen reports 3 A4 pages,
+first/even/default furniture text on pages 1/2/3, a real PNG/JPEG on page 3,
+and a second Letter-landscape export at 792x612 pts with the same furniture.
+Known limits are plain-text default header/footer editing only (first/even are
+read/render parity), no footnotes/endnotes, columns, multi-section editing,
+rich header/footer fields, or creating missing stories, explicit-break-only
+detection, and native-only DOCX/PDF under wasm-gc.
 
 MoSlide M3 keeps `engines/pptx` as the only package importing `@pptx`,
 `@chart`, `@notes`, or `pagelayout`. A chart is resolved from the owning
@@ -1174,4 +1363,4 @@ while the wasm-gc stub reports native-only. Known limits are no row/column/
 merge/width edits, read-only merged-cell geometry, no image insertion/
 replacement/crop/floating placement, PNG/JPEG only, and no full DOCX/PDF
 fidelity claim. MoSlide M0/M1/M2/M3, MoSheet M0/M1/M2/M3, and MoWrite M0/M1/M2
-remain regression-covered by the 179-test eight-package native gate.
+remain regression-covered by the 189-test eight-package native gate.

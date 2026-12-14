@@ -77,6 +77,415 @@ fn find_close_tag(
 }
 
 ///|
+fn is_xml_space_byte(byte : Byte) -> Bool {
+  byte is (b' ' | b'\t' | b'\r' | b'\n')
+}
+
+///|
+fn only_xml_space(data : BytesView, start : Int32, end : Int32) -> Bool {
+  let mut cursor = start.clamp(min=0, max=data.length())
+  let bounded_end = end.clamp(min=cursor, max=data.length())
+  while cursor < bounded_end {
+    if !is_xml_space_byte(data.at(cursor)) {
+      return false
+    }
+    cursor = cursor + 1
+  }
+  true
+}
+
+///|
+/// The final direct body-level `w:sectPr`, identified by proving that only
+/// whitespace remains between its closing tag and `</w:body>`. A
+/// paragraph-level sectPr always has `</w:p>` or other body markup after it,
+/// so it can never be selected accidentally.
+fn find_final_body_section(data : BytesView) -> (XmlTagSpan, Int32)? {
+  let body = match find_open_tag(data, "w:body", 0, data.length()) {
+    Some(value) => value
+    None => return None
+  }
+  let body_close = match
+    find_close_tag(data, "w:body", body.end, data.length()) {
+    Some(value) => value
+    None => return None
+  }
+  let mut cursor = body.end
+  let mut found : (XmlTagSpan, Int32)? = None
+  while cursor < body_close {
+    let open = match find_open_tag(data, "w:sectPr", cursor, body_close) {
+      Some(value) => value
+      None => break
+    }
+    let close = match find_close_tag(data, "w:sectPr", open.end, body_close) {
+      Some(value) => value
+      None => break
+    }
+    let close_end = close + "</w:sectPr>".length()
+    if only_xml_space(data, close_end, body_close) {
+      found = Some((open, close))
+      break
+    }
+    cursor = close_end
+  }
+  found
+}
+
+///|
+fn has_final_body_section(data : BytesView) -> Bool {
+  match find_final_body_section(data) {
+    Some(_) => true
+    None => false
+  }
+}
+
+///|
+fn xml_text_escape(text : String) -> String {
+  let builder = StringBuilder()
+  for char in text {
+    match char {
+      '&' => builder.write_string("&amp;")
+      '<' => builder.write_string("&lt;")
+      '>' => builder.write_string("&gt;")
+      _ => builder.write_char(char)
+    }
+  }
+  builder.to_string()
+}
+
+///|
+/// Byte ranges of explicit `<w:br w:type="page"/>` elements inside a node.
+/// `w:lastRenderedPageBreak` is a differently named element and is never
+/// returned here.
+fn explicit_page_break_spans(
+  data : BytesView,
+  start : Int32,
+  end : Int32,
+) -> Array[(Int32, Int32)] {
+  let spans : Array[(Int32, Int32)] = []
+  let mut cursor = start
+  while cursor < end {
+    let open = match find_open_tag(data, "w:br", cursor, end) {
+      Some(value) => value
+      None => break
+    }
+    let is_page = match
+      find_bytes(data, "w:type=\"page\"", open.start, open.end) {
+      Some(_) => true
+      None =>
+        match find_bytes(data, "w:type='page'", open.start, open.end) {
+          Some(_) => true
+          None => false
+        }
+    }
+    if is_page {
+      spans.push((open.start, open.end))
+    }
+    cursor = open.end
+  }
+  spans
+}
+
+///|
+fn page_break_count_in_span(
+  data : BytesView,
+  start : Int32,
+  end : Int32,
+) -> Int32 {
+  explicit_page_break_spans(data, start, end).length()
+}
+
+///|
+fn text_node_spans(
+  data : BytesView,
+  start : Int32,
+  end : Int32,
+) -> Array[XmlTagSpan] {
+  let spans : Array[XmlTagSpan] = []
+  let mut cursor = start
+  while cursor < end {
+    let open = match find_open_tag(data, "w:t", cursor, end) {
+      Some(value) => value
+      None => break
+    }
+    spans.push(open)
+    cursor = open.end
+  }
+  spans
+}
+
+///|
+fn replace_text_node(
+  plan : @splice.SplicePlan,
+  part : String,
+  data : BytesView,
+  tag : XmlTagSpan,
+  text : String,
+) -> Unit raise MoDocxError {
+  if tag.self_closing {
+    let replacement = "<w:t xml:space=\"preserve\">" +
+      xml_text_escape(text) +
+      "</w:t>"
+    add_xml_edit(plan, part, tag.start, tag.end, replacement)
+  } else {
+    let close = match find_close_tag(data, "w:t", tag.end, data.length()) {
+      Some(value) => value
+      None => raise EditFailed("w:t is missing its closing tag")
+    }
+    add_xml_edit(plan, part, tag.end, close, xml_text_escape(text))
+  }
+}
+
+///|
+fn insert_page_break_before_paragraph_close(
+  part : String,
+  paragraph : @docx.NodeSpan,
+) -> @splice.SplicePlan raise MoDocxError {
+  let close = match paragraph.close_tag_start() {
+    Some(value) => value
+    None =>
+      raise Unsupported("self-closing paragraphs cannot receive a page break")
+  }
+  let plan = @splice.SplicePlan::new()
+  add_xml_edit(plan, part, close, close, "<w:r><w:br w:type=\"page\"/></w:r>")
+  plan
+}
+
+///|
+fn remove_nth_page_break(
+  data : BytesView,
+  part : String,
+  paragraph : @docx.NodeSpan,
+  ordinal : Int32,
+) -> @splice.SplicePlan raise MoDocxError {
+  if ordinal < 0 {
+    raise EditFailed("page break ordinal cannot be negative")
+  }
+  let end = paragraph.byte_end()
+  let spans = explicit_page_break_spans(data, paragraph.byte_start(), end)
+  let (start, tag_end) = match spans.get(ordinal.to_int()) {
+    Some(value) => value
+    None =>
+      raise EditFailed(
+        "paragraph has no explicit page break at ordinal \{ordinal}",
+      )
+  }
+  let plan = @splice.SplicePlan::new()
+  add_xml_edit(plan, part, start, tag_end, "")
+  plan
+}
+
+///|
+fn first_tag_start(
+  data : BytesView,
+  names : Array[String],
+  start : Int32,
+  end : Int32,
+) -> Int32? {
+  let mut best : Int32? = None
+  for name in names {
+    match find_open_tag(data, name, start, end) {
+      Some(tag) =>
+        match best {
+          Some(current) => if tag.start < current { best = Some(tag.start) }
+          None => best = Some(tag.start)
+        }
+      None => ()
+    }
+  }
+  best
+}
+
+///|
+fn patch_page_size(
+  plan : @splice.SplicePlan,
+  part : String,
+  data : BytesView,
+  sect_content_start : Int32,
+  sect_close : Int32,
+  width_twips : String,
+  height_twips : String,
+  orient : String?,
+) -> Unit raise MoDocxError {
+  match find_open_tag(data, "w:pgSz", sect_content_start, sect_close) {
+    Some(tag) => {
+      patch_attribute_value(plan, part, data, tag, "w:w", width_twips, "")
+      patch_attribute_value(plan, part, data, tag, "w:h", height_twips, "")
+      match orient {
+        Some(value) =>
+          patch_attribute_value(plan, part, data, tag, "w:orient", value, "")
+        None =>
+          if find_bytes(data, "w:orient=\"", tag.start, tag.end) is Some(_) {
+            patch_attribute_value(
+              plan, part, data, tag, "w:orient", "portrait", "",
+            )
+          }
+      }
+    }
+    None => {
+      let insertion = match
+        first_tag_start(
+          data,
+          [
+            "w:pgMar", "w:paperSrc", "w:pgBorders", "w:lnNumType", "w:pgNumType",
+            "w:cols", "w:formProt", "w:vAlign", "w:noEndnote", "w:titlePg", "w:textDirection",
+            "w:bidi", "w:rtlGutter", "w:docGrid", "w:printerSettings", "w:sectPrChange",
+          ],
+          sect_content_start,
+          sect_close,
+        ) {
+        Some(value) => value
+        None => sect_close
+      }
+      add_xml_edit(
+        plan,
+        part,
+        insertion,
+        insertion,
+        "<w:pgSz w:w=\"" +
+        width_twips +
+        "\" w:h=\"" +
+        height_twips +
+        "\"" +
+        (match orient {
+          Some(value) => " w:orient=\"" + value + "\""
+          None => ""
+        }) +
+        "/>",
+      )
+    }
+  }
+}
+
+///|
+fn patch_page_margins(
+  plan : @splice.SplicePlan,
+  part : String,
+  data : BytesView,
+  sect_content_start : Int32,
+  sect_close : Int32,
+  top : String,
+  right : String,
+  bottom : String,
+  left : String,
+  header : String,
+  footer : String,
+) -> Unit raise MoDocxError {
+  match find_open_tag(data, "w:pgMar", sect_content_start, sect_close) {
+    Some(tag) => {
+      patch_attribute_value(plan, part, data, tag, "w:top", top, "")
+      patch_attribute_value(plan, part, data, tag, "w:right", right, "")
+      patch_attribute_value(plan, part, data, tag, "w:bottom", bottom, "")
+      patch_attribute_value(plan, part, data, tag, "w:left", left, "")
+      patch_attribute_value(plan, part, data, tag, "w:header", header, "")
+      patch_attribute_value(plan, part, data, tag, "w:footer", footer, "")
+    }
+    None => {
+      let insertion = match
+        first_tag_start(
+          data,
+          [
+            "w:paperSrc", "w:pgBorders", "w:lnNumType", "w:pgNumType", "w:cols",
+            "w:formProt", "w:vAlign", "w:noEndnote", "w:titlePg", "w:textDirection",
+            "w:bidi", "w:rtlGutter", "w:docGrid", "w:printerSettings", "w:sectPrChange",
+          ],
+          sect_content_start,
+          sect_close,
+        ) {
+        Some(value) => value
+        None => sect_close
+      }
+      add_xml_edit(
+        plan,
+        part,
+        insertion,
+        insertion,
+        "<w:pgMar w:top=\"" +
+        top +
+        "\" w:right=\"" +
+        right +
+        "\" w:bottom=\"" +
+        bottom +
+        "\" w:left=\"" +
+        left +
+        "\" w:header=\"" +
+        header +
+        "\" w:footer=\"" +
+        footer +
+        "\"/>",
+      )
+    }
+  }
+}
+
+///|
+fn pt_to_twips(value : Double, label : String) -> String raise MoDocxError {
+  if !value.is_finite() {
+    raise Unsupported(label + " 不是有限数值")
+  }
+  let twips = (value * 20.0).round()
+  if twips < 0.0 {
+    raise Unsupported(label + " 不能为负数")
+  }
+  if twips > 1_000_000.0 {
+    raise Unsupported(label + " 超出 DOCX twip 安全范围")
+  }
+  twips.to_int().to_string()
+}
+
+///|
+fn patch_page_setup_bytes(
+  data : BytesView,
+  part : String,
+  width_pt : Double,
+  height_pt : Double,
+  landscape : Bool,
+  margin_top_pt : Double,
+  margin_right_pt : Double,
+  margin_bottom_pt : Double,
+  margin_left_pt : Double,
+  header_pt : Double,
+  footer_pt : Double,
+) -> @splice.SplicePlan raise MoDocxError {
+  let (sect, close) = match find_final_body_section(data) {
+    Some(value) => value
+    None => raise Unsupported("文档没有可更新的正文 w:sectPr")
+  }
+  let content_start = match sect.self_closing {
+    true =>
+      raise Unsupported(
+        "正文 w:sectPr 是自闭合元素，无法写入页面设置",
+      )
+    false => sect.end
+  }
+  let width_twips = pt_to_twips(width_pt, "页宽")
+  let height_twips = pt_to_twips(height_pt, "页高")
+  let top = pt_to_twips(margin_top_pt, "上边距")
+  let right = pt_to_twips(margin_right_pt, "右边距")
+  let bottom = pt_to_twips(margin_bottom_pt, "下边距")
+  let left = pt_to_twips(margin_left_pt, "左边距")
+  let header = pt_to_twips(header_pt, "页眉距离")
+  let footer = pt_to_twips(footer_pt, "页脚距离")
+  let plan = @splice.SplicePlan::new()
+  patch_page_size(
+    plan,
+    part,
+    data,
+    content_start,
+    close,
+    width_twips,
+    height_twips,
+    match landscape {
+      true => Some("landscape")
+      false => None
+    },
+  )
+  patch_page_margins(
+    plan, part, data, content_start, close, top, right, bottom, left, header, footer,
+  )
+  plan
+}
+
+///|
 fn add_xml_edit(
   plan : @splice.SplicePlan,
   part : String,
@@ -280,6 +689,17 @@ fn main_story_bytes(
     None => raise EditFailed("main story part '\{part}' is missing")
   }
   (part, data)
+}
+
+///|
+fn archive_part_bytes(
+  source_bytes : FixedArray[Byte],
+  part : String,
+) -> BytesView? {
+  let archive = @zip.read_all(bytes_view(source_bytes)) catch {
+    _ => return None
+  }
+  archive.get(part)
 }
 
 ///|

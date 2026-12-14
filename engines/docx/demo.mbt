@@ -135,8 +135,8 @@ fn inject_real_page_breaks(
 }
 
 ///|
-pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError {
-  let paragraphs : Array[@document.DocumentElement] = [
+fn demo_content() -> Array[@document.DocumentElement] {
+  [
     @docx2html.paragraph(
       [
         @docx2html.run(
@@ -243,6 +243,11 @@ pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError {
     ]),
     demo_table(),
   ]
+}
+
+///|
+pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError {
+  let paragraphs = demo_content()
   let initial = @docx2html.write_docx(paragraphs) catch {
     error => raise BuildFailed(@debug.to_string(error))
   }
@@ -259,6 +264,164 @@ pub fn demo_bytes() -> FixedArray[Byte] raise MoDocxError {
 }
 
 ///|
+fn demo_hf_paragraph(text : String) -> @document.DocumentElement {
+  @docx2html.paragraph([
+    @docx2html.run(
+      [@docx2html.text(text)],
+      properties=@document.run_properties(is_bold=false),
+    ),
+  ])
+}
+
+///|
+fn apply_m3_page_setup(
+  bytes : FixedArray[Byte],
+) -> FixedArray[Byte] raise MoDocxError {
+  let archive = @zip.read_all(Bytes::from_array(bytes[:]).exact_view()) catch {
+    error => raise BuildFailed("fixture zip read failed: " + error.to_string())
+  }
+  let data = match archive.get("word/document.xml") {
+    Some(value) => value
+    None => raise BuildFailed("fixture word/document.xml is missing")
+  }
+  let plan = patch_page_setup_bytes(
+    data, "word/document.xml", 595.3, 841.9, false, 72.0, 54.0, 63.0, 81.0, 30.0,
+    27.0,
+  )
+  let spliced = @splice.splice_docx(Bytes::from_array(bytes[:]), plan) catch {
+    error =>
+      raise BuildFailed(
+        "fixture page setup splice failed: " + @debug.to_string(error),
+      )
+  }
+  spliced.to_fixedarray()
+}
+
+///|
+fn page_contains_text(page : @pagelayout.Page, text : String) -> Bool {
+  let builder = StringBuilder()
+  for item in page.items {
+    match item {
+      @pagelayout.PageItem::Text(run) => builder.write_string(run.text)
+      _ => ()
+    }
+  }
+  builder.to_string().contains(text)
+}
+
+///|
+fn expected_m3_header(page_number : Int32) -> String {
+  if page_number == 1 {
+    "MoOffice 首页机密"
+  } else if page_number % 2 == 0 {
+    "MoOffice 偶数页机密"
+  } else {
+    "MoOffice 机密"
+  }
+}
+
+///|
+fn expected_m3_footer(page_number : Int32) -> String {
+  if page_number == 1 {
+    "首页内部文档"
+  } else if page_number % 2 == 0 {
+    "偶数页内部文档"
+  } else {
+    "内部文档"
+  }
+}
+
+///|
+/// M3 fixture: default/first/even headers and footers, real page breaks,
+/// A4 portrait, asymmetric margins, the M2 3x3 CJK table and PNG/JPEG media.
+pub fn demo_m3_bytes() -> FixedArray[Byte] raise MoDocxError {
+  let headers = [
+    @docx2html.header_footer_spec(variant="default", [
+      demo_hf_paragraph("MoOffice 机密"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="first", [
+      demo_hf_paragraph("MoOffice 首页机密"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="even", [
+      demo_hf_paragraph("MoOffice 偶数页机密"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+  ]
+  let footers = [
+    @docx2html.header_footer_spec(variant="default", [
+      demo_hf_paragraph("内部文档"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="first", [
+      demo_hf_paragraph("首页内部文档"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="even", [
+      demo_hf_paragraph("偶数页内部文档"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+  ]
+  let initial = @docx2html.write_docx_with_annotations(
+    demo_content(),
+    headers~,
+    footers~,
+  ) catch {
+    error => raise BuildFailed(@debug.to_string(error))
+  }
+  let bytes = apply_m3_page_setup(
+    inject_real_page_breaks(initial.to_fixedarray()),
+  )
+  let rendered = @pagelayout_docx.render_docx(Bytes::from_array(bytes[:])) catch {
+    error => raise RenderFailed(@debug.to_string(error))
+  }
+  if rendered.pages.length() < 3 {
+    raise BuildFailed(
+      "M3 fixture must paginate to at least three pages, got \{rendered.pages.length()}",
+    )
+  }
+  for page_index, page in rendered.pages {
+    let page_number = page_index + 1
+    if !page_contains_text(page, expected_m3_header(page_number)) {
+      raise BuildFailed(
+        "M3 fixture page \{page_number} is missing header \{expected_m3_header(page_number)}",
+      )
+    }
+    if !page_contains_text(page, expected_m3_footer(page_number)) {
+      raise BuildFailed(
+        "M3 fixture page \{page_number} is missing footer \{expected_m3_footer(page_number)}",
+      )
+    }
+  }
+  let doc = MoDoc::load(bytes)
+  if doc.page_break_count() != 2 {
+    raise BuildFailed(
+      "M3 fixture must carry exactly two explicit page breaks, got \{doc.page_break_count()}",
+    )
+  }
+  let setup = doc.page_setup()
+  if setup.paper != A4 || setup.orientation != Portrait {
+    raise BuildFailed("M3 fixture page setup must read back as A4 portrait")
+  }
+  if doc.furniture_degraded() {
+    raise BuildFailed("M3 fixture furniture must not be degraded")
+  }
+  bytes
+}
+
+///|
 pub fn MoDoc::demo() -> MoDoc raise MoDocxError {
   MoDoc::load(demo_bytes())
+}
+
+///|
+pub fn MoDoc::demo_m3() -> MoDoc raise MoDocxError {
+  MoDoc::load(demo_m3_bytes())
 }

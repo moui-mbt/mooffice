@@ -129,7 +129,28 @@ pub fn MoDoc::demo() -> MoDoc {
     unsupported_data: [
       "wasm-gc 预览：DOCX I/O、表格编辑、PDF 导出与实际 pagelayout 分页均需要 native 构建。",
     ],
+    header_footer_data: [
+      MoHeaderFooter::empty(Header, Default),
+      MoHeaderFooter::empty(Header, First),
+      MoHeaderFooter::empty(Header, Even),
+      MoHeaderFooter::empty(Footer, Default),
+      MoHeaderFooter::empty(Footer, First),
+      MoHeaderFooter::empty(Footer, Even),
+    ],
+    page_setup_data: MoPageSetup::default(),
+    page_breaks_data: [],
+    furniture_degraded: false,
   }
+}
+
+///|
+pub fn MoDoc::demo_m3() -> MoDoc {
+  MoDoc::demo()
+}
+
+///|
+pub fn demo_m3_bytes() -> FixedArray[Byte] raise MoDocxError {
+  MoDoc::demo_m3().save()
 }
 
 ///|

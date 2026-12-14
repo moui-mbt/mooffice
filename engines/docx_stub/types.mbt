@@ -349,11 +349,193 @@ pub(all) struct MoDocPage {
 }
 
 ///|
+#derive(Eq, Debug)
+pub(all) enum MoHeaderFooterKind {
+  Header
+  Footer
+}
+
+///|
+pub fn MoHeaderFooterKind::label(self : MoHeaderFooterKind) -> String {
+  match self {
+    Header => "页眉"
+    Footer => "页脚"
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoHeaderFooterVariant {
+  Default
+  First
+  Even
+}
+
+///|
+pub fn MoHeaderFooterVariant::label(self : MoHeaderFooterVariant) -> String {
+  match self {
+    Default => "默认"
+    First => "首页"
+    Even => "偶数页"
+  }
+}
+
+///|
+pub fn MoHeaderFooterVariant::ooxml(self : MoHeaderFooterVariant) -> String {
+  match self {
+    Default => "default"
+    First => "first"
+    Even => "even"
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoHeaderFooter {
+  kind : MoHeaderFooterKind
+  variant : MoHeaderFooterVariant
+  paragraphs : Array[String]
+  present : Bool
+  diagnostic : String?
+}
+
+///|
+pub fn MoHeaderFooter::plain_text(self : MoHeaderFooter) -> String {
+  let builder = StringBuilder()
+  for index, paragraph in self.paragraphs {
+    if index > 0 {
+      builder.write_string("\n")
+    }
+    builder.write_string(paragraph)
+  }
+  builder.to_string()
+}
+
+///|
+pub fn MoHeaderFooter::empty(
+  kind : MoHeaderFooterKind,
+  variant : MoHeaderFooterVariant,
+) -> MoHeaderFooter {
+  { kind, variant, paragraphs: [], present: false, diagnostic: None, }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoPaper {
+  A4
+  Letter
+  Custom
+}
+
+///|
+pub fn MoPaper::label(self : MoPaper) -> String {
+  match self {
+    A4 => "A4"
+    Letter => "Letter"
+    Custom => "自定义"
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoOrientation {
+  Portrait
+  Landscape
+}
+
+///|
+pub fn MoOrientation::label(self : MoOrientation) -> String {
+  match self {
+    Portrait => "纵向"
+    Landscape => "横向"
+  }
+}
+
+///|
+pub fn MoPaper::size_pt(
+  self : MoPaper,
+  orientation : MoOrientation,
+) -> (Double, Double)? {
+  let (width, height) = match self {
+    A4 => (595.3, 841.9)
+    Letter => (612.0, 792.0)
+    Custom => return None
+  }
+  match orientation {
+    Portrait => Some((width, height))
+    Landscape => Some((height, width))
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoPageSetup {
+  paper : MoPaper
+  orientation : MoOrientation
+  page_width_pt : Double
+  page_height_pt : Double
+  margin_top_pt : Double
+  margin_right_pt : Double
+  margin_bottom_pt : Double
+  margin_left_pt : Double
+  header_pt : Double
+  footer_pt : Double
+  multi_section : Bool
+  section_count : Int32
+  editable : Bool
+  diagnostic : String?
+}
+
+///|
+pub fn MoPageSetup::size_label(self : MoPageSetup) -> String {
+  self.paper.label() + " · " + self.orientation.label()
+}
+
+///|
+pub fn MoPageSetup::default() -> MoPageSetup {
+  {
+    paper: Letter,
+    orientation: Portrait,
+    page_width_pt: 612.0,
+    page_height_pt: 792.0,
+    margin_top_pt: 72.0,
+    margin_right_pt: 72.0,
+    margin_bottom_pt: 72.0,
+    margin_left_pt: 72.0,
+    header_pt: 36.0,
+    footer_pt: 36.0,
+    multi_section: false,
+    section_count: 1,
+    editable: false,
+    diagnostic: Some("没有可写回的正文 w:sectPr"),
+  }
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MoPageBreakKind {
+  Explicit
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) struct MoPageBreak {
+  paragraph_index : Int32
+  anchor_address : String
+  ordinal : Int32
+  kind : MoPageBreakKind
+}
+
+///|
 pub struct MoDoc {
   priv paragraphs_data : Array[MoDocParagraph]
   priv tables_data : Array[MoDocTable]
   priv pages_data : Array[MoDocPage]
   priv unsupported_data : Array[String]
+  priv header_footer_data : Array[MoHeaderFooter]
+  priv page_setup_data : MoPageSetup
+  priv page_breaks_data : Array[MoPageBreak]
+  priv furniture_degraded : Bool
 }
 
 ///|
@@ -466,6 +648,54 @@ pub fn MoDoc::page_at(self : MoDoc, index : Int32) -> MoDocPage? {
   } else {
     Some(self.pages_data[index])
   }
+}
+
+///|
+pub fn MoDoc::header_footers(self : MoDoc) -> Array[MoHeaderFooter] {
+  self.header_footer_data.copy()
+}
+
+///|
+pub fn MoDoc::header_footer(
+  self : MoDoc,
+  kind : MoHeaderFooterKind,
+  variant : MoHeaderFooterVariant,
+) -> MoHeaderFooter? {
+  for story in self.header_footer_data {
+    if story.kind == kind && story.variant == variant {
+      return Some(story)
+    }
+  }
+  None
+}
+
+///|
+pub fn MoDoc::page_setup(self : MoDoc) -> MoPageSetup {
+  self.page_setup_data
+}
+
+///|
+pub fn MoDoc::page_breaks(self : MoDoc) -> Array[MoPageBreak] {
+  self.page_breaks_data.copy()
+}
+
+///|
+pub fn MoDoc::page_break_count(self : MoDoc) -> Int32 {
+  self.page_breaks_data.length()
+}
+
+///|
+pub fn MoDoc::page_break_at(self : MoDoc, index : Int32) -> MoPageBreak? {
+  if index < 0 || index >= self.page_breaks_data.length() {
+    None
+  } else {
+    Some(self.page_breaks_data[index])
+  }
+}
+
+///|
+pub fn MoDoc::furniture_degraded(self : MoDoc) -> Bool {
+  self.furniture_degraded
 }
 
 ///|
