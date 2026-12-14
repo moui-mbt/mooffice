@@ -9,34 +9,16 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3/M4 与
-MoWrite M0/M1/M2/M3 均已合并到 `main`；**MoWrite M4 在当前分支
-`wzzc-dev/mooffice-mowrite-m4` 交付**。
-MoSlide M2 由 PR #5 合并；MoSheet M1 由 PR #6 合并到 `main`，merge commit
-为 `cd1bc2de64b44f58e952de258e07b6ca61803803`；**MoWrite M1 已通过 PR #7
-合并到 `main`**，merge commit 为
-`95a8ea093b12890d7a09af90917ebcec990853de`，不再有活跃的
-`wzzc-dev/mooffice-mowrite-m1` 分支。**MoSheet M2 已通过 PR #8 合并到
-`main`**，merge commit 为
-`df03fae995b28787c2fb36d232f4c6d888009234`，不再有活跃的
-`wzzc-dev/mooffice-sheet-m2` 分支。**MoWrite M2 已通过 PR #9 合并到
-`main`**，merge commit 为
-`6103c919eac7e6664a33f50e5a68084a0f5fe46f`；**MoSlide M3 已通过 PR #10
-合并到 `main`**，merge commit 为
-`1d9842f2126de8ee20461a6f54f887f6d65a5b10`；**MoSheet M3 已通过 PR #11
-合并到 `main`**，merge commit 为
-`5a479bad7391ea39a170b155ed0f153f688a5692`；**MoWrite M3 已通过 PR #12
-合并到 `main`**，merge commit 为
-`bb9e0df85ed00df87f365a4d04c56859bd7c6385`；**MoSlide M4 已通过 PR #13
-合并到 `main`**，merge commit 为
-`ea0d20113da4bfa6303729ff744cec73da9d7575`；**MoSheet M4 已通过 PR #14
-合并到 `main`**，merge commit 为
-`86bde2592346da9e69c868804798ba07fcdc1a55`。当前基线为
-`main@86bde259`。本 PR 的分支 **`wzzc-dev/mooffice-mowrite-m4`** 在单一
-MoUI 壳中交付 **MoWrite M4**：真实 `w:tbl` 表格结构编辑（增删行列、
-列宽/行高、矩形合并/拆分）、单元格底纹/边框/对齐、50 步 undo/redo、
-只 splice 目标表格的保存/重开与 native PDF 回归；
-MoSlide M0/M1/M2/M3/M4、MoSheet M0/M1/M2/M3/M4 与 MoWrite M0/M1/M2/M3
+MoSlide M0-M4、MoSheet M0-M4 与 MoWrite M0-M4 均已合并到 `main`：
+MoWrite M4 由 PR #15 合并到 `8c6da1de4171310c2a698e21734568daff221d99`，
+MoSheet M4 由 PR #14 合并到 `86bde2592346da9e69c868804798ba07fcdc1a55`，
+MoSlide M4 由 PR #13 合并到 `ea0d20113da4bfa6303729ff744cec73da9d7575`，
+MoWrite M3 由 PR #12 合并到 `bb9e0df85ed00df87f365a4d04c56859bd7c6385`。
+当前基线为 `main@8c6da1de`。
+本 PR 的分支 **`wzzc-dev/mooffice-moslide-m5`** 在单一 MoUI 壳中交付
+**MoSlide M5**：从编辑器当前页进入无编辑器全窗口演示，键盘/首尾/黑屏/
+备注/计时控制，按真实 typed timeline 播放 Fade/FlyIn/Wipe/Appear 入场与
+Fade/Push/Wipe 切换；MoSlide M0-M4、MoSheet M0-M4 与 MoWrite M0-M4
 行为保持不变。不带参数启动仍默认 MoSlide。
 
 ```text
@@ -54,16 +36,29 @@ MoSheet M3  已合并（PR #11，5a479bad）：真实 chart 读取/渲染/插入
 MoWrite M3  已合并（PR #12，bb9e0df8）：页眉页脚、显式分页符、单节页面设置、PDF furniture 回归
 MoSlide M4  已合并（PR #13，ea0d2011）：真实 table graphic frame、cell/行列编辑、typed 入场动画、预览、PDF Unsupported
 MoSheet M4  已合并（PR #14，86bde259）：合并单元格、inline list 验证、纯文本批注
-MoWrite M4  当前分支（wzzc-dev/mooffice-mowrite-m4）：真实表格增删行列/合并拆分、列宽行高、底纹边框对齐、splice round-trip、PDF
+MoWrite M4  已合并（PR #15，8c6da1de）：真实表格增删行列/合并拆分、列宽行高、底纹边框对齐、splice round-trip、PDF
+MoSlide M5  当前分支（wzzc-dev/mooffice-moslide-m5）：全窗口演示、typed 入场/切换、键盘/计时/备注/黑屏、native fullscreen、Skia 证据
 ```
-
-MoSheet M4 已在 `86bde259`（PR #14）合并，其合并单元格、数据验证与
-批注证据继续保留；MoWrite M4 的交付分支替换原先的 MoSheet M4 分支。
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
 与 MoWrite 三个工作区之间切换，每个工作区各自保留文档、选择、dirty、保存路径
 与历史；这不是完整的多文档 `DocumentSession` 重构，后续里程碑继续沿用同一壳
 与状态隔离。
+
+![MoSlide M5](docs/images/moslide-m5.png)
+
+上图为真实 offscreen Skia 渲染的 MoSlide M5（2160×1440）：无编辑器
+toolbar/缩略图/检查器/标尺/选择框，只有演示头部、4:3 letterbox 画布、
+真实第 2 页内容、右侧演讲者备注和底部控制提示。截图通过公开
+`Msg`/`update` 进入演示、把真实 clock 推进到 `01:05`、seek 到第 2 页
+Fade/FlyIn/Wipe 同组动画的中段并打开备注；标题处于 500 ms Fade 的
+80% 透明态，正文处于 800 ms FlyIn Right 的 50% 位移/透明态，卡片处于
+700 ms Wipe Up 的 57% 揭示态，After Previous 的 Appear target 尚未出现。
+头部显示 `第 2 / 5 页`、`Step 1/2`、`备注开 · 窗口内演示`；native
+fullscreen 不可用时明确标注窗口内演示，不伪造全屏。原始 JSON 见
+[`docs/evidence/moslide-m5-screenshot-skia.json`](docs/evidence/moslide-m5-screenshot-skia.json)，
+尺寸/SHA-256/OCR/像素检查见
+[`docs/evidence/moslide-m5-screenshot-checks.txt`](docs/evidence/moslide-m5-screenshot-checks.txt)。
 
 ![MoSlide M4](docs/images/moslide-m4.png)
 
@@ -78,6 +73,97 @@ Fade、FlyIn Right、Wipe Up，状态栏显示 `动画预览 2/3 · 100%`。表�
 [`docs/evidence/moslide-m4-screenshot-skia.json`](docs/evidence/moslide-m4-screenshot-skia.json)，
 尺寸/SHA-256/OCR/像素检查见
 [`docs/evidence/moslide-m4-screenshot-checks.txt`](docs/evidence/moslide-m4-screenshot-checks.txt)。
+
+### MoSlide M5
+
+- **MoUI 0.10.7 API spike**：`View::on_key` / `on_keyboard_input` 可收到
+  `ArrowLeft/ArrowRight/ArrowUp/ArrowDown`、Space、PageUp/PageDown、Home/
+  End、Escape、B/N/F 等键并保留 shift/control/alt/meta；演示根视图
+  `focus_trap()`，激活时按键先进入 `presentation_keyboard`，不会落到编辑器
+  文本、删除、撤销或保存快捷键。`@services.TimerSource` +
+  `@core.Subscription::timer/animation_tick` 提供真实 16 ms tick，平台入口
+  使用 `linux_timer_source` / `macos_timer_source` / `windows_timer_source` /
+  `web_timer_source`，用 `Frame.delta_ms` 驱动真实毫秒进度。native 入口同时
+  接入 `@services.WindowControlSource`（`can_toggle_fullscreen` /
+  `set_fullscreen`）；无宿主控制时明确降级为窗口内演示。
+- **DTO-only 状态机**：`editors/moslide/presentation.mbt` 新增
+  `MoPresentationState`（active、start/current slide、current_step/
+  step_count、target/effect、transition kind/direction/progress、
+  elapsed_ms、notes_visible、black_screen、fullscreen_requested、
+  last_tick_ms、diagnostic）与 `MoPresentationCue`。状态只在 app/editor
+  的 paint/UI 层；不进入文档 DTO、undo/redo、dirty、保存或 PDF。
+  `MoAnimation.delay_ms` 与 typed/XML timing 读取已补齐，app/editors 仍不
+  import `@pptx`/`@pagelayout`。
+- **进入与退出**：工具栏“从头播放”“从当前页播放”、状态栏入口与
+  F5/Shift+F5 进入；进入前先提交 pending 文本，但快照/恢复 undo/redo，
+  不产生额外 undo 记录，也不丢已有 redo。Esc 退出回到进入前的页与 shape
+  选区，文档内容、dirty、undo 和编辑选择保持不变。空 deck 显示可读错误
+  并可直接 Esc 退出。
+- **全窗口布局**：演示时隐藏编辑器 toolbar、缩略图、检查器、标尺、光标和
+  8-handle；只显示当前 slide。画布按真实 slide 宽高比 fit 到窗口，剩余
+  区域 letterbox 黑边，不拉伸；文本、图片、表格、合并 cell、chart 和动画
+  target 都复用编辑器同一 DTO renderer 与同一坐标缩放。窗口内有演示头部、
+  页码/计时/step 状态、底部快捷键提示和可选备注面板，它们不覆盖 slide。
+- **键盘**：Space/→/↓/PageDown 前进当前页下一个 step，最后 step 后进入
+  下一页；←/↑/PageUp 回退一个 step，在 step 0 回上一页最后状态；
+  Home/End 首/末页第一状态，Shift+Home/Shift+End 首/末页最后 step；
+  B 黑屏切换、N 备注面板、Esc 退出、F 请求/退出原生全屏（不可用时按钮
+  disabled 并显示原因）。鼠标左右点击可选前进/回退不要求手势。
+- **typed 入场**：`presentation_cues` 从当前 slide 的真实 `MoAnimation`
+  生成 step：On Click 单独成组，With Previous 合并到前一 step 同时出现，
+  After Previous 在本组完成后自动开始；首个 With Previous 仍作为 click
+  step 等待用户。Fade 使用透明度，FlyIn Left/Right/Up/Down 使用方向位移
+  +透明度，Wipe 使用方向裁剪，Appear 按 step 顺序瞬时出现；每个效果至少
+  覆盖 DTO duration，未识别 effect 保留原 XML、演示中瞬时出现并记录
+  diagnostic，不崩溃、不删除时间线。无动画 shape 第一次即显示。
+- **typed 切换**：切页读取新 slide 的真实 `MoTransition`：Fade 交叉淡化，
+  Push 按 Left/Right/Up/Down 平移旧/新两页，Wipe 按方向裁剪进入，无
+  transition/instant 直接切换。duration 由 typed speed 映射
+  Slow=900ms/Medium=600ms/Fast=300ms；缺方向时按 Left 播放并记录诊断。
+  进入演示本身不播放 transition；只有翻页才播放。先完成 slide transition
+  再开放新页第一个 On Click 入场 step，After Previous 由时钟自动推进。
+- **快速连按策略**：过渡中再次前进/回退会立即完成旧过渡并开始确定的新
+  动作；入场动画运行中前进会立即完成当前 cue。任何时刻最多只有一个
+  slide/transition 在画布上，测试断言不会残留两页；行为固定、可复现。
+- **页码/计时/备注**：头部显示当前页/总页数、从进入演示开始的
+  mm:ss/hh:mm:ss elapsed、当前 step/step_count、备注开关与 native
+  fullscreen 可用性；计时来自真实 clock，不伪造自动播放。N 打开右侧备注
+  面板，内容来自当前 slide 的真实 `MoNotes.plain_text()`；无备注显示
+  “本页无备注”，不伪造内容，也不遮挡 slide 主画布。
+- **fullscreen 边界**：Linux/macOS/Windows/Web 入口均传入真实
+  `WindowControlSource`；可请求时进入演示先 `set_fullscreen(true)`，Esc/
+  退出时恢复 `false`。offscreen screenshot 与没有窗口控制的宿主明确显示
+  “窗口内演示”，F 按钮 disabled；README/UI 不把窗口内演示说成原生全屏。
+- **wasm-gc**：app/editor 的 presentation 状态、view、DTO 渲染保持同形；
+  wasm 平台接 `web_timer_source` 与 web window controls，静态 PDF 仍是
+  native-only stub，演示状态不泄漏到 PDF。
+- **测试与证据**：`presentation_test.mbt` 覆盖 cue 顺序/auto、真实毫秒
+  进度、跨页回退、Home/End、快速连按、seek、黑屏/备注/空 deck 和
+  unsupported 诊断；`presentation_renderer_test.mbt` 覆盖 letterbox、
+  mid-cue Fade/FlyIn/Wipe、无 chrome、三种 transition 与延迟 Appear；
+  `app/moslide_m5_test.mbt` 覆盖进入/退出恢复、F5/Shift+F5、快捷键隔离、
+  pending 文本提交不新增 undo、计时、native fullscreen 请求与 PDF 隔离。
+  fixture 的第 2 页有真实
+  On Click Fade + With Previous FlyIn/Wipe + After Previous Appear 与
+  非空备注，第 3 页无备注；截图和像素/OCR/哈希证据见
+  `docs/images/moslide-m5.png` 与 `docs/evidence/moslide-m5-*`。
+- **已知限制**：不实现投影仪多屏/演示者窗口、视频/音频、路径动画、退出/
+  强调/动作触发器、SmartArt 动画、真实 PowerPoint 级缓动或原生文件
+  对话框；动画/切换只覆盖 DTO 中的基础子集，未识别 effect 保留原 XML
+  并显示诊断。无原生 fullscreen 的宿主只做窗口内演示，不伪造“已全屏”。
+- **M5 本地门禁**：
+
+```sh
+export MOUI_SKIA_DISABLE_PREBUILD_SKIA=1
+moon check --deny-warn
+moon check --target wasm-gc --deny-warn
+moon fmt --check
+moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export \
+  -p moui-mbt/mooffice_xlsx -p moui-mbt/mooffice_docx \
+  -p moui-mbt/mooffice/editors/moslide -p moui-mbt/mooffice/editors/mosheet \
+  -p moui-mbt/mooffice/editors/mowrite -p moui-mbt/mooffice/app \
+  --target native
+```
 
 ### MoSlide M4
 
@@ -149,6 +235,9 @@ MOUI_SKIA_STUB_MODE=build moon test \
 `fixtures/mooffice-demo.pptx` 真实 chart part 解析出的 bar 图表（2 categories
 × 2 series），带选中 frame 与 8 个 handle；右侧同时显示可折叠“图表数据”、
 “切换”与“备注”区域，其中切换为 `Fade / Medium / 5s`，备注为真实 2 段。
+这是 MoSlide M3 的历史截图；MoSlide M5 为演示 fixture 将 2 段演讲者备注
+移到第 2 页，并把第 3 页改为空备注以验证“本页无备注”状态，M3 的
+chart/transition/notes 能力本身不变。
 底部状态栏显示图表类型/诊断、切换摘要、备注段数、dirty 与 undo/redo。
 截图由 `tools/screenshot_moslide_m3/` 通过公开 `Msg`/`update` 路径构造，
 渲染器只消费 `MoChart` DTO，不使用占位图。原始 JSON 见
@@ -937,6 +1026,11 @@ platform entrypoint -> app -> editors/moslide -> engines/pptx -> moonbitlang/ppt
   `MoImage` 携带 media bytes、MIME、part 名、像素尺寸、crop 与诊断；
   `MoChart` 携带 kind/title/categories/series/frame/诊断，renderer 不需要
   重新解析 PPTX 或 chart XML。
+- `editors/moslide/presentation.mbt` 只消费 `MoSlide`/`MoAnimation`/
+  `MoTransition`/`MoNotes` DTO，生成 `MoPresentationCue` 与
+  `MoPresentationState`；`renderer.mbt` 的 `draw_presentation` 复用同一
+  slide/shape/table/chart/text/image paint 路径，只改变 fit/letterbox、
+  visibility 与动画进度。presentation 不进入文档、undo、dirty 或 PDF。
 - `engines/pdf_export/` 是唯一 import `pagelayout/pptx` 与 `pagelayout/pdf`
   的 native PDF seam；只接收当前内存 PPTX bytes 并返回 `MoPdfResult`（bytes、
   pages、font substitutions）。layout 与 render 共用一个 `FontRegistry`；
@@ -1156,7 +1250,8 @@ MOUI_SKIA_DISABLE_PREBUILD_SKIA=1 moon test \
   --target native
 ```
 
-native 测试门禁结果为 **256 passed / 0 failed**。MoWrite M4 新增覆盖包括：
+native 测试门禁结果为 **280 passed / 0 failed**（含 MoSlide M5 演示/动画/
+切换覆盖）。MoWrite M4 新增覆盖包括：
 4×4 fixture DTO、grid 宽度/行高/两处 merge/covered 映射、既有底纹/边框/
 对齐与 M2/M3 内容共存；坏表格列数不一致时保留诊断/可渲染文档并拒绝结构
 编辑；增删行列（含穿过竖合并、删除合并 origin 行、删除列收缩跨度）、
@@ -1817,6 +1912,18 @@ full-fidelity XLSX 编辑。
 - PDF 是当前内存演示的静态导出，不支持打印对话框、PDF 编辑或交互；若
   `pagelayout/pptx` 对某类 shape 报 `Unsupported`/`RenderError`，状态栏显示
   上游可读错误，不会把该页或整份文件伪装成导出成功。
+- MoSlide M5 演示只支持 typed Entrance Fade/FlyIn/Wipe/Appear 与
+  Fade/Push/Wipe 切换；路径/音效/视频/触发器/退出/强调动画、SmartArt
+  动画和真实 PowerPoint 级缓动不实现。未知 effect 保留原 XML、演示中按
+  瞬时出现并显示诊断，不删除时间线。
+- M5 的切换时长由 typed speed 映射（Fast/Medium/Slow = 300/600/900 ms），
+  缺方向时按 Left 播放并记录；这不是 PowerPoint 自定义 timing/easing 的
+  完整回放。快速连按固定为“立即完成旧过渡再开始新动作”，任何时候最多
+  一个 transition 可见。
+- 有 `WindowControlSource` 的宿主请求真实 native fullscreen；offscreen
+  截图、无窗口控制或 fullscreen 不可用的宿主只做窗口内无编辑器演示，
+  UI/README 均明确标注，不伪造“已全屏”。演示状态不写文档、不 dirty、
+  不进 undo，也不影响静态 PDF。
 - MoSlide 的 OOXML fidelity 只覆盖 M2 DTO 显式建模的段落/run 字段；break、
   math 等复杂内容不进入可编辑 run 列表，未编辑的 `RunProperties` 由 upstream
   struct update 尽量保留，不声明完整 PowerPoint round-trip。
@@ -1939,7 +2046,7 @@ full-fidelity XLSX 编辑。
 GitHub Actions 在 push/PR 上安装 pinned MoonBit 工具链，设置
 `MOUI_SKIA_DISABLE_PREBUILD_SKIA=1`，依次运行 native `moon check --deny-warn`、
 wasm-gc check、八个 headless 包的 native `moon test`（含
-`moui-mbt/mooffice_pdf_export`，本 PR 为 256 个测试）与
+`moui-mbt/mooffice_pdf_export`，本 PR 为 280 个测试）与
 `moon fmt --check`。工作流沿用 M0/M1 的既有 CI 并扩展测试包；CI 不打开
 原生窗口、不运行 offscreen Skia 截图。Linux runner 会安装
 Wayland/X11/headless window build 依赖；真实
@@ -1948,17 +2055,36 @@ Skia 链接包可能因 runner 而异，因此 headless engine/renderer/app 测�
 
 ## English Summary
 
-MoOffice is a MoonBit office suite built on MoUI. MoSlide M0-M4,
-MoSheet M0-M4, and MoWrite M0-M3 are merged on `main`. MoSheet M4 was merged
-by PR #14 at `86bde2592346da9e69c868804798ba07fcdc1a55`, MoSlide M4 by PR #13
-at `ea0d20113da4bfa6303729ff744cec73da9d7575`, MoWrite M3 by PR #12 at
-`bb9e0df85ed00df87f365a4d04c56859bd7c6385`, and MoSheet M3 by PR #11 at
-`5a479bad7391ea39a170b155ed0f153f688a5692`. The current baseline is
-`main@86bde259`, and the default startup remains MoSlide. The
-`wzzc-dev/mooffice-mowrite-m4` PR delivers **MoWrite M4** in the same shell:
-real DOCX table structure editing (row/column insert/delete, column width,
-row height, rectangular merge/split), cell shading/borders/alignment,
-target-table XML splice save/reopen, and native PDF round-trips.
+MoOffice is a MoonBit office suite built on MoUI. MoSlide M0-M4, MoSheet
+M0-M4, and MoWrite M0-M4 are merged on `main`: MoWrite M4 by PR #15 at
+`8c6da1de4171310c2a698e21734568daff221d99`, MoSheet M4 by PR #14 at
+`86bde2592346da9e69c868804798ba07fcdc1a55`, MoSlide M4 by PR #13 at
+`ea0d20113da4bfa6303729ff744cec73da9d7575`, and MoWrite M3 by PR #12 at
+`bb9e0df85ed00df87f365a4d04c56859bd7c6385`. The current baseline is
+`main@8c6da1de`, and the default startup remains MoSlide. The
+`wzzc-dev/mooffice-moslide-m5` PR delivers **MoSlide M5** in the same shell:
+a DTO-only presentation state machine, full-window chrome-free playback,
+real-clock typed entrance/slide transitions, keyboard/black-screen/notes/
+page/timer controls, native fullscreen with windowed fallback, and Skia
+evidence.
+
+MoSlide M5 consumes only MoOffice slide/animation/transition/notes DTOs.
+On Click, With Previous, and After Previous are grouped into real cues;
+Fade/FlyIn/Wipe/Appear progress is painted from per-target delay/duration on
+16 ms timer ticks, and Fade/Push/Wipe slide changes complete before new-page
+entrance cues start. Entry commits pending text but restores the prior
+undo/redo snapshot, so it adds no undo record; exit restores the original
+slide/shape selection with unchanged bytes, dirty, and history. Presentation
+state never enters PDF, dirty, undo, or OOXML. Space/arrow/PageDown advance,
+reverse keys back through steps and prior pages, Home/End and Shift+Home/End
+jump first/last and first/last-step, B blacks out, N shows real `MoNotes` or
+“本页无备注”, F toggles native fullscreen when available, and Esc exits.
+Rapid input deterministically finishes the old transition/cue before starting
+the next, so no two slides remain after a transition. Known limits are basic
+entrance/transition effects only (no path/audio/video/trigger/exit-emphasis/
+SmartArt or PowerPoint easing), speed-mapped durations, instant fallback plus
+a diagnostic for unsupported effects, and windowed presentation when native
+fullscreen is absent.
 
 `engines/pptx` remains the only package importing `@pptx`, `@chart`, `@notes`,
 or `pagelayout`; `MoChart` carries kind/title/categories/series/frame/
@@ -1974,7 +2100,8 @@ rebuild the chart shape at the same frame/z-order (only one visible chart,
 old part removed when unreferenced), but explicitly reset PowerPoint chart
 styles. PDF export keeps the non-chart deck working and returns a precise
 `Unsupported` graphic-frame error for chart/table decks without writing a
-partial PDF. Animation XML remains non-editable until M4.
+partial PDF. Animation XML is typed and editable since M4, and M5 plays the
+typed timeline in presentation mode.
 
 MoSheet M4 keeps `engines/xlsx` as the only package importing `@mbtexcel` and
 exposes `MoMergedRange`, `MoDataValidation`, and `MoCellComment` beside the
@@ -2006,7 +2133,7 @@ Known limits are non-overlapping rectangular merge only, no nested/cross-sheet
 merge, inline-list validation only (the dependency reads `show_drop_down`
 back as false), and classic plain-text comments only, with no
 replies/threads/rich text/images/author management. MoSlide M0-M4, MoSheet
-M0-M3, and MoWrite M0-M3 remain regression-covered.
+M0-M4, and MoWrite M0-M4 remain regression-covered.
 
 MoSheet M3 keeps `engines/xlsx` as the only package importing `@mbtexcel`,
 `@mbtexcel/inspect`, or upstream `@xlsx` types. `Worksheet::charts()` provides
@@ -2134,7 +2261,7 @@ geometry, table-cell selection and run-level text/format editing with splice
 save/reopen, real embedded PNG/JPEG rendering with byte-for-byte media and
 relationship preservation, and native-only full-document PDF export.
 
-The eight-package native headless gate passes 256/256 tests; native and
+The eight-package native headless gate passes 280/280 tests; native and
 wasm-gc `moon check --deny-warn` and `moon fmt --check` pass. The real
 2160x1440 MoSheet M3 offscreen Skia capture has `renderer=skia`,
 `diagnostics=[]`, and SHA-256
@@ -2171,13 +2298,14 @@ nested/cross-sheet merge, inline-list validation only (with upstream
 `show_drop_down=false` readback), and classic plain-text comments only with no
 replies/threads/rich text/images/author management; MoSlide M3 limits remain
 bar/line/pie, chart rebuild style reset,
-graphic-frame PDF unsupported, and non-editable animation XML; MoWrite M2
+graphic-frame PDF unsupported; M4 added typed, editable entrance animations
+and M5 plays them in presentation; MoWrite M2
 limits remain run-level text formatting, read-only images, PNG/JPEG only, and
 no full DOCX/PDF fidelity; MoWrite M4 limits are no nested-table structural
 editing, non-rectangular/cross-table merge, complex/theme/diagonal borders,
 in-cell charts/formulas/form fields, image insertion/replacement/crop,
 footnotes/endnotes, columns, multi-section editing, rich header/footer fields,
-or exact row-height layout. MoSlide M0-M4, MoSheet M0-M4, and MoWrite M0-M3
-remain regression-covered, and MoWrite M4 is covered by the same 256-test
+or exact row-height layout. MoSlide M0-M4, MoSheet M0-M4, and MoWrite M0-M4
+remain regression-covered, and MoWrite M4 is covered by the same 280-test
 gate. The PR is open for owner review and must not be merged by
 the worker.
