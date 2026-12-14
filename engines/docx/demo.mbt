@@ -77,6 +77,64 @@ fn demo_table() -> @document.DocumentElement {
 }
 
 ///|
+fn demo_m4_table_cell(
+  text : String,
+  bold : Bool,
+  col_span : Int32,
+  row_span : Int32,
+) -> @document.DocumentElement {
+  @docx2html.table_cell(
+    [
+      @docx2html.paragraph([
+        @docx2html.run(
+          [@docx2html.text(text)],
+          properties=@document.run_properties(is_bold=bold),
+        ),
+      ]),
+    ],
+    col_span~,
+    row_span~,
+  )
+}
+
+///|
+/// M4 table: a real 4x4 CJK grid with a pre-existing horizontal merge in the
+/// header and a vertical merge spanning rows 3-4. Grid widths, row heights,
+/// shading, borders, and alignment are applied through the public M4 commands
+/// after generation, so the fixture exercises the same write-back path as the
+/// editor.
+fn demo_m4_table() -> @document.DocumentElement {
+  let rows : Array[@document.DocumentElement] = [
+    @docx2html.table_row(
+      [
+        demo_m4_table_cell("表头：项目与负责人", true, 2, 1),
+        demo_m4_table_cell("阶段", true, 1, 1),
+        demo_m4_table_cell("状态", true, 1, 1),
+      ],
+      is_header=true,
+    ),
+    @docx2html.table_row([
+      demo_m4_table_cell("项目 A", false, 1, 1),
+      demo_m4_table_cell("负责人：张伟", false, 1, 1),
+      demo_m4_table_cell("阶段：评审", false, 1, 1),
+      demo_m4_table_cell("状态：进行中", false, 1, 1),
+    ]),
+    @docx2html.table_row([
+      demo_m4_table_cell("项目 B", false, 1, 1),
+      demo_m4_table_cell("负责人：李娜", false, 1, 1),
+      demo_m4_table_cell("阶段：验收（跨行）", false, 1, 2),
+      demo_m4_table_cell("状态：待审", false, 1, 1),
+    ]),
+    @docx2html.table_row([
+      demo_m4_table_cell("项目 C", false, 1, 1),
+      demo_m4_table_cell("负责人：王强", false, 1, 1),
+      demo_m4_table_cell("状态：完成", false, 1, 1),
+    ]),
+  ]
+  @docx2html.table(rows)
+}
+
+///|
 fn replace_all(text : String, old : String, replacement : String) -> String {
   let builder = StringBuilder()
   let mut remaining = text
@@ -103,6 +161,7 @@ fn replace_all(text : String, old : String, replacement : String) -> String {
 /// `<w:br w:type="page"/>` while preserving the rest of the package.
 fn inject_real_page_breaks(
   bytes : FixedArray[Byte],
+  patch_table~ : Bool = true,
 ) -> FixedArray[Byte] raise MoDocxError {
   let archive = @zip.read_all(Bytes::from_array(bytes[:]).exact_view()) catch {
     error => raise BuildFailed("fixture zip read failed: " + error.to_string())
@@ -121,11 +180,16 @@ fn inject_real_page_breaks(
   if patched == source {
     raise BuildFailed("fixture page break marker was not found")
   }
-  let patched = replace_all(
-    patched, demo_table_auto_properties, demo_table_real_properties,
-  )
-  if patched.find(demo_table_real_properties) is None {
-    raise BuildFailed("fixture table properties were not injected")
+  let patched = if patch_table {
+    let replaced = replace_all(
+      patched, demo_table_auto_properties, demo_table_real_properties,
+    )
+    if replaced.find(demo_table_real_properties) is None {
+      raise BuildFailed("fixture table properties were not injected")
+    }
+    replaced
+  } else {
+    patched
   }
   ignore(archive.replace(part, @utf8.encode(patched).exact_view()))
   let output = @zip.write(archive, preserve=true) catch {
@@ -135,7 +199,9 @@ fn inject_real_page_breaks(
 }
 
 ///|
-fn demo_content() -> Array[@document.DocumentElement] {
+fn demo_content_with_table(
+  table : @document.DocumentElement,
+) -> Array[@document.DocumentElement] {
   [
     @docx2html.paragraph(
       [
@@ -241,8 +307,18 @@ fn demo_content() -> Array[@document.DocumentElement] {
         ),
       ]),
     ]),
-    demo_table(),
+    table,
   ]
+}
+
+///|
+fn demo_content() -> Array[@document.DocumentElement] {
+  demo_content_with_table(demo_table())
+}
+
+///|
+fn demo_m4_content() -> Array[@document.DocumentElement] {
+  demo_content_with_table(demo_m4_table())
 }
 
 ///|
@@ -417,6 +493,205 @@ pub fn demo_m3_bytes() -> FixedArray[Byte] raise MoDocxError {
 }
 
 ///|
+fn apply_m4_table_format(doc : MoDoc) -> MoDoc raise MoDocxError {
+  let table_id = "tbl[1]"
+  let mut doc = doc
+  let widths : Array[Double] = [122.0, 108.0, 122.0, 108.0]
+  for column, width_pt in widths {
+    doc = doc.set_table_column_width(table_id, column, width_pt)
+  }
+  let heights : Array[(Double, MoDocHeightRule)] = [
+    (30.0, AtLeast),
+    (36.0, AtLeast),
+    (40.0, AtLeast),
+    (32.0, AtLeast),
+  ]
+  for row, entry in heights {
+    let (height_pt, rule) = entry
+    doc = doc.set_table_row_height(table_id, row, height_pt, rule)
+  }
+  doc = doc.set_table_cell_shading(
+    table_id,
+    0,
+    0,
+    Some(MoDocColor::new(219, 238, 248)),
+  )
+  doc = doc.set_table_cell_shading(
+    table_id,
+    2,
+    2,
+    Some(MoDocColor::new(255, 241, 181)),
+  )
+  let table = match doc.table_by_id(table_id) {
+    Some(table) => table
+    None => raise BuildFailed("M4 fixture table disappeared during formatting")
+  }
+  let border = MoDocBorder::new(1.0, MoDocColor::new(31, 78, 121))
+  let choice = MoDocBorderChoice::Set(border)
+  for cell in table.cells {
+    if cell.covered {
+      continue
+    }
+    doc = doc.set_table_cell_borders(
+      table_id,
+      cell.row,
+      cell.column,
+      MoDocCellBorderUpdate::all(choice),
+    )
+  }
+  doc = doc.set_table_cell_horizontal_alignment(table_id, 1, 2, Center)
+  doc = doc.set_table_cell_vertical_alignment(table_id, 1, 2, Center)
+  doc = doc.set_table_cell_vertical_alignment(table_id, 2, 2, Center)
+  doc
+}
+
+///|
+/// M4 fixture: M3 headers/footers, page setup, real page breaks, PNG/JPEG
+/// media, and a formatted 4x4 CJK table with existing merges.
+pub fn demo_m4_bytes() -> FixedArray[Byte] raise MoDocxError {
+  let headers = [
+    @docx2html.header_footer_spec(variant="default", [
+      demo_hf_paragraph("MoOffice 机密"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="first", [
+      demo_hf_paragraph("MoOffice 首页机密"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="even", [
+      demo_hf_paragraph("MoOffice 偶数页机密"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+  ]
+  let footers = [
+    @docx2html.header_footer_spec(variant="default", [
+      demo_hf_paragraph("内部文档"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="first", [
+      demo_hf_paragraph("首页内部文档"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+    @docx2html.header_footer_spec(variant="even", [
+      demo_hf_paragraph("偶数页内部文档"),
+    ]) catch {
+      error => raise BuildFailed(@debug.to_string(error))
+    },
+  ]
+  let initial = @docx2html.write_docx_with_annotations(
+    demo_m4_content(),
+    headers~,
+    footers~,
+  ) catch {
+    error => raise BuildFailed(@debug.to_string(error))
+  }
+  let bytes = apply_m3_page_setup(
+    inject_real_page_breaks(initial.to_fixedarray(), patch_table=false),
+  )
+  let formatted = apply_m4_table_format(MoDoc::load(bytes))
+  let bytes = formatted.save()
+  let rendered = @pagelayout_docx.render_docx(Bytes::from_array(bytes[:])) catch {
+    error => raise RenderFailed(@debug.to_string(error))
+  }
+  if rendered.pages.length() < 3 {
+    raise BuildFailed(
+      "M4 fixture must paginate to at least three pages, got \{rendered.pages.length()}",
+    )
+  }
+  for page_index, page in rendered.pages {
+    let page_number = page_index + 1
+    if !page_contains_text(page, expected_m3_header(page_number)) {
+      raise BuildFailed(
+        "M4 fixture page \{page_number} is missing header \{expected_m3_header(page_number)}",
+      )
+    }
+    if !page_contains_text(page, expected_m3_footer(page_number)) {
+      raise BuildFailed(
+        "M4 fixture page \{page_number} is missing footer \{expected_m3_footer(page_number)}",
+      )
+    }
+  }
+  let doc = MoDoc::load(bytes)
+  if doc.page_break_count() != 2 {
+    raise BuildFailed(
+      "M4 fixture must carry exactly two explicit page breaks, got \{doc.page_break_count()}",
+    )
+  }
+  let setup = doc.page_setup()
+  if setup.paper != A4 || setup.orientation != Portrait {
+    raise BuildFailed("M4 fixture page setup must read back as A4 portrait")
+  }
+  if doc.furniture_degraded() {
+    raise BuildFailed("M4 fixture furniture must not be degraded")
+  }
+  let table = match doc.table_by_id("tbl[1]") {
+    Some(value) => value
+    None => raise BuildFailed("M4 fixture table tbl[1] is missing")
+  }
+  if table.rows != 4 || table.columns != 4 {
+    raise BuildFailed(
+      "M4 fixture table must be 4x4, got \{table.rows}x\{table.columns}",
+    )
+  }
+  if table.merged_cell_count < 2 {
+    raise BuildFailed("M4 fixture table must carry existing merged cells")
+  }
+  if !table.editable {
+    raise BuildFailed("M4 fixture table must be editable")
+  }
+  let header_cell = match table.origin_cell_at(0, 0) {
+    Some(value) => value
+    None => raise BuildFailed("M4 fixture header cell is missing")
+  }
+  if header_cell.grid_span != 2 || !header_cell.merged {
+    raise BuildFailed("M4 fixture header cell must keep its gridSpan merge")
+  }
+  if header_cell.shading is None {
+    raise BuildFailed("M4 fixture header cell must keep its shading")
+  }
+  let aligned = match table.origin_cell_at(1, 2) {
+    Some(value) => value
+    None => raise BuildFailed("M4 fixture aligned cell is missing")
+  }
+  if aligned.horizontal_alignment != Center ||
+    aligned.vertical_alignment != Center ||
+    aligned.borders.top is None {
+    raise BuildFailed("M4 fixture aligned/bordered cell lost its formatting")
+  }
+  for column, expected in [122.0, 108.0, 122.0, 108.0] {
+    match table.grid_width_pt(column) {
+      Some(actual) if (actual - expected).abs() <= 0.6 => ()
+      _ =>
+        raise BuildFailed(
+          "M4 fixture column \{column} width does not round-trip",
+        )
+    }
+  }
+  match table.row_height_pt(0) {
+    Some(actual) if (actual - 30.0).abs() <= 0.6 => ()
+    _ => raise BuildFailed("M4 fixture header row height does not round-trip")
+  }
+  let mut image_count = 0
+  for page in doc.pages() {
+    for item in page.items {
+      match item {
+        MoDocPageItem::Image(_) => image_count = image_count + 1
+        _ => ()
+      }
+    }
+  }
+  if image_count < 1 {
+    raise BuildFailed("M4 fixture media must be preserved")
+  }
+  bytes
+}
+
+///|
 pub fn MoDoc::demo() -> MoDoc raise MoDocxError {
   MoDoc::load(demo_bytes())
 }
@@ -424,4 +699,9 @@ pub fn MoDoc::demo() -> MoDoc raise MoDocxError {
 ///|
 pub fn MoDoc::demo_m3() -> MoDoc raise MoDocxError {
   MoDoc::load(demo_m3_bytes())
+}
+
+///|
+pub fn MoDoc::demo_m4() -> MoDoc raise MoDocxError {
+  MoDoc::load(demo_m4_bytes())
 }

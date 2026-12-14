@@ -245,6 +245,9 @@ pub fn hit_test_cell(
     match item {
       @engine.MoDocPageItem::Table(table) =>
         for cell in table.cells {
+          if cell.covered {
+            continue
+          }
           if cell.rect.w_pt <= 0.0 || cell.rect.h_pt <= 0.0 {
             continue
           }
@@ -460,6 +463,9 @@ fn draw_table_cell(
   origin_x : Double,
   origin_y : Double,
 ) -> Unit {
+  if cell.covered {
+    return ()
+  }
   if cell.rect.w_pt <= 0.0 || cell.rect.h_pt <= 0.0 {
     return
   }
@@ -508,6 +514,9 @@ fn draw_selected_cell(
     return ()
   }
   for cell in table.cells {
+    if cell.covered {
+      continue
+    }
     if cell.row != selected.row || cell.column != selected.column {
       continue
     }

@@ -95,6 +95,271 @@ fn only_xml_space(data : BytesView, start : Int32, end : Int32) -> Bool {
 }
 
 ///|
+priv struct XmlToken {
+  start : Int32
+  end : Int32
+  name : String
+  closing : Bool
+  self_closing : Bool
+}
+
+///|
+fn xml_local_name(name : String) -> String {
+  let units = name.code_units()
+  let mut last = -1
+  let mut index = 0
+  while index < units.length() {
+    let ch = units[index].to_int()
+    if ch == ':'.to_int() || ch == '}'.to_int() {
+      last = index
+    }
+    index = index + 1
+  }
+  if last >= 0 {
+    name[last + 1:].to_owned()
+  } else {
+    name
+  }
+}
+
+///|
+fn skip_xml_comment(data : BytesView, cursor : Int32) -> Int32? {
+  match find_bytes(data, "-->", cursor + 4, data.length()) {
+    Some(end) => Some(end + 3)
+    None => None
+  }
+}
+
+///|
+fn next_xml_token(data : BytesView, start : Int32) -> XmlToken? {
+  let mut cursor = start.clamp(min=0, max=data.length())
+  while cursor < data.length() {
+    let byte = data.at(cursor)
+    if byte != b'<' {
+      cursor = cursor + 1
+      continue
+    }
+    if cursor + 3 < data.length() &&
+      data.at(cursor + 1) == b'!' &&
+      data.at(cursor + 2) == b'-' &&
+      data.at(cursor + 3) == b'-' {
+      cursor = match skip_xml_comment(data, cursor) {
+        Some(value) => value
+        None => return None
+      }
+      continue
+    }
+    if cursor + 8 < data.length() &&
+      data.at(cursor + 1) == b'!' &&
+      data.at(cursor + 2) == b'[' {
+      let close = match find_bytes(data, "]]>", cursor + 9, data.length()) {
+        Some(value) => value
+        None => return None
+      }
+      cursor = close + 3
+      continue
+    }
+    if cursor + 1 < data.length() && data.at(cursor + 1) == b'?' {
+      let close = match find_bytes(data, "?>", cursor + 2, data.length()) {
+        Some(value) => value
+        None => return None
+      }
+      cursor = close + 2
+      continue
+    }
+    let mut end = cursor + 1
+    let mut quote : Byte? = None
+    while end < data.length() {
+      let current = data.at(end)
+      match quote {
+        Some(expected) => if current == expected { quote = None }
+        None =>
+          if current == b'"' || current == b'\'' {
+            quote = Some(current)
+          } else if current == b'>' {
+            break
+          }
+      }
+      end = end + 1
+    }
+    if end >= data.length() {
+      return None
+    }
+    let tag_end = end + 1
+    let mut name_start = cursor + 1
+    let closing = data.at(name_start) == b'/'
+    if closing {
+      name_start = name_start + 1
+    }
+    while name_start < end && is_xml_space_byte(data.at(name_start)) {
+      name_start = name_start + 1
+    }
+    let mut name_end = name_start
+    while name_end < end && !is_tag_name_delimiter(data.at(name_end)) {
+      name_end = name_end + 1
+    }
+    let self_closing = !closing && tag_end >= 2 && data.at(tag_end - 2) == b'/'
+    return Some({
+      start: cursor,
+      end: tag_end,
+      name: @utf8.decode(data.clamped_view(start=name_start, end=name_end)) catch {
+        _ => ""
+      },
+      closing,
+      self_closing,
+    })
+  }
+  None
+}
+
+///|
+fn find_body_content_range(data : BytesView) -> (Int32, Int32)? {
+  let mut cursor = 0
+  while cursor < data.length() {
+    let token = match next_xml_token(data, cursor) {
+      Some(value) => value
+      None => return None
+    }
+    if !token.closing && xml_local_name(token.name) == "body" {
+      if token.self_closing {
+        return Some((token.end, token.end))
+      }
+      let close = match find_bytes(data, "</", token.end, data.length()) {
+        Some(value) => value
+        None => return None
+      }
+      let mut scan = close
+      while scan < data.length() {
+        let candidate = match next_xml_token(data, scan) {
+          Some(value) => value
+          None => return None
+        }
+        if candidate.closing && xml_local_name(candidate.name) == "body" {
+          return Some((token.end, candidate.start))
+        }
+        scan = candidate.end
+      }
+      return None
+    }
+    cursor = token.end
+  }
+  None
+}
+
+///|
+/// Byte spans of direct `w:body` table children, in document order. Only the
+/// target table bytes are ever replaced; nested tables never enter this list.
+fn body_table_spans(data : BytesView) -> Array[(Int32, Int32)] {
+  let spans : Array[(Int32, Int32)] = []
+  let (content_start, content_end) = match find_body_content_range(data) {
+    Some(value) => value
+    None => return spans
+  }
+  let mut depth = 0
+  let mut cursor = content_start
+  let mut table_start : Int32? = None
+  while cursor < content_end {
+    let token = match next_xml_token(data, cursor) {
+      Some(value) => value
+      None => break
+    }
+    let name = xml_local_name(token.name)
+    if !token.closing {
+      if depth == 0 && name == "tbl" && !token.self_closing {
+        table_start = Some(token.start)
+      }
+      if !token.self_closing {
+        depth = depth + 1
+      }
+    } else if depth > 0 {
+      depth = depth - 1
+      if depth == 0 && name == "tbl" {
+        match table_start {
+          Some(start) => spans.push((start, token.end))
+          None => ()
+        }
+        table_start = None
+      }
+    }
+    cursor = token.end
+  }
+  spans
+}
+
+///|
+fn root_namespace_map(data : BytesView) -> Map[String, String] {
+  let namespaces : Map[String, String] = Map([])
+  let mut cursor = 0
+  let mut root : XmlToken? = None
+  while cursor < data.length() {
+    let token = match next_xml_token(data, cursor) {
+      Some(value) => value
+      None => break
+    }
+    if !token.closing {
+      root = Some(token)
+      break
+    }
+    cursor = token.end
+  }
+  match root {
+    None => namespaces
+    Some(token) => {
+      let start = token.start
+      let end = token.end
+      let mut scan = start
+      let bytes = data
+      while scan < end {
+        let needle = "xmlns"
+        let found = match find_bytes(bytes, needle, scan, end) {
+          Some(value) => value
+          None => break
+        }
+        let after = found + needle.length()
+        let mut prefix_end = after
+        let mut prefix = ""
+        if prefix_end < end && bytes.at(prefix_end) == b':' {
+          prefix_end = prefix_end + 1
+          let prefix_start = prefix_end
+          while prefix_end < end && bytes.at(prefix_end) != b'=' {
+            prefix_end = prefix_end + 1
+          }
+          prefix = @utf8.decode(
+            bytes.clamped_view(start=prefix_start, end=prefix_end),
+          ) catch {
+            _ => ""
+          }
+        }
+        if prefix_end < end && bytes.at(prefix_end) == b'=' {
+          let mut value_start = prefix_end + 1
+          if value_start < end &&
+            (bytes.at(value_start) == b'"' || bytes.at(value_start) == b'\'') {
+            let quote = bytes.at(value_start)
+            value_start = value_start + 1
+            let mut value_end = value_start
+            while value_end < end && bytes.at(value_end) != quote {
+              value_end = value_end + 1
+            }
+            let value = @utf8.decode(
+              bytes.clamped_view(start=value_start, end=value_end),
+            ) catch {
+              _ => ""
+            }
+            namespaces[prefix] = value
+            scan = value_end + 1
+          } else {
+            scan = after
+          }
+        } else {
+          scan = after
+        }
+      }
+      namespaces
+    }
+  }
+}
+
+///|
 /// The final direct body-level `w:sectPr`, identified by proving that only
 /// whitespace remains between its closing tag and `</w:body>`. A
 /// paragraph-level sectPr always has `</w:p>` or other body markup after it,
