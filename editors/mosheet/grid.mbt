@@ -896,6 +896,7 @@ fn draw_cell_text_with(
   bold_override~ : Bool? = None,
   italic_override~ : Bool? = None,
   size_override~ : Double? = None,
+  align_override~ : @core.TextAlign? = None,
 ) -> Unit {
   let text = cell.formatted_display
   if text == "" {
@@ -952,15 +953,19 @@ fn draw_cell_text_with(
         }
       }
   }
-  let align = match cell.style.align {
-    Some("center") => @core.TextAlign::TextCenter
-    Some("right") => @core.TextAlign::TextEnd
-    Some("left") => @core.TextAlign::TextStart
-    _ =>
-      if cell.kind == @engine.Number {
-        @core.TextAlign::TextEnd
-      } else {
-        @core.TextAlign::TextStart
+  let align = match align_override {
+    Some(value) => value
+    None =>
+      match cell.style.align {
+        Some("center") => @core.TextAlign::TextCenter
+        Some("right") => @core.TextAlign::TextEnd
+        Some("left") => @core.TextAlign::TextStart
+        _ =>
+          if cell.kind == @engine.Number {
+            @core.TextAlign::TextEnd
+          } else {
+            @core.TextAlign::TextStart
+          }
       }
   }
   @views.draw_text(
@@ -1279,14 +1284,79 @@ fn draw_sheet_cell_at(
   row : Int32,
   col : Int32,
 ) -> Unit {
-  let cell_local = cell_rect_frozen(metrics, viewport, sheet, row, col)
+  let merged = sheet.merge_at(row, col)
+  let merged = match merged {
+    Some(range) => range
+    None => {
+      let cell_local = cell_rect_frozen(metrics, viewport, sheet, row, col)
+      let rect = @core.Rect::new(
+        x=frame.origin.x + cell_local.origin.x,
+        y=frame.origin.y + cell_local.origin.y,
+        width=cell_local.size.width,
+        height=cell_local.size.height,
+      )
+      match sheet.cell(row, col) {
+        Some(cell) => {
+          match cell.style.fill_hex {
+            Some(hex) =>
+              match style_fill(hex) {
+                Some(fill) => @views.fill_rect(ctx, rect, fill)
+                None => ()
+              }
+            None => ()
+          }
+          let (font_color, bold) = draw_cell_conditional(
+            ctx,
+            sheet,
+            cell,
+            row,
+            col,
+            rect,
+            viewport.zoom,
+          )
+          draw_cell_text_with(
+            ctx,
+            cell,
+            rect,
+            viewport.zoom,
+            color_override=font_color,
+            bold_override=if bold { Some(true) } else { None },
+          )
+        }
+        None => ()
+      }
+      m4_draw_cell_markers(ctx, sheet, row, col, rect, viewport.zoom)
+      draw_grid_line(
+        ctx,
+        rect.origin.x + rect.size.width,
+        rect.origin.y,
+        1.0,
+        rect.size.height,
+      )
+      draw_grid_line(
+        ctx,
+        rect.origin.x,
+        rect.origin.y + rect.size.height,
+        rect.size.width,
+        1.0,
+      )
+      return ()
+    }
+  }
+  // Covered cells are painted once through their merge origin. Returning
+  // early removes duplicate text, caret/corner markers and internal grid
+  // edges that would otherwise cut through the merged rectangle.
+  if merged.is_covered(row, col) {
+    return ()
+  }
+  let merged_local = merged_cell_rect_frozen(metrics, viewport, sheet, merged)
   let rect = @core.Rect::new(
-    x=frame.origin.x + cell_local.origin.x,
-    y=frame.origin.y + cell_local.origin.y,
-    width=cell_local.size.width,
-    height=cell_local.size.height,
+    x=frame.origin.x + merged_local.origin.x,
+    y=frame.origin.y + merged_local.origin.y,
+    width=merged_local.size.width,
+    height=merged_local.size.height,
   )
-  match sheet.cell(row, col) {
+  match sheet.cell(merged.start_row, merged.start_col) {
     Some(cell) => {
       match cell.style.fill_hex {
         Some(hex) =>
@@ -1300,8 +1370,8 @@ fn draw_sheet_cell_at(
         ctx,
         sheet,
         cell,
-        row,
-        col,
+        merged.start_row,
+        merged.start_col,
         rect,
         viewport.zoom,
       )
@@ -1312,24 +1382,20 @@ fn draw_sheet_cell_at(
         viewport.zoom,
         color_override=font_color,
         bold_override=if bold { Some(true) } else { None },
+        align_override=Some(@core.TextAlign::TextCenter),
       )
     }
-    None => ()
+    None => m4_draw_merged_origin_text(ctx, merged, rect, viewport.zoom)
   }
-  draw_grid_line(
+  m4_draw_cell_markers(
     ctx,
-    rect.origin.x + rect.size.width,
-    rect.origin.y,
-    1.0,
-    rect.size.height,
+    sheet,
+    merged.start_row,
+    merged.start_col,
+    rect,
+    viewport.zoom,
   )
-  draw_grid_line(
-    ctx,
-    rect.origin.x,
-    rect.origin.y + rect.size.height,
-    rect.size.width,
-    1.0,
-  )
+  m4_draw_merged_border(ctx, rect)
 }
 
 ///|
@@ -1475,7 +1541,7 @@ pub fn draw_sheet_with(
       1.5,
     )
   }
-  let active_local = cell_rect_frozen(
+  let active_local = cell_edit_rect_frozen(
     metrics, viewport, sheet, active_row, active_col,
   )
   let active_rect = @core.Rect::new(

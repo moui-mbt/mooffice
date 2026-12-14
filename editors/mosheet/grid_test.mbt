@@ -141,6 +141,10 @@ fn metric_test_sheet() -> @engine.MoSheet {
     charts: [],
     conditional_formats: [],
     freeze_panes: @engine.MoFreezePanes::none(),
+    merged_cells: [],
+    data_validations: [],
+    comments: [],
+    m4_diagnostics: [],
   }
 }
 
