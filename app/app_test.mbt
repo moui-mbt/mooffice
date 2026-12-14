@@ -653,7 +653,7 @@ test "insert picture selects image and undo redo save reopen keep media" {
     Some(slide) => slide
     None => fail("slide disappeared after insert")
   }
-  inspect(slide.shapes.length(), content="5")
+  inspect(slide.shapes.length(), content="6")
   let picture = match shape_by_id(slide, new_id) {
     Some(shape) => shape
     None => fail("inserted picture missing")
@@ -671,13 +671,13 @@ test "insert picture selects image and undo redo save reopen keep media" {
     Some(slide) => slide
     None => fail("slide disappeared after undo")
   }
-  inspect(slide.shapes.length(), content="4")
+  inspect(slide.shapes.length(), content="5")
   let redone = @app.update(undone, @app.Redo)
   let slide = match redone.current_slide() {
     Some(slide) => slide
     None => fail("slide disappeared after redo")
   }
-  inspect(slide.shapes.length(), content="5")
+  inspect(slide.shapes.length(), content="6")
 
   let payloads : Array[FixedArray[Byte]] = []
   let save : (String, FixedArray[Byte]) -> Result[Unit, String] = (_path, bytes) => {
@@ -692,7 +692,7 @@ test "insert picture selects image and undo redo save reopen keep media" {
   let slide = reopened.slide_at(0) catch {
     error => fail("slide load failed: " + error.to_string())
   }
-  inspect(slide.shapes.length(), content="5")
+  inspect(slide.shapes.length(), content="6")
   let reopened_picture = match shape_by_id(slide, new_id) {
     Some(shape) => shape
     None => fail("inserted picture missing after reopen")

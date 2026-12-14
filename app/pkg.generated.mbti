@@ -65,6 +65,13 @@ pub struct Model {
   // private fields
 }
 pub fn Model::active_sheet_index(Self) -> Int32
+pub fn Model::animation_duration_draft_value(Self) -> String
+pub fn Model::animation_effect_draft(Self) -> @mooffice_pptx.MoAnimEffect
+pub fn Model::animation_inspector_open_value(Self) -> Bool
+pub fn Model::animation_preview_active(Self) -> Bool
+pub fn Model::animation_preview_progress(Self) -> Double
+pub fn Model::animation_preview_step(Self) -> Int32
+pub fn Model::animation_start_draft(Self) -> @mooffice_pptx.MoAnimStart
 pub fn Model::current_slide(Self) -> @mooffice_pptx.MoSlide?
 pub fn Model::current_slide_title(Self) -> String
 pub fn Model::document_kind(Self) -> DocKind
@@ -72,6 +79,7 @@ pub fn Model::document_opt(Self) -> @mooffice_pptx.PptxDocument?
 pub fn Model::editing_run_address(Self) -> (Int32, Int32)
 pub fn Model::editing_run_mode(Self) -> Bool
 pub fn Model::editing_shape(Self) -> Int32
+pub fn Model::error_value(Self) -> String?
 pub fn Model::history_length(Self) -> Int32
 pub fn Model::is_dirty(Self) -> Bool
 pub fn Model::is_editing(Self) -> Bool
@@ -93,6 +101,7 @@ pub fn Model::selected_run_address(Self) -> (Int32, Int32)?
 pub fn Model::selected_run_value(Self) -> @mooffice_pptx.MoRun?
 pub fn Model::selected_shape(Self) -> @mooffice_pptx.MoShape?
 pub fn Model::selected_shape_id(Self) -> Int32?
+pub fn Model::selected_table_cell_value(Self) -> (Int32, Int32)?
 pub fn Model::sheet_cell(Self, Int32, Int32, Int32) -> @mooffice_xlsx.MoCell?
 pub fn Model::sheet_cell_style(Self, Int32, Int32) -> @mooffice_xlsx.MoCellStyle?
 pub fn Model::sheet_cf_fill_draft(Self) -> String
@@ -132,6 +141,11 @@ pub fn Model::sheet_style_label(Self) -> String
 pub fn Model::sheet_used_range(Self) -> @mooffice_xlsx.MoUsedRange?
 pub fn Model::sheet_zoom(Self) -> Double
 pub fn Model::slide_count(Self) -> Int32
+pub fn Model::status_value(Self) -> String
+pub fn Model::table_cell_draft_value(Self) -> String
+pub fn Model::table_cell_edit_open(Self) -> Bool
+pub fn Model::table_col_width_draft_value(Self) -> String
+pub fn Model::table_inspector_open_value(Self) -> Bool
 pub fn Model::text_inspector_open(Self) -> Bool
 pub fn Model::thumbnail_cache_revision(Self) -> Int32
 pub fn Model::thumbnail_slide(Self, Int32) -> @mooffice_pptx.MoSlide?
@@ -278,6 +292,7 @@ pub(all) enum Msg {
   SelectSlide(Int32)
   CanvasPointer(CanvasPointerInput)
   CanvasKey(CanvasKeyInput)
+  CanvasDoubleTap
   ClearSelection
   DeleteSelected
   NudgeSelected(Int64, Int64)
@@ -329,6 +344,30 @@ pub(all) enum Msg {
   NotesDraftChanged(String)
   CommitNotes
   CancelNotes
+  InsertTable
+  ToggleTableInspector
+  ToggleAnimationInspector
+  SelectTableCell(Int32, Int32)
+  StartTableCellEdit
+  TableCellDraftChanged(String)
+  CommitTableCell
+  CancelTableCellEdit
+  InsertTableRow
+  DeleteTableRow
+  InsertTableColumn
+  DeleteTableColumn
+  TableColumnWidthDraftChanged(String)
+  ApplyTableColumnWidth
+  AnimationEffectChanged(@mooffice_pptx.MoAnimEffect)
+  AnimationStartChanged(@mooffice_pptx.MoAnimStart)
+  AnimationDurationDraftChanged(String)
+  AddAnimation
+  RemoveShapeAnimations
+  StartAnimationPreview
+  ExitAnimationPreview
+  AnimationPreviewAdvance
+  AnimationPreviewBack
+  AnimationPreviewRestart
   ExportPdf
   AddSlide
   DuplicateSlide
