@@ -11,6 +11,8 @@ import {
 // Values
 pub fn draw_chart(@common.PaintContext, @mooffice_pptx.MoChart, @core.Rect) -> Unit
 
+pub fn draw_presentation(@common.PaintContext, Array[@mooffice_pptx.MoSlide], Int64, Int64, MoPresentationState, @core.Rect) -> Unit
+
 pub fn draw_selection(@common.PaintContext, @mooffice_pptx.MoShape, Double, Double, Double) -> Unit
 
 pub fn draw_slide(@common.PaintContext, @mooffice_pptx.MoSlide, Int64, Int64, @core.Rect) -> Unit
@@ -30,6 +32,10 @@ pub fn hit_test_handle(@mooffice_pptx.MoShape, Double, Double, Double, Double, D
 pub fn hit_test_shape(@mooffice_pptx.MoSlide, Double, Double, Double, Double, Double) -> Int32?
 
 pub fn hit_test_table_cell(@mooffice_pptx.MoTable, Double, Double, Double, Double, Double) -> (Int32, Int32)?
+
+pub fn presentation_cues(@mooffice_pptx.MoSlide) -> Array[MoPresentationCue]
+
+pub fn presentation_page_rect(Int64, Int64, @core.Rect) -> @core.Rect
 
 pub fn shape_px_rect(@mooffice_pptx.MoShape, Double, Double, Double) -> @core.Rect
 
@@ -53,6 +59,57 @@ pub(all) enum MoHandle {
   BottomLeft
   Left
 }
+
+pub(all) struct MoPresentationCue {
+  start : @mooffice_pptx.MoAnimStart
+  animations : Array[@mooffice_pptx.MoAnimation]
+  delay_ms : Double
+  duration_ms : Double
+}
+
+pub(all) struct MoPresentationState {
+  active : Bool
+  start_slide : Int32
+  current_slide : Int32
+  current_step : Int32
+  step_count : Int32
+  step_target : Int32
+  step_effect : @mooffice_pptx.MoAnimEffect
+  transition_kind : @mooffice_pptx.MoTransitionKind
+  transition_direction : @mooffice_pptx.MoTransitionDirection?
+  transition_progress : Double
+  elapsed_ms : Double
+  notes_visible : Bool
+  black_screen : Bool
+  fullscreen_requested : Bool
+  last_tick_ms : Double
+  diagnostic : String?
+  cues : Array[MoPresentationCue]
+  running : Bool
+  running_cue : Int32
+  running_start_ms : Double
+  running_duration_ms : Double
+  step_progress : Double
+  transition_active : Bool
+  transition_from_slide : Int32
+  transition_to_slide : Int32
+  transition_start_ms : Double
+  transition_duration_ms : Double
+  transition_to_completed : Bool
+  auto_cue : Int32
+  auto_start_ms : Double
+}
+pub fn MoPresentationState::advance(Self, Array[@mooffice_pptx.MoSlide]) -> Self
+pub fn MoPresentationState::back(Self, Array[@mooffice_pptx.MoSlide]) -> Self
+pub fn MoPresentationState::idle() -> Self
+pub fn MoPresentationState::jump(Self, Array[@mooffice_pptx.MoSlide], Int32, Bool) -> Self
+pub fn MoPresentationState::seek(Self, Array[@mooffice_pptx.MoSlide], Int32, Int32, Double) -> Self
+pub fn MoPresentationState::set_fullscreen_requested(Self, Bool) -> Self
+pub fn MoPresentationState::start(Array[@mooffice_pptx.MoSlide], Int32) -> Self
+pub fn MoPresentationState::tick(Self, Array[@mooffice_pptx.MoSlide], Double) -> Self
+pub fn MoPresentationState::toggle_black_screen(Self) -> Self
+pub fn MoPresentationState::toggle_notes(Self) -> Self
+pub fn MoPresentationState::transition_direction_or_left(Self) -> @mooffice_pptx.MoTransitionDirection
 
 // Type aliases
 

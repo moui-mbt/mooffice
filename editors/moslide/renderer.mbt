@@ -1117,3 +1117,291 @@ pub fn draw_thumbnail(
     ctx, slide, slide_width_emu, slide_height_emu, frame, 2.0,
   )
 }
+
+///|
+/// Presentation page rectangle. Unlike the editor canvas this has no page
+/// margin: the slide is fit to the frame by its aspect ratio and the remaining
+/// area is the app's dark letterbox.
+pub fn presentation_page_rect(
+  slide_width_emu : Int64,
+  slide_height_emu : Int64,
+  frame : @core.Rect,
+) -> @core.Rect {
+  let scale = fit_scale(slide_width_emu, slide_height_emu, frame, 0.0)
+  let width = slide_width_emu.to_double() * scale
+  let height = slide_height_emu.to_double() * scale
+  @core.Rect::new(
+    x=frame.origin.x + (frame.size.width - width) / 2.0,
+    y=frame.origin.y + (frame.size.height - height) / 2.0,
+    width~,
+    height~,
+  )
+}
+
+///|
+fn draw_full_slide(
+  ctx : @views.PaintContext,
+  slide : @engine.MoSlide,
+  page : @core.Rect,
+  scale : Double,
+) -> Unit {
+  @views.push_clip(ctx, page)
+  @views.fill_rect(ctx, page, slide_background(slide))
+  for shape in slide.shapes {
+    draw_shape(ctx, shape, scale, page.origin.x, page.origin.y)
+  }
+  @views.pop_clip(ctx)
+}
+
+///|
+fn present_shape_cue(
+  cues : Array[MoPresentationCue],
+  shape_id : Int32,
+) -> Int32? {
+  let mut index = 0
+  while index < cues.length() {
+    for animation in cues[index].animations {
+      if animation.target_shape_id == shape_id {
+        return Some(index)
+      }
+    }
+    index = index + 1
+  }
+  None
+}
+
+///|
+fn present_animation_progress(
+  state : MoPresentationState,
+  animation : @engine.MoAnimation,
+) -> Double {
+  let start = state.running_start_ms +
+    presentation_int32_max(animation.delay_ms).to_double()
+  let duration = presentation_int32_max(animation.duration_ms).to_double()
+  if state.elapsed_ms < start {
+    return 0.0
+  }
+  if duration <= 0.0 {
+    return 1.0
+  }
+  ((state.elapsed_ms - start) / duration).clamp(min=0.0, max=1.0)
+}
+
+///|
+fn present_shape_effect(
+  state : MoPresentationState,
+  cue_index : Int32,
+  shape_id : Int32,
+) -> (@engine.MoAnimEffect, Double)? {
+  let cue = state.cues[cue_index]
+  let mut effect : @engine.MoAnimEffect? = None
+  let mut progress = 0.0
+  for animation in cue.animations {
+    if animation.target_shape_id == shape_id {
+      let value = present_animation_progress(state, animation)
+      if effect is None {
+        effect = Some(animation.effect)
+      }
+      if value > progress {
+        progress = value
+      }
+    }
+  }
+  match effect {
+    Some(effect) => Some((effect, progress))
+    None => None
+  }
+}
+
+///|
+fn draw_present_shape(
+  ctx : @views.PaintContext,
+  shape : @engine.MoShape,
+  scale : Double,
+  page : @core.Rect,
+  effect : @engine.MoAnimEffect,
+  progress : Double,
+) -> Unit {
+  let p = progress.clamp(min=0.0, max=1.0)
+  if p <= 0.0 {
+    return ()
+  }
+  let rect = shape_px_rect(shape, scale, page.origin.x, page.origin.y)
+  match effect {
+    @engine.Fade => {
+      @views.push_opacity(ctx, p)
+      draw_shape(ctx, shape, scale, page.origin.x, page.origin.y)
+      @views.pop_opacity(ctx)
+    }
+    @engine.Appear =>
+      draw_shape(ctx, shape, scale, page.origin.x, page.origin.y)
+    @engine.FlyIn(direction) => {
+      let (dx, dy) = preview_offset(direction, rect, p)
+      @views.push_opacity(ctx, p)
+      @views.push_transform(ctx, {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        tx: dx,
+        ty: dy,
+      })
+      draw_shape(ctx, shape, scale, page.origin.x, page.origin.y)
+      @views.pop_transform(ctx)
+      @views.pop_opacity(ctx)
+    }
+    @engine.Wipe(direction) => {
+      @views.push_clip(ctx, wipe_rect(direction, rect, p))
+      draw_shape(ctx, shape, scale, page.origin.x, page.origin.y)
+      @views.pop_clip(ctx)
+    }
+    @engine.Unsupported(_) =>
+      draw_shape(ctx, shape, scale, page.origin.x, page.origin.y)
+  }
+}
+
+///|
+fn draw_present_slide(
+  ctx : @views.PaintContext,
+  slide : @engine.MoSlide,
+  page : @core.Rect,
+  scale : Double,
+  state : MoPresentationState,
+) -> Unit {
+  @views.push_clip(ctx, page)
+  @views.fill_rect(ctx, page, slide_background(slide))
+  for shape in slide.shapes {
+    let cue_index = match present_shape_cue(state.cues, shape.id) {
+      Some(index) => index
+      None => {
+        draw_shape(ctx, shape, scale, page.origin.x, page.origin.y)
+        continue
+      }
+    }
+    if cue_index < state.current_step {
+      draw_shape(ctx, shape, scale, page.origin.x, page.origin.y)
+    } else if cue_index == state.current_step &&
+      state.running &&
+      state.running_cue == cue_index {
+      match present_shape_effect(state, cue_index, shape.id) {
+        Some((effect, progress)) =>
+          draw_present_shape(ctx, shape, scale, page, effect, progress)
+        None => ()
+      }
+    }
+  }
+  @views.pop_clip(ctx)
+}
+
+///|
+fn presentation_offset(
+  direction : @engine.MoTransitionDirection,
+  page : @core.Rect,
+  progress : Double,
+  entering : Bool,
+) -> (Double, Double) {
+  let p = progress.clamp(min=0.0, max=1.0)
+  let remaining = if entering { 1.0 - p } else { -p }
+  match direction {
+    @engine.Left => (page.size.width * remaining, 0.0)
+    @engine.Right => (-page.size.width * remaining, 0.0)
+    @engine.Up => (0.0, page.size.height * remaining)
+    @engine.Down => (0.0, -page.size.height * remaining)
+  }
+}
+
+///|
+fn translate_slide(
+  ctx : @views.PaintContext,
+  dx : Double,
+  dy : Double,
+  draw : () -> Unit,
+) -> Unit {
+  @views.push_transform(ctx, { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: dx, ty: dy, })
+  draw()
+  @views.pop_transform(ctx)
+}
+
+///|
+fn draw_presentation_transition(
+  ctx : @views.PaintContext,
+  from_slide : @engine.MoSlide,
+  to_slide : @engine.MoSlide,
+  page : @core.Rect,
+  scale : Double,
+  state : MoPresentationState,
+) -> Unit {
+  let progress = state.transition_progress.clamp(min=0.0, max=1.0)
+  match state.transition_kind {
+    @engine.MoTransitionKind::Fade => {
+      @views.push_opacity(ctx, 1.0 - progress)
+      draw_full_slide(ctx, from_slide, page, scale)
+      @views.pop_opacity(ctx)
+      @views.push_opacity(ctx, progress)
+      draw_full_slide(ctx, to_slide, page, scale)
+      @views.pop_opacity(ctx)
+    }
+    @engine.MoTransitionKind::Push => {
+      let direction = state.transition_direction_or_left()
+      let (out_dx, out_dy) = match direction {
+        @engine.Left => (-page.size.width * progress, 0.0)
+        @engine.Right => (page.size.width * progress, 0.0)
+        @engine.Up => (0.0, -page.size.height * progress)
+        @engine.Down => (0.0, page.size.height * progress)
+      }
+      let (in_dx, in_dy) = presentation_offset(direction, page, progress, true)
+      translate_slide(ctx, out_dx, out_dy, () => {
+        draw_full_slide(ctx, from_slide, page, scale)
+      })
+      translate_slide(ctx, in_dx, in_dy, () => {
+        draw_full_slide(ctx, to_slide, page, scale)
+      })
+    }
+    @engine.MoTransitionKind::Wipe => {
+      draw_full_slide(ctx, from_slide, page, scale)
+      let direction = state.transition_direction_or_left()
+      @views.push_clip(ctx, wipe_rect(direction, page, progress))
+      draw_full_slide(ctx, to_slide, page, scale)
+      @views.pop_clip(ctx)
+    }
+    _ => draw_full_slide(ctx, to_slide, page, scale)
+  }
+}
+
+///|
+/// Draw a full-window presentation frame from DTO-only state. The editor
+/// chrome, cursors, selection handles, and inspector are not part of this
+/// paint path. During a slide transition both slides are painted with the
+/// typed Fade/Push/Wipe effect; entrance steps are grouped by the cue model.
+pub fn draw_presentation(
+  ctx : @views.PaintContext,
+  slides : Array[@engine.MoSlide],
+  slide_width_emu : Int64,
+  slide_height_emu : Int64,
+  state : MoPresentationState,
+  frame : @core.Rect,
+) -> Unit {
+  @views.fill_rect(ctx, frame, @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=1.0))
+  if !state.active || state.black_screen {
+    return ()
+  }
+  let page = presentation_page_rect(slide_width_emu, slide_height_emu, frame)
+  let scale = fit_scale(slide_width_emu, slide_height_emu, frame, 0.0)
+  if state.transition_active {
+    let from_slide = match slides.get(state.transition_from_slide) {
+      Some(slide) => slide
+      None => return ()
+    }
+    let to_slide = match slides.get(state.transition_to_slide) {
+      Some(slide) => slide
+      None => return ()
+    }
+    draw_presentation_transition(ctx, from_slide, to_slide, page, scale, state)
+    return ()
+  }
+  let slide = match slides.get(state.current_slide) {
+    Some(slide) => slide
+    None => return ()
+  }
+  draw_present_slide(ctx, slide, page, scale, state)
+}
