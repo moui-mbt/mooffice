@@ -2,6 +2,7 @@ import {
   "wzzc-dev/moui/runtime",
   "wzzc-dev/moui/apphost",
   "wzzc-dev/moui/backend/macos" @platform_host,
+  "wzzc-dev/moui/services",
   "wzzc-dev/moui_skia_renderer" @render_skia,
   "moui-mbt/mooffice/app",
   "moonbitlang/x/fs",

@@ -89,6 +89,10 @@ pub struct Model {
   priv revision : Int32
   priv thumbnail_revision : Int32
   priv thumbnail_slides : Array[@engine.MoSlide]
+  priv presentation : @renderer.MoPresentationState
+  priv presentation_return_slide : Int32
+  priv presentation_return_shape : Int32?
+  priv window_controls : @services.WindowControlSource?
 }
 
 ///|
@@ -524,6 +528,18 @@ pub(all) enum Msg {
   AnimationPreviewAdvance
   AnimationPreviewBack
   AnimationPreviewRestart
+  StartPresentation(Bool)
+  ExitPresentation
+  PresentationKey(CanvasKeyInput)
+  PresentationTick(Double)
+  PresentationAdvance
+  PresentationBackward
+  PresentationHome(Bool)
+  PresentationEnd(Bool)
+  PresentationToggleBlack
+  PresentationToggleNotes
+  PresentationToggleFullscreen
+  PresentationSeek(Int32, Int32, Double)
   ExportPdf
   AddSlide
   DuplicateSlide
@@ -709,6 +725,10 @@ fn empty_model() -> Model {
     revision: 0,
     thumbnail_revision: -1,
     thumbnail_slides: [],
+    presentation: @renderer.MoPresentationState::idle(),
+    presentation_return_slide: 0,
+    presentation_return_shape: None,
+    window_controls: None,
   }
 }
 
@@ -780,6 +800,9 @@ fn load_document(
     undo: [],
     redo: [],
     drag: None,
+    presentation: @renderer.MoPresentationState::idle(),
+    presentation_return_slide: 0,
+    presentation_return_shape: None,
   }
   revision_with(base, document)
 }
@@ -789,10 +812,12 @@ pub fn Model::new(
   initial_path~ : String = "",
   initial_bytes~ : Bytes? = None,
   clipboard~ : ClipboardBridge? = None,
+  window_controls~ : @services.WindowControlSource? = None,
 ) -> Model {
   let base = {
     ..empty_model(),
     sheet_state: { ..empty_sheet_state(), system_clipboard: clipboard, },
+    window_controls,
   }
   match initial_bytes {
     Some(bytes) =>
@@ -5122,6 +5147,12 @@ fn Model::redo_command(self : Model) -> Model {
 fn Model::keyboard(self : Model, key : CanvasKeyInput) -> Model {
   if !key.pressed {
     return self
+  }
+  if self.presentation.active {
+    return self.presentation_keyboard(key)
+  }
+  if key.key == "F5" {
+    return self.start_presentation(!key.shift)
   }
   let command = key.control || key.meta
   if command && (key.key == "z" || key.key == "Z") {
@@ -12506,6 +12537,19 @@ pub fn update_with_save(
     AnimationPreviewAdvance => model.animation_preview_advance()
     AnimationPreviewBack => model.animation_preview_back()
     AnimationPreviewRestart => model.animation_preview_restart()
+    StartPresentation(from_start) => model.start_presentation(from_start)
+    ExitPresentation => model.exit_presentation()
+    PresentationKey(key) => model.presentation_keyboard(key)
+    PresentationTick(delta_ms) => model.presentation_tick(delta_ms)
+    PresentationAdvance => model.presentation_advance()
+    PresentationBackward => model.presentation_backward()
+    PresentationHome(final_step) => model.presentation_home(final_step)
+    PresentationEnd(final_step) => model.presentation_end(final_step)
+    PresentationToggleBlack => model.presentation_toggle_black()
+    PresentationToggleNotes => model.presentation_toggle_notes()
+    PresentationToggleFullscreen => model.presentation_toggle_fullscreen()
+    PresentationSeek(slide, step, progress) =>
+      model.presentation_seek(slide, step, progress)
     ExportPdf => model.export_pdf(save)
     AddSlide => model.add_slide()
     DuplicateSlide => model.duplicate_slide()
@@ -12657,6 +12701,8 @@ fn toolbar(model : Model, width : Double) -> @moui.View[Msg] {
     @views.toolbar(
       [
         action_button("打开演示", LoadDemo, 78.0),
+        action_button("从头播放", StartPresentation(true), 78.0),
+        action_button("从当前页播放", StartPresentation(false), 106.0),
         action_button("编辑文本", StartTextEditSelected, 72.0),
         action_button("插入图片", InsertPicture, 72.0),
         action_button(
@@ -14052,6 +14098,7 @@ fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
     None => "run —"
   }
   let items : Array[String] = [
+    "演示：从头播放 F5 / 当前页 Shift+F5",
     "第 \{(model.selected + 1).to_string()}/\{count.to_string()} 页",
     if model.dirty {
       "未保存"
@@ -17607,11 +17654,14 @@ fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
     height~,
     background=@core.Color::rgba(r=0.95, g=0.96, b=0.98),
     padding=0.0,
-  )
+  ).on_key(slide_global_key_message)
 }
 
 ///|
 pub fn view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
+  if model.presentation_active() {
+    return presentation_view(model, viewport)
+  }
   match model.kind {
     MoSlide => slide_view(model, viewport)
     MoSheet => sheet_view(model, viewport)
@@ -17625,14 +17675,22 @@ pub fn program_with_file(
   initial_bytes~ : Bytes? = None,
   save~ : (String, FixedArray[Byte]) -> Result[Unit, String],
   clipboard~ : ClipboardBridge? = None,
+  timer~ : @services.TimerSource? = None,
+  window_controls~ : @services.WindowControlSource? = None,
 ) -> @moui.Program[Model, Msg] {
-  let initial = Model::new(initial_path~, initial_bytes~, clipboard~)
+  let initial = Model::new(
+    initial_path~,
+    initial_bytes~,
+    clipboard~,
+    window_controls~,
+  )
   @moui.Program::new_with_environment(
     init=() => (initial, @moui.Effect::none()),
     update=(model, message) => {
       (update_with_save(model, message, save), @moui.Effect::none())
     },
     view=(model, environment) => view(model, environment.viewport_size()),
+    subscriptions=model => presentation_subscriptions(model, timer),
   )
 }
 

@@ -28,11 +28,15 @@ fn main {
   let args = @env.args()
   let initial_path = if args.length() > 1 { args[1] } else { "" }
   let initial_bytes = read_initial_bytes(initial_path)
+  let timer = @platform_host.macos_timer_source()
+  let window_controls = @services.WindowControlSource::new()
   let runtime = @runtime.new_program_with_dimensions(
     program=@app.program_with_file(
       initial_path~,
       initial_bytes~,
       save=write_saved_bytes,
+      timer=Some(timer),
+      window_controls=Some(window_controls),
     ),
     width=1200.0,
     height=760.0,
@@ -41,6 +45,12 @@ fn main {
   .render_all(
     @render_skia.from_env(platform=@render_skia.NativeGpuPlatform::MacOS),
   )
-  .backend(@platform_host.entry())
+  .backend(
+    @platform_host.entry(
+      options=@platform_host.MacosHostAppOptions::new(
+        window_controls=Some(window_controls),
+      ),
+    ),
+  )
   .run()
 }

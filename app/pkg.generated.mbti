@@ -8,6 +8,7 @@ import {
   "moui-mbt/mooffice_pptx",
   "moui-mbt/mooffice_xlsx",
   "wzzc-dev/moui/core",
+  "wzzc-dev/moui/services",
 }
 
 // Values
@@ -15,7 +16,7 @@ pub fn move_frame(@mooffice_pptx.MoFrame, Int64, Int64, Int64, Int64) -> @mooffi
 
 pub fn program() -> @core.Program[Model, Msg]
 
-pub fn program_with_file(initial_path? : String, initial_bytes? : Bytes?, save~ : (String, FixedArray[Byte]) -> Result[Unit, String], clipboard? : ClipboardBridge?) -> @core.Program[Model, Msg]
+pub fn program_with_file(initial_path? : String, initial_bytes? : Bytes?, save~ : (String, FixedArray[Byte]) -> Result[Unit, String], clipboard? : ClipboardBridge?, timer? : @services.TimerSource?, window_controls? : @services.WindowControlSource?) -> @core.Program[Model, Msg]
 
 pub fn resize_frame(@mooffice_pptx.MoFrame, @moslide.MoHandle, Int64, Int64, Int64, Int64, Bool) -> @mooffice_pptx.MoFrame
 
@@ -83,13 +84,16 @@ pub fn Model::error_value(Self) -> String?
 pub fn Model::history_length(Self) -> Int32
 pub fn Model::is_dirty(Self) -> Bool
 pub fn Model::is_editing(Self) -> Bool
-pub fn Model::new(initial_path? : String, initial_bytes? : Bytes?, clipboard? : ClipboardBridge?) -> Self
+pub fn Model::new(initial_path? : String, initial_bytes? : Bytes?, clipboard? : ClipboardBridge?, window_controls? : @services.WindowControlSource?) -> Self
 pub fn Model::pdf_available_value(Self) -> Bool
 pub fn Model::pdf_bytes_value(Self) -> Int32
 pub fn Model::pdf_error_value(Self) -> String?
 pub fn Model::pdf_pages_value(Self) -> Int32
 pub fn Model::pdf_path_value(Self) -> String
 pub fn Model::pdf_unavailable_value(Self) -> String?
+pub fn Model::presentation_active(Self) -> Bool
+pub fn Model::presentation_notes_text(Self) -> String
+pub fn Model::presentation_state(Self) -> @moslide.MoPresentationState
 pub fn Model::redo_length(Self) -> Int32
 pub fn Model::revision_value(Self) -> Int32
 pub fn Model::run_draft_value(Self) -> String
@@ -429,6 +433,18 @@ pub(all) enum Msg {
   AnimationPreviewAdvance
   AnimationPreviewBack
   AnimationPreviewRestart
+  StartPresentation(Bool)
+  ExitPresentation
+  PresentationKey(CanvasKeyInput)
+  PresentationTick(Double)
+  PresentationAdvance
+  PresentationBackward
+  PresentationHome(Bool)
+  PresentationEnd(Bool)
+  PresentationToggleBlack
+  PresentationToggleNotes
+  PresentationToggleFullscreen
+  PresentationSeek(Int32, Int32, Double)
   ExportPdf
   AddSlide
   DuplicateSlide
