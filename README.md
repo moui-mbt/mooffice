@@ -9,17 +9,19 @@ MoOffice 是建立在 [MoUI](https://github.com/wzzc-dev/MoUI) 上的 MoonBit �
 ### 路线与当前状态
 
 产品顺序由 owner 决定：**MoSlide 先行**，随后 MoSheet，最后 MoWrite。
-MoSlide M0-M5、MoSheet M0-M4 与 MoWrite M0-M4 均已合并到 `main`：
+MoSlide M0-M5、MoSheet M0-M5 与 MoWrite M0-M4 均已合并到 `main`：
+MoSheet M5 由 PR #17 合并到 `316664a1`（查找替换、纯值矩形排序、表头视图筛选），
 MoSlide M5 由 PR #16 合并到 `6b48d54a00e8881ffbdfb0eaf8e84f392ea75893`，
 MoWrite M4 由 PR #15 合并到 `8c6da1de4171310c2a698e21734568daff221d99`，
 MoSheet M4 由 PR #14 合并到 `86bde2592346da9e69c868804798ba07fcdc1a55`，
 MoSlide M4 由 PR #13 合并到 `ea0d20113da4bfa6303729ff744cec73da9d7575`，
 MoWrite M3 由 PR #12 合并到 `bb9e0df85ed00df87f365a4d04c56859bd7c6385`。
-当前基线为 `main@6b48d54a`。
-本 PR 的分支 **`wzzc-dev/mooffice-sheet-m5`** 在单一 MoUI 壳中交付
-**MoSheet M5**：查找替换、纯值矩形范围排序、表头视图筛选，以及真实
-XLSX round-trip、50 步有界历史和 Skia 证据；MoSlide M0-M5、MoSheet
-M0-M4 与 MoWrite M0-M4 行为保持不变。不带参数启动仍默认 MoSlide。
+当前基线为 `main@316664a1`。
+本 PR 的分支 **`wzzc-dev/mooffice-ui-overhaul`** 在单一 MoUI 壳中交付
+MoOffice UI/UX 统一改造：集中式 tokens、统一标题栏/工具栏/属性面板/
+状态栏、三工作区响应式布局与真实 Skia 截图证据；MoSlide M0-M5、MoSheet
+M0-M5 与 MoWrite M0-M4 的 Model/Msg/update、DTO、引擎、坐标与命中测试
+保持不变。不带参数启动仍默认 MoSlide。
 
 ```text
 MoSlide M0  已合并：PPTX 打开、真实渲染、标题编辑、保存重开
@@ -38,13 +40,65 @@ MoSlide M4  已合并（PR #13，ea0d2011）：真实 table graphic frame、cell
 MoSheet M4  已合并（PR #14，86bde259）：合并单元格、inline list 验证、纯文本批注
 MoWrite M4  已合并（PR #15，8c6da1de）：真实表格增删行列/合并拆分、列宽行高、底纹边框对齐、splice round-trip、PDF
 MoSlide M5  已合并（PR #16，6b48d54a）：全窗口演示、typed 入场/切换、键盘/计时/备注/黑屏、native fullscreen
-MoSheet M5  当前分支（wzzc-dev/mooffice-sheet-m5）：查找替换、纯值矩形排序、表头视图筛选、Skia 证据
+MoSheet M5  已合并（PR #17，316664a1）：查找替换、纯值矩形排序、表头视图筛选、Skia 证据
 ```
 
 MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
 与 MoWrite 三个工作区之间切换，每个工作区各自保留文档、选择、dirty、保存路径
 与历史；这不是完整的多文档 `DocumentSession` 重构，后续里程碑继续沿用同一壳
 与状态隔离。
+
+### UI/UX 统一改造
+
+设计优先级为操作体验 > 信息层级 > 布局合理性 > 视觉美观 > 装饰效果。
+集中 tokens/helper 位于 `app/ui_theme.mbt`：`#F4F6F9` 应用背景、`#FFFFFF`
+内容面、`#F8FAFC` 次级面、`#0D7AC7` 强调、`#1F2937`/`#64748B` 文字层级、
+`#E5EAF0` 分隔线，以及柔和成功/警告/错误语义色。按钮、分组标签、面板
+header、空状态、保存状态和侧栏/检查器宽度都由同一组 helper 提供；间距
+使用 4/8/12/16/20/24，格式栏与按钮高度统一为 32/44 DIP。
+
+标题栏固定为浅色三段式：左侧 MoOffice 品牌与 MoSlide/MoSheet/MoWrite
+segmented control，中间文档名/工作区信息（固定宽度截断），右侧
+已保存/未保存/保存中/保存失败标签与保存按钮。三个工作区共用同一套
+shell、状态栏和焦点/禁用/危险语义；所有新增按钮都绑定现有真实
+`Msg`，内置示例按钮明确标注“加载示例”，没有伪造的原生文件对话框。
+
+- **MoSlide**：高频文件/演示/编辑操作留在主工具栏，插入、排列、页面与
+  属性入口收进“更多工具”折叠区；缩略图统一圆角/边框/选中强调，画布为
+  浅灰工作区加居中白色页面、真实比例缩放/阴影和 8-handle 选中框；右侧
+  属性面板按文本、表格、图表、动画、切换、备注分组并各自折叠。
+- **MoSheet**：全局操作、公式栏、格式栏分三层；条件格式、冻结、图表、
+  验证、批注、M5 查找替换/排序/筛选进入“更多工具”和上下文面板；320+
+  DIP 宽工作表保留主体空间，窄窗口下高级面板在固定高度预算内滚动。
+  M5 的查找/替换、排序、筛选入口与状态摘要完整保留。
+- **MoWrite**：文件操作、常用格式、插入元素分层；窄窗口格式栏自动换行；
+  浅灰画布、居中纸张、阴影和真实分页不变；右侧文本/表格结构/表格格式/
+  页面设置/页眉页脚面板统一 header、字段宽度与折叠行为。
+- **状态栏**：优先显示页码/工作表/幻灯片、选区、保存状态和缩放；长
+  M5/诊断文本按宽度截断，720 DIP 下用“查2 排✓ 筛✓”紧凑摘要；详细错误
+  仍在对应面板/工具栏可见。
+
+响应式审计覆盖 1920×1080、1440×900、1280×800 与 720×480，全部
+`edges=0, diagnostics=0`；720×480 的 MoSheet 高级区在自身 ScrollView
+内滚动，画布最低保留 150 DIP。截图均为真实 offscreen Skia 渲染（2×
+物理像素），完整路径/尺寸/SHA-256/命令与限制见
+[`docs/evidence/ui-overhaul.md`](docs/evidence/ui-overhaul.md)。
+
+![MoSlide UI](docs/images/ui-moslide-1440x900.png)
+
+上图为统一外壳下的 MoSlide 主编辑界面（2880×1800，1440×900 logical @2x）：
+标题栏、工具栏、格式栏、缩略图、画布和状态栏使用统一 tokens；更多
+截图见 `docs/images/ui-moslide-details-1440x900.png`、
+`docs/images/ui-moslide-inspector-1280x800.png`、
+`docs/images/ui-moslide-720x480.png`。
+
+MoSheet：[主表格](docs/images/ui-mosheet-1440x900.png) ·
+[高级面板](docs/images/ui-mosheet-advanced-1440x900.png) ·
+[M5 查找/排序/筛选](docs/images/ui-mosheet-m5-1440x900.png)。
+MoWrite：[主文档](docs/images/ui-mowrite-1440x900.png) ·
+[表格](docs/images/ui-mowrite-tables-1440x900.png) ·
+[页面设置](docs/images/ui-mowrite-page-1440x900.png) ·
+[页眉页脚](docs/images/ui-mowrite-header-footer-1440x900.png)。
 
 ![MoSlide M5](docs/images/moslide-m5.png)
 
