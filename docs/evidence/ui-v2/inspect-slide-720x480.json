@@ -1,0 +1,2604 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "tool": "agent.inspect",
+  "toolVersion": "0.10.7",
+  "project": {
+    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-ui-v2",
+    "module": "moui-mbt/mooffice",
+    "app": "tools/screenshot_ui_v2"
+  },
+  "report": {
+    "semantics": {
+      "root_role": "Group",
+      "node_count": 103,
+      "focusable_count": 48,
+      "action_count": 96,
+      "max_depth": 4,
+      "selected_count": 2,
+      "checked_count": 0,
+      "expanded_count": 1,
+      "invalid_count": 0,
+      "required_count": 0,
+      "described_count": 19,
+      "nodes": [
+        {
+          "node_id": "103",
+          "role": "Group",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 720,
+              "height": 480
+            }
+          },
+          "depth": 0,
+          "child_count": 50,
+          "action_count": 1,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "1",
+          "role": "Text",
+          "label": "M",
+          "value": "M",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 11.5,
+              "y": 8
+            },
+            "size": {
+              "width": 22,
+              "height": 22
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "5",
+          "role": "Group",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 40.5,
+              "y": 4
+            },
+            "size": {
+              "width": 260,
+              "height": 30
+            }
+          },
+          "depth": 1,
+          "child_count": 3,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "2",
+          "role": "Tab",
+          "label": "Slide",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 42.5,
+              "y": 7
+            },
+            "size": {
+              "width": 86.66666666666669,
+              "height": 26
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": true,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "3",
+          "role": "Tab",
+          "label": "Sheet",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 129.16666666666669,
+              "y": 7
+            },
+            "size": {
+              "width": 86.66666666666669,
+              "height": 26
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "4",
+          "role": "Tab",
+          "label": "Write",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 215.83333333333334,
+              "y": 7
+            },
+            "size": {
+              "width": 86.66666666666666,
+              "height": 26
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "6",
+          "role": "Text",
+          "label": "mooffice-demo.pptx",
+          "value": "mooffice-demo.pptx",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 310.5,
+              "y": 4
+            },
+            "size": {
+              "width": 260,
+              "height": 17
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "7",
+          "role": "Text",
+          "label": "演示文稿 · 第 1 页 / 5",
+          "value": "演示文稿 · 第 1 页 / 5",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 310.5,
+              "y": 21
+            },
+            "size": {
+              "width": 260,
+              "height": 17.375999927520752
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "8",
+          "role": "Text",
+          "label": "已保存",
+          "value": "已保存",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 582.5,
+              "y": 9
+            },
+            "size": {
+              "width": 50,
+              "height": 20
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "9",
+          "role": "Button",
+          "label": "保存",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 640.5,
+              "y": 4
+            },
+            "size": {
+              "width": 69,
+              "height": 30
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "12",
+          "role": "Tab",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 2,
+              "y": 40
+            },
+            "size": {
+              "width": 68,
+              "height": 26
+            }
+          },
+          "depth": 1,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": true,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "10",
+          "role": "Text",
+          "label": "开始",
+          "value": "开始",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 6,
+              "y": 42.5
+            },
+            "size": {
+              "width": 60,
+              "height": 22
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "11",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 10,
+              "y": 65.5
+            },
+            "size": {
+              "width": 52,
+              "height": 2
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "15",
+          "role": "Tab",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 72,
+              "y": 40
+            },
+            "size": {
+              "width": 68,
+              "height": 26
+            }
+          },
+          "depth": 1,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "13",
+          "role": "Text",
+          "label": "插入",
+          "value": "插入",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 76,
+              "y": 42.5
+            },
+            "size": {
+              "width": 60,
+              "height": 22
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "14",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 80,
+              "y": 65.5
+            },
+            "size": {
+              "width": 52,
+              "height": 2
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "18",
+          "role": "Tab",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 142,
+              "y": 40
+            },
+            "size": {
+              "width": 68,
+              "height": 26
+            }
+          },
+          "depth": 1,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "16",
+          "role": "Text",
+          "label": "切换动画",
+          "value": "切换动画",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 146,
+              "y": 42.5
+            },
+            "size": {
+              "width": 60,
+              "height": 22
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "17",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 150,
+              "y": 65.5
+            },
+            "size": {
+              "width": 52,
+              "height": 2
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "21",
+          "role": "Tab",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 212,
+              "y": 40
+            },
+            "size": {
+              "width": 68,
+              "height": 26
+            }
+          },
+          "depth": 1,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "19",
+          "role": "Text",
+          "label": "演示",
+          "value": "演示",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 216,
+              "y": 42.5
+            },
+            "size": {
+              "width": 60,
+              "height": 22
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "20",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 220,
+              "y": 65.5
+            },
+            "size": {
+              "width": 52,
+              "height": 2
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "24",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "更多工具",
+          "frame": {
+            "origin": {
+              "x": 684,
+              "y": 40
+            },
+            "size": {
+              "width": 34,
+              "height": 26
+            }
+          },
+          "depth": 1,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "22",
+          "role": "Text",
+          "label": "更多工具",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 691,
+              "y": 46
+            },
+            "size": {
+              "width": 16,
+              "height": 16
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "23",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 711,
+              "y": 46.5
+            },
+            "size": {
+              "width": 0,
+              "height": 15
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "25",
+          "role": "Button",
+          "label": "加载示例",
+          "value": "",
+          "description": "加载示例",
+          "frame": {
+            "origin": {
+              "x": 13,
+              "y": 81.5360004901886
+            },
+            "size": {
+              "width": 18,
+              "height": 18
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "26",
+          "role": "Button",
+          "label": "保存",
+          "value": "",
+          "description": "保存",
+          "frame": {
+            "origin": {
+              "x": 50,
+              "y": 81.5360004901886
+            },
+            "size": {
+              "width": 18,
+              "height": 18
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "27",
+          "role": "Button",
+          "label": "导出 PDF",
+          "value": "",
+          "description": "导出 PDF",
+          "frame": {
+            "origin": {
+              "x": 87,
+              "y": 81.5360004901886
+            },
+            "size": {
+              "width": 18,
+              "height": 18
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "28",
+          "role": "Text",
+          "label": "文件",
+          "value": "文件",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 4,
+              "y": 106.5360004901886
+            },
+            "size": {
+              "width": 106,
+              "height": 15.927999019622803
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "29",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 120,
+              "y": 87
+            },
+            "size": {
+              "width": 1,
+              "height": 20
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "30",
+          "role": "Button",
+          "label": "撤销",
+          "value": "",
+          "description": "撤销",
+          "frame": {
+            "origin": {
+              "x": 140,
+              "y": 81.5360004901886
+            },
+            "size": {
+              "width": 18,
+              "height": 18
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "31",
+          "role": "Button",
+          "label": "重做",
+          "value": "",
+          "description": "重做",
+          "frame": {
+            "origin": {
+              "x": 177,
+              "y": 81.5360004901886
+            },
+            "size": {
+              "width": 18,
+              "height": 18
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "32",
+          "role": "Button",
+          "label": "编辑文本",
+          "value": "",
+          "description": "编辑文本",
+          "frame": {
+            "origin": {
+              "x": 214,
+              "y": 81.5360004901886
+            },
+            "size": {
+              "width": 18,
+              "height": 18
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "33",
+          "role": "Text",
+          "label": "编辑",
+          "value": "编辑",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 131,
+              "y": 106.5360004901886
+            },
+            "size": {
+              "width": 106,
+              "height": 15.927999019622803
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "34",
+          "role": "Separator",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 0,
+              "y": 126
+            },
+            "size": {
+              "width": 720,
+              "height": 1
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "35",
+          "role": "Button",
+          "label": "B",
+          "value": "B",
+          "description": "B",
+          "frame": {
+            "origin": {
+              "x": 170.5,
+              "y": 135
+            },
+            "size": {
+              "width": 26,
+              "height": 24
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "36",
+          "role": "Button",
+          "label": "I",
+          "value": "I",
+          "description": "I",
+          "frame": {
+            "origin": {
+              "x": 202.5,
+              "y": 135
+            },
+            "size": {
+              "width": 26,
+              "height": 24
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "37",
+          "role": "Button",
+          "label": "U",
+          "value": "U",
+          "description": "U",
+          "frame": {
+            "origin": {
+              "x": 234.5,
+              "y": 135
+            },
+            "size": {
+              "width": 26,
+              "height": 24
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "38",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 264.5,
+              "y": 137
+            },
+            "size": {
+              "width": 1,
+              "height": 20
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "39",
+          "role": "Button",
+          "label": "减小字号",
+          "value": "",
+          "description": "减小字号",
+          "frame": {
+            "origin": {
+              "x": 274.5,
+              "y": 139
+            },
+            "size": {
+              "width": 16,
+              "height": 16
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "40",
+          "role": "Button",
+          "label": "增大字号",
+          "value": "",
+          "description": "增大字号",
+          "frame": {
+            "origin": {
+              "x": 306.5,
+              "y": 139
+            },
+            "size": {
+              "width": 16,
+              "height": 16
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "41",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 331.5,
+              "y": 137
+            },
+            "size": {
+              "width": 1,
+              "height": 20
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "42",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "文字黑色",
+          "frame": {
+            "origin": {
+              "x": 341.5,
+              "y": 139.5
+            },
+            "size": {
+              "width": 14,
+              "height": 15
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "43",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "文字红色",
+          "frame": {
+            "origin": {
+              "x": 371.5,
+              "y": 139.5
+            },
+            "size": {
+              "width": 14,
+              "height": 15
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "44",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "文字蓝色",
+          "frame": {
+            "origin": {
+              "x": 401.5,
+              "y": 139.5
+            },
+            "size": {
+              "width": 14,
+              "height": 15
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "45",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "文字绿色",
+          "frame": {
+            "origin": {
+              "x": 431.5,
+              "y": 139.5
+            },
+            "size": {
+              "width": 14,
+              "height": 15
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "46",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 454.5,
+              "y": 137
+            },
+            "size": {
+              "width": 1,
+              "height": 20
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "47",
+          "role": "Button",
+          "label": "左",
+          "value": "左",
+          "description": "左",
+          "frame": {
+            "origin": {
+              "x": 459.5,
+              "y": 135
+            },
+            "size": {
+              "width": 26,
+              "height": 24
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "48",
+          "role": "Button",
+          "label": "中",
+          "value": "中",
+          "description": "中",
+          "frame": {
+            "origin": {
+              "x": 491.5,
+              "y": 135
+            },
+            "size": {
+              "width": 26,
+              "height": 24
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "49",
+          "role": "Button",
+          "label": "右",
+          "value": "右",
+          "description": "右",
+          "frame": {
+            "origin": {
+              "x": 523.5,
+              "y": 135
+            },
+            "size": {
+              "width": 26,
+              "height": 24
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": true
+        },
+        {
+          "node_id": "50",
+          "role": "Text",
+          "label": "幻灯片",
+          "value": "幻灯片",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 8,
+              "y": 175
+            },
+            "size": {
+              "width": 72,
+              "height": 24
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "51",
+          "role": "Text",
+          "label": "5",
+          "value": "5",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 90,
+              "y": 176
+            },
+            "size": {
+              "width": 34,
+              "height": 22
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "52",
+          "role": "Button",
+          "label": "新增",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 8,
+              "y": 207
+            },
+            "size": {
+              "width": 50,
+              "height": 32
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "53",
+          "role": "Button",
+          "label": "复制",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 62,
+              "y": 207
+            },
+            "size": {
+              "width": 50,
+              "height": 32
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "54",
+          "role": "Button",
+          "label": "删除",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 116,
+              "y": 207
+            },
+            "size": {
+              "width": 50,
+              "height": 32
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "70",
+          "role": "ScrollView",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 8,
+              "y": 247
+            },
+            "size": {
+              "width": 116,
+              "height": 200
+            }
+          },
+          "depth": 1,
+          "child_count": 5,
+          "action_count": 1,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "57",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 8,
+              "y": 247
+            },
+            "size": {
+              "width": 116,
+              "height": 116
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "55",
+          "role": "Button",
+          "label": "幻灯片缩略图",
+          "value": "幻灯片缩略图",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 14,
+              "y": 253
+            },
+            "size": {
+              "width": 104,
+              "height": 78
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "56",
+          "role": "Text",
+          "label": "1  MoOffice M0",
+          "value": "1  MoOffice M0",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 14,
+              "y": 335
+            },
+            "size": {
+              "width": 104,
+              "height": 22
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "60",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 8,
+              "y": 369
+            },
+            "size": {
+              "width": 116,
+              "height": 116
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "58",
+          "role": "Button",
+          "label": "幻灯片缩略图",
+          "value": "幻灯片缩略图",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 14,
+              "y": 375
+            },
+            "size": {
+              "width": 104,
+              "height": 78
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "59",
+          "role": "Text",
+          "label": "2  M0 vertical spike",
+          "value": "2  M0 vertical spike",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 14,
+              "y": 457
+            },
+            "size": {
+              "width": 104,
+              "height": 22
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "63",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 8,
+              "y": 491
+            },
+            "size": {
+              "width": 116,
+              "height": 116
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "61",
+          "role": "Button",
+          "label": "幻灯片缩略图",
+          "value": "幻灯片缩略图",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 14,
+              "y": 497
+            },
+            "size": {
+              "width": 104,
+              "height": 78
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "62",
+          "role": "Text",
+          "label": "3  柱状图 · 月度对比",
+          "value": "3  柱状图 · 月度对比",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 14,
+              "y": 579
+            },
+            "size": {
+              "width": 104,
+              "height": 22
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "66",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 8,
+              "y": 613
+            },
+            "size": {
+              "width": 116,
+              "height": 116
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "64",
+          "role": "Button",
+          "label": "幻灯片缩略图",
+          "value": "幻灯片缩略图",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 14,
+              "y": 619
+            },
+            "size": {
+              "width": 104,
+              "height": 78
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "65",
+          "role": "Text",
+          "label": "4  折线图 · 季度趋势",
+          "value": "4  折线图 · 季度趋势",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 14,
+              "y": 701
+            },
+            "size": {
+              "width": 104,
+              "height": 22
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "69",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 8,
+              "y": 735
+            },
+            "size": {
+              "width": 116,
+              "height": 116
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "67",
+          "role": "Button",
+          "label": "幻灯片缩略图",
+          "value": "幻灯片缩略图",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 14,
+              "y": 741
+            },
+            "size": {
+              "width": 104,
+              "height": 78
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "68",
+          "role": "Text",
+          "label": "5  饼图 · 产品占比",
+          "value": "5  饼图 · 产品占比",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 14,
+              "y": 823
+            },
+            "size": {
+              "width": 104,
+              "height": 22
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "71",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 132,
+              "y": 167
+            },
+            "size": {
+              "width": 356,
+              "height": 285
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 1,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "96",
+          "role": "ScrollView",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 496,
+              "y": 179
+            },
+            "size": {
+              "width": 216,
+              "height": 260
+            }
+          },
+          "depth": 1,
+          "child_count": 12,
+          "action_count": 1,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "74",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 506,
+              "y": 189
+            },
+            "size": {
+              "width": 196,
+              "height": 24
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": true,
+          "disabled": false
+        },
+        {
+          "node_id": "72",
+          "role": "Text",
+          "label": "文字",
+          "value": "文字",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 506,
+              "y": 189
+            },
+            "size": {
+              "width": 142,
+              "height": 24
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "73",
+          "role": "Text",
+          "label": "收起",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 684,
+              "y": 194
+            },
+            "size": {
+              "width": 14,
+              "height": 14
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "75",
+          "role": "Text",
+          "label": "选择文本框后可在此逐 run 编辑",
+          "value": "选择文本框后可在此逐 run 编辑",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 514,
+              "y": 227
+            },
+            "size": {
+              "width": 180,
+              "height": 34
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "78",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 297
+            },
+            "size": {
+              "width": 174,
+              "height": 24
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "76",
+          "role": "Text",
+          "label": "表格",
+          "value": "表格",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 297
+            },
+            "size": {
+              "width": 142,
+              "height": 24
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "77",
+          "role": "Text",
+          "label": "展开",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 673,
+              "y": 302
+            },
+            "size": {
+              "width": 14,
+              "height": 14
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "79",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 327
+            },
+            "size": {
+              "width": 174,
+              "height": 15
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "82",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 370
+            },
+            "size": {
+              "width": 174,
+              "height": 24
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "80",
+          "role": "Text",
+          "label": "图表数据",
+          "value": "图表数据",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 370
+            },
+            "size": {
+              "width": 142,
+              "height": 24
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "81",
+          "role": "Text",
+          "label": "展开",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 673,
+              "y": 375
+            },
+            "size": {
+              "width": 14,
+              "height": 14
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "83",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 400
+            },
+            "size": {
+              "width": 174,
+              "height": 15
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "86",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 443
+            },
+            "size": {
+              "width": 174,
+              "height": 24
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "84",
+          "role": "Text",
+          "label": "动画",
+          "value": "动画",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 443
+            },
+            "size": {
+              "width": 142,
+              "height": 24
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "85",
+          "role": "Text",
+          "label": "展开",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 673,
+              "y": 448
+            },
+            "size": {
+              "width": 14,
+              "height": 14
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "87",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 473
+            },
+            "size": {
+              "width": 174,
+              "height": 15
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "90",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 516
+            },
+            "size": {
+              "width": 174,
+              "height": 24
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "88",
+          "role": "Text",
+          "label": "切换",
+          "value": "切换",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 516
+            },
+            "size": {
+              "width": 142,
+              "height": 24
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "89",
+          "role": "Text",
+          "label": "展开",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 673,
+              "y": 521
+            },
+            "size": {
+              "width": 14,
+              "height": 14
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "91",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 546
+            },
+            "size": {
+              "width": 174,
+              "height": 15
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "94",
+          "role": "Button",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 589
+            },
+            "size": {
+              "width": 174,
+              "height": 24
+            }
+          },
+          "depth": 2,
+          "child_count": 2,
+          "action_count": 2,
+          "focusable": true,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "92",
+          "role": "Text",
+          "label": "备注",
+          "value": "备注",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 589
+            },
+            "size": {
+              "width": 142,
+              "height": 24
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "93",
+          "role": "Text",
+          "label": "展开",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 673,
+              "y": 594
+            },
+            "size": {
+              "width": 14,
+              "height": 14
+            }
+          },
+          "depth": 3,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "95",
+          "role": "Text",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 517,
+              "y": 619
+            },
+            "size": {
+              "width": 174,
+              "height": 15
+            }
+          },
+          "depth": 2,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "97",
+          "role": "Separator",
+          "label": "",
+          "value": "",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 3,
+              "y": 455.8120000362396
+            },
+            "size": {
+              "width": 714,
+              "height": 1
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "98",
+          "role": "Text",
+          "label": "第 1/5 页",
+          "value": "第 1/5 页",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 3,
+              "y": 458.8120000362396
+            },
+            "size": {
+              "width": 70.5,
+              "height": 17.375999927520752
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "99",
+          "role": "Text",
+          "label": "未选择对象",
+          "value": "未选择对象",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 83.5,
+              "y": 458.8120000362396
+            },
+            "size": {
+              "width": 60,
+              "height": 17.375999927520752
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "100",
+          "role": "Text",
+          "label": "已保存",
+          "value": "已保存",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 494.5,
+              "y": 458.8120000362396
+            },
+            "size": {
+              "width": 42,
+              "height": 17.375999927520752
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "101",
+          "role": "Text",
+          "label": "缩放 100%",
+          "value": "缩放 100%",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 546.5,
+              "y": 458.8120000362396
+            },
+            "size": {
+              "width": 70.5,
+              "height": 17.375999927520752
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        },
+        {
+          "node_id": "102",
+          "role": "Text",
+          "label": "已加载内置演示",
+          "value": "已加载内置演示",
+          "description": "",
+          "frame": {
+            "origin": {
+              "x": 627,
+              "y": 458.8120000362396
+            },
+            "size": {
+              "width": 84,
+              "height": 17.375999927520752
+            }
+          },
+          "depth": 1,
+          "child_count": 0,
+          "action_count": 0,
+          "focusable": false,
+          "selected": false,
+          "checked": false,
+          "expanded": false,
+          "disabled": false
+        }
+      ]
+    }
+  },
+  "diagnostics": []
+}

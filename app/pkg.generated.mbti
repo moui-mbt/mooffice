@@ -278,6 +278,8 @@ pub(all) enum Msg {
   LoadWriteBytes(Bytes)
   SwitchDocument(DocKind)
   ToggleUiDetails
+  SelectRibbonTab(Int32)
+  RibbonHover(String, Bool)
   SelectSheet(Int32)
   SelectCell(Int32, Int32)
   SheetPointer(SheetPointerInput)

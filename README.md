@@ -51,57 +51,61 @@ MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlid
 与历史；这不是完整的多文档 `DocumentSession` 重构，后续里程碑继续沿用同一壳
 与状态隔离。
 
-### UI/UX 统一改造
+### UI/UX v2 视觉重构
 
-设计优先级为操作体验 > 信息层级 > 布局合理性 > 视觉美观 > 装饰效果。
-集中 tokens/helper 位于 `app/ui_theme.mbt`：`#F4F6F9` 应用背景、`#FFFFFF`
-内容面、`#F8FAFC` 次级面、`#0D7AC7` 强调、`#1F2937`/`#64748B` 文字层级、
-`#E5EAF0` 分隔线，以及柔和成功/警告/错误语义色。按钮、分组标签、面板
-header、空状态、保存状态和侧栏/检查器宽度都由同一组 helper 提供；间距
-使用 4/8/12/16/20/24，格式栏与按钮高度统一为 32/44 DIP。
+v1 的统一 tokens/外壳由 PR #18 合并；v2 不再只改颜色和圆角，而是把命令
+重新编排成真实 Office 式界面。集中 tokens/helper 仍在 `app/ui_theme.mbt`：
+`#F4F6F9` 应用背景、`#FFFFFF` 内容面、`#F8FAFC` 次级面、`#0D7AC7` 强调、
+`#1F2937`/`#64748B` 文字层级、`#E5EAF0` 分隔线，以及柔和成功/警告/错误
+语义色。间距继续使用 4/8/12/16/20/24，控件高度 32 DIP，标题栏/Ribbon/
+状态栏分别为 38/90/28 DIP。
 
-标题栏固定为浅色三段式：左侧 MoOffice 品牌与 MoSlide/MoSheet/MoWrite
-segmented control，中间文档名/工作区信息（固定宽度截断），右侧
-已保存/未保存/保存中/保存失败标签与保存按钮。三个工作区共用同一套
-shell、状态栏和焦点/禁用/危险语义；所有新增按钮都绑定现有真实
-`Msg`，内置示例按钮明确标注“加载示例”，没有伪造的原生文件对话框。
+标题栏是浅色三段式：左侧 MoOffice 品牌与真实 MoSlide/MoSheet/MoWrite
+segmented control，中间真实文档名/路径摘要和保存状态，右侧实心保存动作。
+Ribbon 使用 4 个真实 tab（每个工作区 `开始/插入/…`）、2–4 个命令组、
+18 px Lucide 线性图标与 12/13 px 标签；组间只有细竖线，低频命令进入真实
+“更多”展开带 `ToggleUiDetails`。MoUI 0.10.7 的
+`@views.lucide_icon`、segmented control、picker、wrap、scroll view 和
+text field 是实际使用的 primitive，没有 emoji/Unicode 图标或假
+menu/popover/file dialog。
 
-- **MoSlide**：高频文件/演示/编辑操作留在主工具栏，插入、排列、页面与
-  属性入口收进“更多工具”折叠区；缩略图统一圆角/边框/选中强调，画布为
-  浅灰工作区加居中白色页面、真实比例缩放/阴影和 8-handle 选中框；右侧
-  属性面板按文本、表格、图表、动画、切换、备注分组并各自折叠。
-- **MoSheet**：全局操作、公式栏、格式栏分三层；条件格式、冻结、图表、
-  验证、批注、M5 查找替换/排序/筛选进入“更多工具”和上下文面板；320+
-  DIP 宽工作表保留主体空间，窄窗口下高级面板在固定高度预算内滚动。
-  M5 的查找/替换、排序、筛选入口与状态摘要完整保留。
-- **MoWrite**：文件操作、常用格式、插入元素分层；窄窗口格式栏自动换行；
-  浅灰画布、居中纸张、阴影和真实分页不变；右侧文本/表格结构/表格格式/
-  页面设置/页眉页脚面板统一 header、字段宽度与折叠行为。
-- **状态栏**：优先显示页码/工作表/幻灯片、选区、保存状态和缩放；长
-  M5/诊断文本按宽度截断，720 DIP 下用“查2 排✓ 筛✓”紧凑摘要；详细错误
-  仍在对应面板/工具栏可见。
+- **MoSlide**：Ribbon `开始/插入/切换动画/演示`；缩略图是带选中边条/浅色
+  底的卡片，浅灰 desk 上居中白色 16:9 页面与柔和阴影；右侧文本/表格/
+  图表/动画/切换/备注均为独立可折叠卡片。原有 handle 坐标/命中测试未改。
+- **MoSheet**：Ribbon `开始/插入/数据/视图`，下方独立公式栏与格式条；
+  白色网格面、灰行列头、蓝色选区/冻结线/批注/图表标记保持真实 renderer；
+  条件格式/冻结/验证/批注/M5 查找排序筛选进入 Data tab 与右侧分组卡片。
+- **MoWrite**：Ribbon `开始/插入/布局/视图`；紧凑格式条承载 B/I/U、字号、
+  颜色、对齐和段落操作；浅灰桌面、居中白色纸张/阴影、页面/分页符 rail、
+  文本/表格结构/表格格式/页面/页眉页脚卡片保留真实分页与 M5 行为。
+- **状态栏**：28 DIP，只保留页码/工作表/幻灯片、选区、保存、缩放与短
+  M5 摘要；完整诊断留在对应面板。
 
-响应式审计覆盖 1920×1080、1440×900、1280×800 与 720×480，全部
-`edges=0, diagnostics=0`；720×480 的 MoSheet 高级区在自身 ScrollView
-内滚动，画布最低保留 150 DIP。截图均为真实 offscreen Skia 渲染（2×
-物理像素），完整路径/尺寸/SHA-256/命令与限制见
+`SelectRibbonTab(Int32)` 与 `RibbonHover(String, Bool)` 是唯一新增的 UI
+局部状态，只影响呈现；白盒测试断言切换 tab 不改变 revision/dirty/文档
+标题。所有 Ribbon/格式条按钮都绑定现有真实 `Msg`，内置示例明确标注
+“加载示例”，没有空按钮。响应式审计覆盖 1920×1080、1440×900、1280×800
+与 720×480，14 个代表状态全部 `非滚动越界=0, diagnostics=0`；720 宽时
+Ribbon 收为图标位、面板收窄、MoSheet 高级区在真实 ScrollView 内滚动，
+中心画布保留至少 280 DIP 宽。完整路径/尺寸/SHA-256/逐按钮绑定/限制见
+[`docs/evidence/ui-v2.md`](docs/evidence/ui-v2.md)；v1 证据保留在
 [`docs/evidence/ui-overhaul.md`](docs/evidence/ui-overhaul.md)。
 
-![MoSlide UI](docs/images/ui-moslide-1440x900.png)
+![UI v2 before/after](docs/images/ui-v2-before-after-1440x900.png)
 
-上图为统一外壳下的 MoSlide 主编辑界面（2880×1800，1440×900 logical @2x）：
-标题栏、工具栏、格式栏、缩略图、画布和状态栏使用统一 tokens；更多
-截图见 `docs/images/ui-moslide-details-1440x900.png`、
-`docs/images/ui-moslide-inspector-1280x800.png`、
-`docs/images/ui-moslide-720x480.png`。
+上图为同尺寸 v1/v2 并排 montage（左列 v1、右列 v2，三个工作区各一行；
+源图为 2× offscreen Skia，montage 等比例缩到 1× 逻辑尺寸）。v2 主界面见
+`docs/images/ui-v2-moslide-1440x900.png`、
+`docs/images/ui-v2-mosheet-1440x900.png`、
+`docs/images/ui-v2-mowrite-1440x900.png`；720/1280/1920 及其面板/动画面板、
+M5 查找排序筛选、表格、页面设置、页眉页脚、查找与字数截图均在
+`docs/images/ui-v2-*.png`，原始 MoUI JSON 在 `docs/evidence/ui-v2/`。
 
-MoSheet：[主表格](docs/images/ui-mosheet-1440x900.png) ·
-[高级面板](docs/images/ui-mosheet-advanced-1440x900.png) ·
-[M5 查找/排序/筛选](docs/images/ui-mosheet-m5-1440x900.png)。
-MoWrite：[主文档](docs/images/ui-mowrite-1440x900.png) ·
-[表格](docs/images/ui-mowrite-tables-1440x900.png) ·
-[页面设置](docs/images/ui-mowrite-page-1440x900.png) ·
-[页眉页脚](docs/images/ui-mowrite-header-footer-1440x900.png)。
+当前 MoUI 0.10.7 的明确降级：没有原生文件对话框，因此“加载示例”是真实
+内置 fixture 入口；没有可验证的 menu/popover，因此低频命令使用真实
+Ribbon 展开带而不是假菜单；MoSheet M5 筛选 picker 在证据中保持收起，
+避免 offscreen renderer scope diagnostics。截图是真实 offscreen Skia
+渲染，不冒充原生窗口/fullscreen。
 
 ![MoSlide M5](docs/images/moslide-m5.png)
 

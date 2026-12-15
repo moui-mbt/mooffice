@@ -1,0 +1,22 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moui-mbt/mooffice/tools/screenshot_ui_v2"
+
+import {
+  "moui-mbt/mooffice/app",
+  "wzzc-dev/moui/core",
+}
+
+// Values
+pub fn program() -> @core.Program[@app.Model, @app.Msg]
+
+pub fn program_for_mode(String) -> @core.Program[@app.Model, @app.Msg]
+
+pub fn seeded_model(String) -> @app.Model
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
