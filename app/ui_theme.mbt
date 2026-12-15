@@ -110,7 +110,7 @@ fn ui_narrow(width : Double) -> Bool {
 
 ///|
 fn ui_toolbar_height() -> Double {
-  44.0
+  90.0
 }
 
 ///|
@@ -126,13 +126,8 @@ fn ui_details_visible(model : Model, width : Double) -> Bool {
 
 ///|
 fn ui_details_height(width : Double) -> Double {
-  if width < 1000.0 {
-    120.0
-  } else if width < 1400.0 {
-    82.0
-  } else {
-    44.0
-  }
+  let _ = width
+  66.0
 }
 
 ///|
@@ -149,21 +144,23 @@ fn write_details_height(width : Double) -> Double {
 
 ///|
 fn ui_format_bar_height() -> Double {
-  44.0
+  40.0
+}
+
+///|
+fn ui_formula_bar_height() -> Double {
+  38.0
 }
 
 ///|
 fn write_format_bar_height(width : Double) -> Double {
-  if ui_narrow(width) {
-    80.0
-  } else {
-    ui_format_bar_height()
-  }
+  let _ = width
+  ui_format_bar_height()
 }
 
 ///|
 fn ui_title_height() -> Double {
-  48.0
+  38.0
 }
 
 ///|
@@ -224,55 +221,6 @@ fn ui_group_divider() -> @moui.View[Msg] {
     background=ui_border(),
     padding=0.0,
   )
-}
-
-///|
-fn ui_panel_header(
-  label : String,
-  open : Bool,
-  message : Msg,
-  width : Double,
-) -> @moui.View[Msg] {
-  @views.container(
-    @views.row(
-      [
-        @views.container(
-          @views.text("", role=@views.TextRole::Caption, width=3.0, height=18.0),
-          width=3.0,
-          height=18.0,
-          background=if open { ui_accent() } else { ui_border() },
-          corner_radius=2.0,
-          padding=0.0,
-        ),
-        @views.text(
-          label,
-          role=@views.TextRole::Overline,
-          width=(width - 82.0).max(40.0),
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-        ),
-        @views.text(
-          if open {
-            "收起 ▾"
-          } else {
-            "展开 ▸"
-          },
-          role=@views.TextRole::Caption,
-          width=58.0,
-          height=24.0,
-          align=@core.TextAlign::TextEnd,
-        ).foreground(ui_text_muted()),
-      ],
-      spacing=8.0,
-      justify=@views.MainAlign::Between,
-      align=@views.CrossAlign::Center,
-    ),
-    width~,
-    height=32.0,
-    background=if open { ui_surface() } else { ui_surface_alt() },
-    corner_radius=6.0,
-    padding=4.0,
-  ).on_tap(message)
 }
 
 ///|
@@ -442,4 +390,615 @@ fn ui_short_selection(model : Model) -> String {
           }
       }
   }
+}
+
+///|
+fn ui_accent_soft() -> @core.Color {
+  @core.Color::rgba(r=232.0 / 255.0, g=242.0 / 255.0, b=253.0 / 255.0)
+}
+
+///|
+fn ui_accent_hover() -> @core.Color {
+  @core.Color::rgba(r=9.0 / 255.0, g=98.0 / 255.0, b=166.0 / 255.0)
+}
+
+///|
+fn ui_canvas_desk() -> @core.Color {
+  @core.Color::rgba(r=236.0 / 255.0, g=239.0 / 255.0, b=243.0 / 255.0)
+}
+
+///|
+fn ui_disabled_text() -> @core.Color {
+  ui_text_muted().multiply_alpha(0.48)
+}
+
+///|
+fn ui_compact_ribbon(width : Double) -> Bool {
+  width < 900.0
+}
+
+///|
+fn ui_icon(
+  name : String,
+  size~ : Double = 18.0,
+  color~ : @core.Color = ui_text(),
+  stroke_width~ : Double = 1.6,
+  label~ : String = "",
+) -> @moui.View[Msg] {
+  @views.lucide_icon(name, size~, color~, stroke_width~, label~)
+}
+
+///|
+fn ui_ribbon_command(
+  model : Model,
+  id : String,
+  label : String,
+  icon : String,
+  message : Msg,
+  width~ : Double = 62.0,
+  compact~ : Bool = false,
+  enabled~ : Bool = true,
+  selected~ : Bool = false,
+  primary~ : Bool = false,
+) -> @moui.View[Msg] {
+  let hovered = model.ui_ribbon_hover == id
+  let command_width = if compact { 36.0 } else { width }
+  let command_height = if compact { 34.0 } else { 40.0 }
+  let foreground = if !enabled {
+    ui_disabled_text()
+  } else if primary {
+    @core.Color::white()
+  } else if selected {
+    ui_accent()
+  } else {
+    ui_text()
+  }
+  let background = if !enabled {
+    @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
+  } else if primary {
+    if hovered {
+      ui_accent_hover()
+    } else {
+      ui_accent()
+    }
+  } else if selected {
+    ui_accent_soft()
+  } else if hovered {
+    ui_surface_alt()
+  } else {
+    @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
+  }
+  let content = if compact {
+    @views.container(
+      ui_icon(icon, size=18.0, color=foreground, label~),
+      width=command_width,
+      height=command_height,
+      corner_radius=6.0,
+      padding=2.0,
+    )
+  } else {
+    @views.column(
+      [
+        ui_icon(icon, size=18.0, color=foreground, label~),
+        @views.text(
+          label,
+          role=@views.TextRole::Caption,
+          width=(command_width - 6.0).max(20.0),
+          height=13.0,
+          align=@core.TextAlign::TextCenter,
+          ellipsis=true,
+        ).foreground(foreground),
+      ],
+      spacing=1.0,
+      align=@views.CrossAlign::Center,
+    )
+  }
+  @views.container(
+    content,
+    width=command_width,
+    height=command_height,
+    background~,
+    corner_radius=6.0,
+    padding=2.0,
+  )
+  .on_tap(message)
+  .on_hover(hovered => RibbonHover(id, hovered))
+  .semantics_selected(selected~)
+  .semantics_description(label)
+  .disabled(disabled=!enabled)
+}
+
+///|
+fn ui_ribbon_group(
+  title : String,
+  commands : Array[@moui.View[Msg]],
+  width : Double,
+) -> @moui.View[Msg] {
+  @views.column(
+    [
+      @views.row(
+        commands,
+        spacing=1.0,
+        justify=@views.MainAlign::Center,
+        align=@views.CrossAlign::Center,
+      ),
+      @views.text(
+        title,
+        role=@views.TextRole::Overline,
+        width=(width - 4.0).max(30.0),
+        height=13.0,
+        align=@core.TextAlign::TextCenter,
+        ellipsis=true,
+      ).foreground(ui_text_muted()),
+    ],
+    spacing=1.0,
+    align=@views.CrossAlign::Center,
+  )
+}
+
+///|
+fn ui_format_toggle(
+  model : Model,
+  id : String,
+  label : String,
+  message : Msg,
+  width~ : Double = 30.0,
+  active~ : Bool = false,
+  enabled~ : Bool = true,
+) -> @moui.View[Msg] {
+  let hovered = model.ui_ribbon_hover == id
+  @views.container(
+    @views.text(
+      label,
+      role=@views.TextRole::Control,
+      width=(width - 4.0).max(18.0),
+      height=24.0,
+      align=@core.TextAlign::TextCenter,
+      ellipsis=true,
+    ).foreground(
+      if !enabled {
+        ui_disabled_text()
+      } else if active {
+        ui_accent()
+      } else {
+        ui_text()
+      },
+    ),
+    width~,
+    height=30.0,
+    background=if active {
+      ui_accent_soft()
+    } else if hovered && enabled {
+      ui_surface_alt()
+    } else {
+      @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
+    },
+    corner_radius=5.0,
+    padding=2.0,
+  )
+  .on_tap(message)
+  .on_hover(hovered => RibbonHover(id, hovered))
+  .semantics_selected(selected=active)
+  .semantics_description(label)
+  .disabled(disabled=!enabled)
+}
+
+///|
+fn ui_color_toggle(
+  model : Model,
+  id : String,
+  label : String,
+  color : @core.Color,
+  message : Msg,
+  width~ : Double = 28.0,
+  active~ : Bool = false,
+  enabled~ : Bool = true,
+) -> @moui.View[Msg] {
+  let hovered = model.ui_ribbon_hover == id
+  @views.container(
+    @views.container(
+      @views.text("", role=@views.TextRole::Caption, width=14.0, height=14.0),
+      width=16.0,
+      height=16.0,
+      background=if enabled { color } else { color.multiply_alpha(0.4) },
+      corner_radius=8.0,
+      border=Some(
+        ui_colored_border_style(if active { ui_accent() } else { ui_border() }),
+      ),
+      padding=0.0,
+    ),
+    width~,
+    height=30.0,
+    background=if active {
+      ui_accent_soft()
+    } else if hovered && enabled {
+      ui_surface_alt()
+    } else {
+      @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
+    },
+    corner_radius=5.0,
+    padding=2.0,
+  )
+  .on_tap(message)
+  .on_hover(hovered => RibbonHover(id, hovered))
+  .semantics_selected(selected=active)
+  .semantics_description(label)
+  .disabled(disabled=!enabled)
+}
+
+///|
+fn ui_icon_toggle(
+  model : Model,
+  id : String,
+  icon : String,
+  label : String,
+  message : Msg,
+  width~ : Double = 30.0,
+  active~ : Bool = false,
+  enabled~ : Bool = true,
+) -> @moui.View[Msg] {
+  let hovered = model.ui_ribbon_hover == id
+  @views.container(
+    ui_icon(
+      icon,
+      size=16.0,
+      color=if !enabled {
+        ui_disabled_text()
+      } else if active {
+        ui_accent()
+      } else {
+        ui_text()
+      },
+      label~,
+    ),
+    width~,
+    height=30.0,
+    background=if active {
+      ui_accent_soft()
+    } else if hovered && enabled {
+      ui_surface_alt()
+    } else {
+      @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
+    },
+    corner_radius=5.0,
+    padding=2.0,
+  )
+  .on_tap(message)
+  .on_hover(hovered => RibbonHover(id, hovered))
+  .semantics_selected(selected=active)
+  .semantics_description(label)
+  .disabled(disabled=!enabled)
+}
+
+///|
+fn ui_ribbon_tab_count() -> Int32 {
+  4
+}
+
+///|
+fn ui_ribbon_selected_tab(model : Model) -> Int32 {
+  if model.ui_ribbon_tab < 0 {
+    0
+  } else if model.ui_ribbon_tab >= ui_ribbon_tab_count() {
+    ui_ribbon_tab_count() - 1
+  } else {
+    model.ui_ribbon_tab
+  }
+}
+
+///|
+fn ui_ribbon_tabs(
+  model : Model,
+  labels : Array[String],
+  width : Double,
+) -> @moui.View[Msg] {
+  let selected = ui_ribbon_selected_tab(model)
+  let compact = ui_compact_ribbon(width)
+  let tab_width = if compact { 68.0 } else { 82.0 }
+  let tabs : Array[@moui.View[Msg]] = []
+  for index in 0..<labels.length() {
+    let active = index == selected
+    let label = labels[index]
+    tabs.push(
+      @views.container(
+        @views.column(
+          [
+            @views.text(
+              label,
+              role=@views.TextRole::Control,
+              width=(tab_width - 8.0).max(40.0),
+              height=22.0,
+              align=@core.TextAlign::TextCenter,
+              ellipsis=true,
+            ).foreground(if active { ui_accent() } else { ui_text_muted() }),
+            @views.container(
+              @views.text(
+                "",
+                role=@views.TextRole::Caption,
+                width=(tab_width - 16.0).max(20.0),
+                height=2.0,
+              ),
+              width=(tab_width - 16.0).max(20.0),
+              height=2.0,
+              background=if active {
+                ui_accent()
+              } else {
+                @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
+              },
+              corner_radius=1.0,
+              padding=0.0,
+            ),
+          ],
+          spacing=1.0,
+          align=@views.CrossAlign::Center,
+        ),
+        width=tab_width,
+        height=27.0,
+        background=if active {
+          ui_accent_soft().multiply_alpha(0.58)
+        } else {
+          @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
+        },
+        corner_radius=6.0,
+        padding=2.0,
+      )
+      .on_tap(SelectRibbonTab(index))
+      .semantics_role(@core.SemanticsRole::Tab)
+      .semantics_selected(selected=active),
+    )
+  }
+  let more_active = model.ui_details_open
+  let more = @views.container(
+      @views.row(
+        [
+          ui_icon(
+            "more-horizontal",
+            size=16.0,
+            color=if more_active { ui_accent() } else { ui_text_muted() },
+            label="更多工具",
+          ),
+          if compact {
+            @views.text(
+              "",
+              role=@views.TextRole::Caption,
+              width=0.0,
+              height=0.0,
+            )
+          } else {
+            @views.text(
+              if more_active {
+                "收起"
+              } else {
+                "更多"
+              },
+              role=@views.TextRole::Caption,
+              width=40.0,
+              height=18.0,
+              align=@core.TextAlign::TextStart,
+            ).foreground(
+              if more_active {
+                ui_accent()
+              } else {
+                ui_text_muted()
+              },
+            )
+          },
+        ],
+        spacing=4.0,
+        align=@views.CrossAlign::Center,
+      ),
+      width=if compact { 34.0 } else { 70.0 },
+      height=28.0,
+      background=if more_active {
+        ui_accent_soft()
+      } else {
+        @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
+      },
+      corner_radius=6.0,
+      padding=2.0,
+    )
+    .on_tap(ToggleUiDetails)
+    .semantics_selected(selected=more_active)
+    .semantics_description("更多工具")
+  @views.row(
+    [
+      @views.row(tabs, spacing=2.0, align=@views.CrossAlign::Center),
+      @views.spacer(min_length=8.0, weight=1.0),
+      more,
+    ],
+    spacing=4.0,
+    justify=@views.MainAlign::Start,
+    align=@views.CrossAlign::Center,
+  ).frame(width=(width - 4.0).max(100.0), max_height=28.0)
+}
+
+///|
+fn ui_ribbon_band(
+  groups : Array[@moui.View[Msg]],
+  width : Double,
+) -> @moui.View[Msg] {
+  let row_children : Array[@moui.View[Msg]] = []
+  for index in 0..<groups.length() {
+    if index > 0 {
+      row_children.push(ui_group_divider())
+    }
+    row_children.push(groups[index])
+  }
+  @views.container(
+    @views.row(
+      row_children,
+      spacing=8.0,
+      justify=@views.MainAlign::Start,
+      align=@views.CrossAlign::Center,
+    ).frame(width=(width - 4.0).max(100.0), max_height=54.0),
+    width~,
+    height=58.0,
+    padding=2.0,
+  )
+}
+
+///|
+fn ui_ribbon(
+  model : Model,
+  labels : Array[String],
+  groups : Array[@moui.View[Msg]],
+  width : Double,
+) -> @moui.View[Msg] {
+  @views.container(
+    @views.column(
+      [
+        @views.container(
+          ui_ribbon_tabs(model, labels, width),
+          width~,
+          height=30.0,
+          padding=2.0,
+        ),
+        @views.container(
+          ui_ribbon_band(groups, width),
+          width~,
+          height=58.0,
+          padding=0.0,
+        ),
+        @views.divider(
+          axis=@core.Axis::Horizontal,
+          thickness=1.0,
+          color=ui_border(),
+          inset=0.0,
+        ),
+      ],
+      spacing=0.0,
+      align=@views.CrossAlign::Stretch,
+    ),
+    width~,
+    background=ui_surface(),
+    padding=0.0,
+  )
+}
+
+///|
+fn ui_panel_card(
+  child : @moui.View[Msg],
+  width : Double,
+  padding~ : Double = 10.0,
+) -> @moui.View[Msg] {
+  @views.container(
+    child,
+    width~,
+    background=ui_surface(),
+    corner_radius=10.0,
+    border=Some(ui_border_style()),
+    padding~,
+  )
+}
+
+///|
+fn ui_status_item_width(label : String) -> Double {
+  (label.to_array().length().to_double() * 7.5 + 18.0).max(42.0).min(150.0)
+}
+
+///|
+fn ui_status_bar(items : Array[String], width : Double) -> @moui.View[Msg] {
+  let split = if items.length() <= 2 { items.length() } else { 2 }
+  let left : Array[@moui.View[Msg]] = []
+  let right : Array[@moui.View[Msg]] = []
+  for index in 0..<items.length() {
+    let item = @views.text(
+      items[index],
+      role=@views.TextRole::Caption,
+      width=ui_status_item_width(items[index]),
+      height=16.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(ui_text_muted())
+    if index < split {
+      left.push(item)
+    } else {
+      right.push(item)
+    }
+  }
+  @views.container(
+    @views.column(
+      [
+        @views.divider(
+          axis=@core.Axis::Horizontal,
+          thickness=1.0,
+          color=ui_border(),
+          inset=0.0,
+        ),
+        @views.row(
+          [
+            @views.row(left, spacing=10.0, align=@views.CrossAlign::Center),
+            @views.spacer(min_length=8.0, weight=1.0),
+            @views.row(right, spacing=10.0, align=@views.CrossAlign::Center),
+          ],
+          spacing=0.0,
+          justify=@views.MainAlign::Start,
+          align=@views.CrossAlign::Center,
+        ).frame(width=(width - 12.0).max(100.0), max_height=18.0),
+      ],
+      spacing=2.0,
+      justify=@views.MainAlign::End,
+      align=@views.CrossAlign::Stretch,
+    ),
+    width~,
+    height=ui_status_height(),
+    background=ui_surface_alt(),
+    padding=3.0,
+  )
+}
+
+///|
+fn ui_inspector_card(
+  title : String,
+  open : Bool,
+  message : Msg,
+  content : @moui.View[Msg],
+  width : Double,
+) -> @moui.View[Msg] {
+  let inner_width = (width - 20.0).max(100.0)
+  @views.container(
+    @views.column(
+      [
+        @views.row(
+          [
+            @views.text(
+              title,
+              role=@views.TextRole::Control,
+              width=(inner_width - 54.0).max(40.0),
+              height=24.0,
+              align=@core.TextAlign::TextStart,
+              ellipsis=true,
+            ).foreground(if open { ui_text() } else { ui_text_muted() }),
+            @views.container(
+              ui_icon(
+                "chevron-down",
+                size=14.0,
+                color=ui_text_muted(),
+                label=if open { "收起" } else { "展开" },
+              ),
+              width=22.0,
+              height=24.0,
+              padding=0.0,
+            ),
+          ],
+          justify=@views.MainAlign::Between,
+          align=@views.CrossAlign::Center,
+        )
+        .on_tap(message)
+        .semantics_expanded(expanded=open),
+        if open {
+          content
+        } else {
+          @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
+        },
+      ],
+      spacing=6.0,
+      align=@views.CrossAlign::Stretch,
+    ),
+    width~,
+    background=ui_surface(),
+    corner_radius=10.0,
+    border=Some(ui_border_style()),
+    padding=10.0,
+  )
 }
