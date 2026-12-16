@@ -131,12 +131,6 @@ fn ui_details_height(width : Double) -> Double {
 }
 
 ///|
-fn sheet_details_height(width : Double) -> Double {
-  let _ = width
-  132.0
-}
-
-///|
 fn write_details_height(width : Double) -> Double {
   let _ = width
   80.0
@@ -160,7 +154,7 @@ fn write_format_bar_height(width : Double) -> Double {
 
 ///|
 fn ui_title_height() -> Double {
-  38.0
+  44.0
 }
 
 ///|
@@ -398,13 +392,72 @@ fn ui_accent_soft() -> @core.Color {
 }
 
 ///|
-fn ui_accent_hover() -> @core.Color {
-  @core.Color::rgba(r=9.0 / 255.0, g=98.0 / 255.0, b=166.0 / 255.0)
+fn ui_canvas_desk() -> @core.Color {
+  @core.Color::rgba(r=236.0 / 255.0, g=239.0 / 255.0, b=243.0 / 255.0)
 }
 
 ///|
-fn ui_canvas_desk() -> @core.Color {
-  @core.Color::rgba(r=236.0 / 255.0, g=239.0 / 255.0, b=243.0 / 255.0)
+fn ui_transparent() -> @core.Color {
+  @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
+}
+
+///|
+fn ui_vertical_divider(height : Double) -> @moui.View[Msg] {
+  @views.container(
+    @views.text("", role=@views.TextRole::Caption, width=1.0, height=1.0),
+    width=1.0,
+    height=height.max(1.0),
+    background=ui_border(),
+    padding=0.0,
+  )
+}
+
+///|
+fn ui_section_divider(width : Double) -> @moui.View[Msg] {
+  @views.divider(
+    axis=@core.Axis::Horizontal,
+    thickness=1.0,
+    color=ui_border(),
+    inset=0.0,
+  ).frame(width=width.max(1.0), max_height=1.0)
+}
+
+///|
+/// A quiet navigation row. Selection is a pale surface plus a 2 DIP accent
+/// stripe; there is no repeated full card border.
+fn ui_rail_row(
+  child : @moui.View[Msg],
+  width : Double,
+  height : Double,
+  selected : Bool,
+  message : Msg,
+  padding~ : Double = 4.0,
+) -> @moui.View[Msg] {
+  let stripe_height = (height - padding * 2.0).max(12.0)
+  @views.container(
+    @views.row(
+      [
+        @views.container(
+          @views.text("", role=@views.TextRole::Caption, width=2.0, height=1.0),
+          width=2.0,
+          height=stripe_height,
+          background=if selected { ui_accent() } else { ui_transparent() },
+          corner_radius=1.0,
+          padding=0.0,
+        ),
+        @views.container(child, width=(width - 14.0).max(40.0), padding=0.0),
+      ],
+      spacing=4.0,
+      align=@views.CrossAlign::Center,
+    ),
+    width~,
+    height~,
+    background=if selected { ui_selected() } else { ui_transparent() },
+    corner_radius=4.0,
+    padding~,
+  )
+  .on_tap(message)
+  .semantics_selected(selected~)
 }
 
 ///|
@@ -447,7 +500,7 @@ fn ui_ribbon_command(
   let foreground = if !enabled {
     ui_disabled_text()
   } else if primary {
-    @core.Color::white()
+    ui_accent()
   } else if selected {
     ui_accent()
   } else {
@@ -456,11 +509,7 @@ fn ui_ribbon_command(
   let background = if !enabled {
     @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
   } else if primary {
-    if hovered {
-      ui_accent_hover()
-    } else {
-      ui_accent()
-    }
+    ui_accent_soft()
   } else if selected {
     ui_accent_soft()
   } else if hovered {
@@ -876,32 +925,28 @@ fn ui_ribbon(
 }
 
 ///|
-fn ui_panel_card(
-  child : @moui.View[Msg],
-  width : Double,
-  padding~ : Double = 10.0,
-) -> @moui.View[Msg] {
-  @views.container(
-    child,
-    width~,
-    background=ui_surface(),
-    corner_radius=10.0,
-    border=Some(ui_border_style()),
-    padding~,
-  )
-}
-
-///|
 fn ui_status_item_width(label : String) -> Double {
   (label.to_array().length().to_double() * 7.5 + 18.0).max(42.0).min(150.0)
 }
 
 ///|
 fn ui_status_bar(items : Array[String], width : Double) -> @moui.View[Msg] {
-  let split = if items.length() <= 2 { items.length() } else { 2 }
+  let max_items = if ui_narrow(width) {
+    5
+  } else if ui_compact(width) {
+    6
+  } else {
+    8
+  }
+  let shown = if items.length() <= max_items {
+    items.length()
+  } else {
+    max_items
+  }
+  let split = if shown <= 2 { shown } else { 2 }
   let left : Array[@moui.View[Msg]] = []
   let right : Array[@moui.View[Msg]] = []
-  for index in 0..<items.length() {
+  for index in 0..<shown {
     let item = @views.text(
       items[index],
       role=@views.TextRole::Caption,
@@ -986,19 +1031,19 @@ fn ui_inspector_card(
         )
         .on_tap(message)
         .semantics_expanded(expanded=open),
+        ui_section_divider(inner_width),
         if open {
           content
         } else {
           @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
         },
       ],
-      spacing=6.0,
+      spacing=7.0,
       align=@views.CrossAlign::Stretch,
     ),
     width~,
     background=ui_surface(),
-    corner_radius=10.0,
-    border=Some(ui_border_style()),
-    padding=10.0,
+    corner_radius=0.0,
+    padding=8.0,
   )
 }

@@ -1229,7 +1229,7 @@ fn sheet_m5_option_button(
     message,
     width,
     variant=if active {
-      @views.ButtonVariant::Primary
+      @views.ButtonVariant::Tonal
     } else {
       @views.ButtonVariant::Outline
     },
@@ -1239,16 +1239,9 @@ fn sheet_m5_option_button(
 ///|
 fn sheet_m5_find_row(model : Model, width : Double) -> @moui.View[Msg] {
   let m5 = model.sheet_state.m5
-  let find_width = 176.0
+  let find_width = if width < 220.0 { (width - 24.0).max(120.0) } else { 176.0 }
   @views.wrap(
     [
-      @views.text(
-        "查找",
-        role=@views.TextRole::Overline,
-        width=38.0,
-        height=26.0,
-        align=@core.TextAlign::TextStart,
-      ).foreground(@core.Color::rgba(r=0.16, g=0.38, b=0.62)),
       @views.text_field(
         m5.find_query,
         on_input=text => SheetFindQueryChanged(text),
@@ -1319,7 +1312,7 @@ fn sheet_m5_find_row(model : Model, width : Double) -> @moui.View[Msg] {
     ],
     spacing=4.0,
     row_spacing=4.0,
-    width=(width - 16.0).max(200.0),
+    width=(width - 8.0).max(160.0),
   )
 }
 
@@ -1368,13 +1361,6 @@ fn sheet_m5_sort_row(model : Model, width : Double) -> @moui.View[Msg] {
     .replace_all(old="1", new="")
   @views.wrap(
     [
-      @views.text(
-        "排序",
-        role=@views.TextRole::Overline,
-        width=38.0,
-        height=26.0,
-        align=@core.TextAlign::TextStart,
-      ).foreground(@core.Color::rgba(r=0.46, g=0.30, b=0.12)),
       sheet_m5_option_button(
         if m5.sort_has_header {
           "有表头"
@@ -1415,7 +1401,7 @@ fn sheet_m5_sort_row(model : Model, width : Double) -> @moui.View[Msg] {
     ],
     spacing=4.0,
     row_spacing=4.0,
-    width=(width - 16.0).max(200.0),
+    width=(width - 8.0).max(160.0),
   )
 }
 
@@ -1459,13 +1445,6 @@ fn sheet_m5_filter_picker(model : Model) -> @moui.View[Msg] {
 fn sheet_m5_filter_row(model : Model, width : Double) -> @moui.View[Msg] {
   let m5 = model.sheet_state.m5
   let children : Array[@moui.View[Msg]] = [
-    @views.text(
-      "筛选",
-      role=@views.TextRole::Overline,
-      width=38.0,
-      height=26.0,
-      align=@core.TextAlign::TextStart,
-    ).foreground(@core.Color::rgba(r=0.18, g=0.48, b=0.42)),
     sheet_m5_filter_picker(model),
     action_button("全选", SheetSelectAllFilterValues, 48.0),
     action_button("应用", SheetApplyFilter, 48.0),
@@ -1505,96 +1484,6 @@ fn sheet_m5_filter_row(model : Model, width : Double) -> @moui.View[Msg] {
     children,
     spacing=4.0,
     row_spacing=4.0,
-    width=(width - 16.0).max(200.0),
-  )
-}
-
-///|
-fn sheet_m5_bar(model : Model, width : Double) -> @moui.View[Msg] {
-  let has_sheet = model.sheet_state.workbook is Some(_)
-  let m5 = model.sheet_state.m5
-  @views.container(
-    @views.row(
-      [
-        @views.text(
-          "查找视图",
-          role=@views.TextRole::Overline,
-          width=52.0,
-          height=26.0,
-          align=@core.TextAlign::TextStart,
-        ).foreground(ui_text_muted()),
-        action_button(
-          if m5.find_open {
-            "收起查找"
-          } else {
-            "查找替换"
-          },
-          SheetToggleFindPanel(!m5.find_open),
-          76.0,
-          enabled=has_sheet,
-        ),
-        action_button(
-          if m5.sort_open {
-            "收起排序"
-          } else {
-            "排序"
-          },
-          SheetToggleSortPanel(!m5.sort_open),
-          68.0,
-          enabled=has_sheet,
-        ),
-        action_button(
-          if m5.filter_open {
-            "收起筛选"
-          } else {
-            "筛选"
-          },
-          SheetToggleFilterPanel(!m5.filter_open),
-          68.0,
-          enabled=has_sheet,
-        ),
-        if width >= 1000.0 {
-          @views.text(
-            model.sheet_m5_summary(),
-            role=@views.TextRole::Caption,
-            width=(width - 560.0).max(160.0),
-            height=26.0,
-            align=@core.TextAlign::TextStart,
-            ellipsis=true,
-          ).foreground(ui_text_muted())
-        } else {
-          @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
-        },
-      ],
-      spacing=4.0,
-      align=@views.CrossAlign::Center,
-    ),
-    width~,
-    height=ui_secondary_toolbar_height(),
-    background=ui_surface_alt(),
-    border=Some(ui_border_style()),
-    padding=4.0,
-  )
-}
-
-///|
-fn sheet_m5_panel(model : Model, width : Double) -> @moui.View[Msg] {
-  let m5 = model.sheet_state.m5
-  let children : Array[@moui.View[Msg]] = []
-  if m5.find_open {
-    children.push(sheet_m5_find_row(model, width))
-  }
-  if m5.sort_open {
-    children.push(sheet_m5_sort_row(model, width))
-  }
-  if m5.filter_open {
-    children.push(sheet_m5_filter_row(model, width))
-  }
-  @views.container(
-    @views.column(children, spacing=3.0, align=@views.CrossAlign::Stretch),
-    width~,
-    background=ui_surface(),
-    border=Some(ui_border_style()),
-    padding=4.0,
+    width=(width - 8.0).max(160.0),
   )
 }
