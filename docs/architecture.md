@@ -1080,8 +1080,8 @@ tables 与 pages 计算并缓存在 `MoDoc` 内；每次编辑/替换/undo/redo 
   统计可读，DOCX replacement/save 明确返回 native-only 错误，不伪装
   splice 成功。wasm-gc check 覆盖 DTO/app 外壳；native 八包测试覆盖真实
   DOCX round-trip。
-- 已知限制：不做跨文档/正则搜索、公式/页眉页脚/文本框搜索、原生文件
-  对话框、批注/修订/协作；高亮为 run 粒度，跨 run replacement 只保留
+- 已知限制：不做跨文档/正则搜索、公式/页眉页脚/文本框搜索、批注/修订/
+  协作；高亮为 run 粒度，跨 run replacement 只保留
   首 run 格式；Unicode 大小写折叠仅保证 ASCII，CJK 整词按子串规则；
   wasm-gc 替换 native-only。所有降级均在 UI/README 可见且测试固定。
 
@@ -2078,6 +2078,27 @@ transition。进入演示本身**不播放** transition，只有翻页播放；t
 （最多两页在 transition 期间）或一个 running cue，不会留下两个 slide 同时
 残留。快速连按、反向切换和 transition 后入场顺序均有测试覆盖。
 
+### 文件服务与打开/另存为
+
+`program_with_file` 接收可选
+`environment~ : @services.AppEnvironment`，默认
+`@services.AppEnvironment::new()`，并在 program 闭包中捕获
+`environment.services()`。桌面 Linux/macOS/Windows 入口注入
+`@platform_host.app_environment()`；Web 入口注入
+`@web.app_environment()`。文件消息走 `FileServices::open_file` /
+`save_file` 的 `ServiceTask`，通过 `.effect(map=...)` 转成
+`@moui.Effect[Msg]`，再分别调用 `read_bytes` / `write_bytes`。
+
+打开流程在对话框返回路径后读取字节，按 `.pptx`、`.xlsx`/`.xlsm`、
+`.docx` 复用现有 PPTX/XLSX/DOCX loader，并同时设置 `source_path` 与
+`save_path`。取消、服务不可用、读取失败、未知扩展名或解析失败均保留当前
+文档，只在状态/错误字段显示可读诊断。另存为按当前工作区提供
+`pptx`/`xlsx`/`docx` filter 和默认文件名；只有 `write_bytes` 成功后才
+更新 `save_path`、清除 dirty 并显示成功状态，写入中或失败不会提前标记为
+已保存。既有同步 `save~` 回调继续用于 CLI 初始文件、平台保存回调和测试。
+Web 0.10.7 后端能打开浏览器选择器，但 `read_bytes`/`write_bytes` 返回
+unavailable；该错误同样进入可见状态，不能声称 Web 已完成二进制文件读写。
+
 ### fullscreen 与窗口内降级
 
 MoUI 0.10.7 提供真实 `@services.WindowControlSource`
@@ -2116,7 +2137,7 @@ Fade/FlyIn/Wipe、无 chrome、Fade/Push/Wipe 和延迟 After Previous；
 隔离、计时、native fullscreen 请求/恢复与 PDF 隔离。
 
 已知限制：不实现投影仪多屏/演示者窗口、视频/音频、路径动画、退出/强调/
-动作触发器、SmartArt 动画、真实 PowerPoint 级缓动或原生文件对话框；
+动作触发器、SmartArt 动画或真实 PowerPoint 级缓动；
 切换 duration 由 typed speed 映射，不支持自定义 timing/easing；未知
 effect 保留原 XML、演示中瞬时出现并显示 diagnostic；无 native
 fullscreen 时只做窗口内演示。上述降级在 UI/README 可见。
@@ -2252,7 +2273,7 @@ The four offscreen Skia captures reproduce `renderer=skia` with capture
 `diagnostics=[]`; `moui agent inspect` separately reports a Skia text-layout
 warning for the stats/narrow states, documented in the checks file. Known
 limits are no regex/cross-document search, header/footer/formula/text-box
-body search, native file dialog, comments/revisions/collaboration,
+body search, comments/revisions/collaboration,
 run-granularity highlighting, first-run-only formatting for cross-run
 replacement, and native-only DOCX replacement/save under wasm-gc.
 
@@ -2388,7 +2409,7 @@ delete/apply/clear/freeze changes all use 50-step undo and save/reopen
 round-trips. Known limits are chart types limited to Col/Bar/Line/Pie, no chart
 style/data-label/trendline fidelity, no drag/resize, the conditional-format
 subset above, unsupported split panes, native-only XLSX I/O under wasm-gc, and
-no native file dialog, print, or PDF.
+no print or PDF export.
 
 MoSheet M2 keeps `engines/xlsx` as the only package importing
 `@mbtexcel`/`@xlsx`; app/editors consume MoOffice DTOs only. Sparse cell maps

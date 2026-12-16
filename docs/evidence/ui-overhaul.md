@@ -138,9 +138,10 @@ window launch; the evidence above does not claim native-window screenshots.
 
 ## Known limitations / visible downgrades
 
-- MoUI 0.10.7 has no native file dialog. The UI therefore exposes
+- This v1 evidence predates the FileServices integration. The UI exposes
   “加载示例” (not a fake file picker) and keeps save on the real `Save`
-  message.
+  message; current desktop builds additionally provide native open/save-as
+  through MoUI 0.10.7 `AppEnvironment` / `FileServices`.
 - Low-frequency operations live under the real “更多工具” collapse, not a
   fabricated menu/popover. At 720×480 MoSheet’s advanced area scrolls within
   its budget instead of shrinking the grid below the usable minimum.

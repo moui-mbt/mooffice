@@ -297,14 +297,19 @@ moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export \
 ```
 
 最近一次结果：`moon check` 与 `wasm-gc` check exit 0；`moon fmt --check`
-exit 0；native 测试 329/329 passed。`app/pkg.generated.mbti` 在删除旧
-全宽工具条死代码后重新用 `moon info` 同步，无 diff。UI 白盒测试覆盖
-`ui_title_height() == 44`、Ribbon tab/hover 局部状态和 compact 阈值。
+exit 0；文件服务接线后的 native 测试 339/339 passed（含 10 个文件服务
+测试）。`app/pkg.generated.mbti` 重新用 `moon info` 同步，无 diff。UI
+白盒测试覆盖 `ui_title_height() == 44`、Ribbon tab/hover 局部状态和
+compact 阈值。
 
 ## MoUI 0.10.7 限制与真实降级
 
-- MoUI 0.10.7 没有原生文件打开/保存对话框；标题栏“加载示例”是真实内置
-  fixture 入口，保存仍走 `Save`。没有伪造文件选择器。
+- 文件服务已在后续 `wzzc-dev/mooffice-file-dialogs` 接线中接入。桌面
+  Linux/macOS/Windows 使用 `@platform_host.app_environment()` 提供真实原生
+  打开/另存为对话框；Web 使用 `@web.app_environment()`，浏览器选择器可用，
+  但 0.10.7 Web 后端的 `read_bytes`/`write_bytes` 二进制能力不可用，错误
+  会显示在状态栏/属性区。“加载示例”仍是独立内置 fixture 入口，但不再是
+  唯一入口。详见 [`docs/evidence/file-dialogs.md`](file-dialogs.md)。
 - MoUI 0.10.7 没有可验证的 menu/popover API；“更多工具”是真实的
   `ToggleUiDetails` 展开带，不是假菜单。
 - 截图是 2× offscreen Skia surface，不是原生窗口/fullscreen；不声称做过
