@@ -69,7 +69,7 @@ Ribbon 使用 4 个真实 tab（每个工作区 `开始/插入/…`）、2–4 �
 “更多”展开带 `ToggleUiDetails`。MoUI 0.10.7 的
 `@views.lucide_icon`、segmented control、picker、wrap、scroll view 和
 text field 是实际使用的 primitive，没有 emoji/Unicode 图标或假
-menu/popover/file dialog。
+menu/popover。
 
 - **MoSlide**：Ribbon `开始/插入/切换动画/演示`；缩略图改为无整卡边框的
   紧凑行，选中行用 2 DIP 左侧强调线和淡蓝底，浅灰 desk 上居中白色 16:9
@@ -110,12 +110,18 @@ MoSheet 数据工具在真实 ScrollView 内滚动，中心画布保留至少 28
 `docs/images/ui-v3-mowrite-1440x900.png`；720/1280 及其属性面板、数据工具、
 表格、页面设置、页眉页脚、查找截图均在 `docs/images/ui-v3-*.png`，原始
 MoUI JSON 与 compact semantics/audit 在 `docs/evidence/ui-v3/`。
+真实打开/保存/另存为的接线、测试和截图见
+[`docs/evidence/file-dialogs.md`](docs/evidence/file-dialogs.md)。
 
-当前 MoUI 0.10.7 的明确降级：没有原生文件对话框，因此“加载示例”是真实
-内置 fixture 入口；没有可验证的 menu/popover，因此低频命令使用真实
-Ribbon 展开带而不是假菜单；MoSheet M5 筛选 picker 在证据中保持收起，
-避免 offscreen renderer scope diagnostics。截图是真实 offscreen Skia
-渲染，不冒充原生窗口/fullscreen。
+当前已接入 MoUI 0.10.7 `AppEnvironment` / `FileServices`：桌面 Linux、
+macOS、Windows 入口提供真实原生打开/另存为对话框，三个工作区共用同一套
+打开、保存和另存为流程；“加载示例”仍是独立的内置 fixture 入口，但不再是
+唯一入口。Web 后端能打开浏览器文件选择器，但 0.10.7 的 Web
+`read_bytes`/`write_bytes` 二进制能力不可用，实际服务错误会显示在状态栏/
+属性区，不能把 Web 视为已完成原生文件读写。没有可验证的 menu/popover，
+因此低频命令使用真实 Ribbon 展开带而不是假菜单；MoSheet M5 筛选 picker
+在证据中保持收起，避免 offscreen renderer scope diagnostics。截图是真实
+offscreen Skia 渲染，不冒充原生窗口/fullscreen。
 
 ![MoSlide M5](docs/images/moslide-m5.png)
 
@@ -220,9 +226,9 @@ Fade、FlyIn Right、Wipe Up，状态栏显示 `动画预览 2/3 · 100%`。表�
   非空备注，第 3 页无备注；截图和像素/OCR/哈希证据见
   `docs/images/moslide-m5.png` 与 `docs/evidence/moslide-m5-*`。
 - **已知限制**：不实现投影仪多屏/演示者窗口、视频/音频、路径动画、退出/
-  强调/动作触发器、SmartArt 动画、真实 PowerPoint 级缓动或原生文件
-  对话框；动画/切换只覆盖 DTO 中的基础子集，未识别 effect 保留原 XML
-  并显示诊断。无原生 fullscreen 的宿主只做窗口内演示，不伪造“已全屏”。
+  强调/动作触发器、SmartArt 动画或真实 PowerPoint 级缓动；动画/切换只
+  覆盖 DTO 中的基础子集，未识别 effect 保留原 XML 并显示诊断。无原生
+  fullscreen 的宿主只做窗口内演示，不伪造“已全屏”。
 - **M5 本地门禁**：
 
 ```sh
@@ -640,8 +646,8 @@ cell 段落/run。其他证据：
   save/reopen 与 run 格式保留、失败无半截文档、50 步边界、CJK/emoji
   字符边界、表格/页眉页脚/页面设置不回归、统计更新与重开、页码跳转与
   滚动可见区。完整八包 native 门禁为 **324 passed / 0 failed**。
-  已知限制：不做正则/跨文档搜索、公式/页眉页脚/文本框正文搜索、原生文件
-  对话框、批注/修订/协作；wasm-gc 下搜索/统计保持同形只读 stub，DOCX
+  已知限制：不做正则/跨文档搜索、公式/页眉页脚/文本框正文搜索、批注/
+  修订/协作；wasm-gc 下搜索/统计保持同形只读 stub，DOCX
   替换与保存明确 native-only；跨 run 替换只保留首 run 格式，高亮为 run
   粒度。M5 不修改 MoSlide/MoSheet DTO 或引擎。
 
@@ -808,7 +814,7 @@ moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export \
   `docx_stub`，PDF 明确 native-only。
 - **不做的范围**：M3 不承诺脚注/尾注、分栏、多节页面设置/分节符编辑、
   页眉页脚富文本/页码域/目录域/表格编辑，也不从不存在的 story 新建
-  part；不提供原生文件对话框、打印、协作或实时预览。`pagelayout` README
+  part；不提供打印、协作或实时预览。`pagelayout` README
   明确的 footnotes/endnotes、columns 与多节 paragraph section geometry
   限制继续存在。
 
@@ -853,16 +859,16 @@ moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export \
 - **不做的范围**：M2 只承诺 fixture 覆盖的 3×3 表格、PNG/JPEG 与全篇 PDF；
   不做新增/删除行列、合并/拆分 cell、列宽/行高编辑、表格样式设计、图片
   插入/替换/裁剪/浮动定位、SVG/GIF、页眉页脚/脚注/批注/公式/图表编辑、
-  连续多页滚动/跨页选择/打印/原生文件对话框/协作/实时预览；也不声明完整
+  连续多页滚动/跨页选择/打印/协作/实时预览；也不声明完整
   DOCX/PDF fidelity。合并 cell 只提供 `pagelayout` 只读几何并在 UI 标注，
   拒绝编辑。M2 范围内的页眉页脚限制已被 M3 的纯文本 story 读取/编辑与
   单节页面设置取代；脚注/批注/公式/图表仍不在范围内。
 
 ### MoWrite M0（回归保留）
 
-- 可从 CLI 参数打开 `.docx`，也可加载内置演示；原生平台入口读取文件字节并注入
-  app，app 按扩展名选择 MoWrite。保存写回 CLI 来源路径；内置演示写入当前目录
-  的 `mowrite-demo-edited.docx`。
+- 可从 CLI 参数打开 `.docx`，也可加载内置演示或使用原生打开对话框；原生
+  平台入口读取文件字节并注入 app，app 按扩展名选择 MoWrite。保存写回来源
+  路径；内置演示写入当前目录的 `mowrite-demo-edited.docx`。
 - `engines/docx/` 是唯一 import `moonbitlang/docx2html@0.8.1` 与
   `moonbitlang/pagelayout@0.8.5` 的包，公开 MoOffice-owned DTO：`MoDoc`、
   `MoDocParagraph`、`MoDocRun`、`MoDocPage`、`MoDocPageItem` 等，以及
@@ -958,7 +964,7 @@ moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export \
 MoSheet M5 已知限制：筛选为当前会话视图，不写回 `autoFilter`/hidden 行，
 关闭后不会持久化；排序只接受纯值矩形范围，不翻译相对公式引用，也不
 支持合并/验证/批注结构排序；替换公式只接受合法公式文本，普通文本替换
-不会把公式缓存值伪装成公式；没有原生文件对话框、打印、协作、实时预览
+不会把公式缓存值伪装成公式；不提供打印、协作、实时预览
 或逐格替换进度条。无匹配、范围/公式/合并/验证/批注拒绝和 wasm-gc
 边界都在 UI/README 中显示可读中文诊断。
 
@@ -1187,8 +1193,8 @@ chart kind/series range/跨表/损坏 range 诊断、四种 DTO 渲染非空像�
   提示“仍有公式引用”，不会静默制造 `#REF!`。未被任何公式引用的表可以安全
   重命名。该限制在 UI 与 README 可见。
 - **不做的范围**：M2 本身不扩展 mbtexcel 的 300+ 函数集合、不做公式复制时的
-  相对引用平移、不实现 3D/外部引用、透视表、数据验证、图片/批注、打印或
-  原生文件对话框；图表、条件格式与冻结窗格已在后续 M3 交付。上述限制不会用
+  相对引用平移、不实现 3D/外部引用、透视表、数据验证、图片/批注或打印；
+  图表、条件格式与冻结窗格已在后续 M3 交付。上述限制不会用
   静态缓存或空白静默伪装。
 
 ### MoSheet M1（回归保留）
@@ -1199,7 +1205,8 @@ chart kind/series range/跨表/损坏 range 诊断、四种 DTO 渲染非空像�
 
 - 可从 CLI 参数打开 `.xlsx` / `.xlsm`，也可加载内置演示或程序化 fixture
   `fixtures/mooffice-sheet.xlsx`；原生平台入口读取文件字节并注入 app，app 按
-  扩展名选择 MoSheet。仍不提供原生文件对话框。
+  扩展名选择 MoSheet。原生打开/另存为由应用级 FileServices 流程提供，与
+  CLI 和内置示例入口并列。
 - 左侧列出 sheet tabs，点击切换 active sheet；网格使用一个 MoUI canvas 自绘，
   只遍历可见行列并绘制 row/column headers、gridlines、文本、范围高亮、活动
   单元格边框和 resize hover。底层仍是稀疏 cell map 与 XLSX 最大范围
@@ -1408,7 +1415,8 @@ MoSlide 的 PDF 导出在 wasm-gc 下同样由同形 stub 明确报 native-only�
 显示“PDF 导出仅 native”。
 标准 Linux 原生窗口需安装 Skia/Vulkan 链接依赖；
 `MOUI_SKIA_DISABLE_PREBUILD_SKIA=1` 只用于快速 check/test，不用于打开窗口。
-不提供原生文件对话框；打开文件依赖 CLI 参数、内置演示与顶部工作区切换。
+桌面入口支持原生文件服务；打开文件也可使用 CLI 参数、内置演示与顶部工作区
+切换。Web 的浏览器选择器与二进制限制见上文。
 
 ### Fixtures
 
@@ -2197,8 +2205,8 @@ full-fidelity XLSX 编辑。
   因此 **图表样式会被重置**，PowerPoint 自定义样式/主题颜色不保留。重建后
   只保留一个可见 chart，数据、frame 与 z-order 有测试断言；UI 与 README
   均明确该限制。
-- M3 不承诺 chart 富格式编辑（坐标轴样式、数据标签、主题、3D 效果等），也不
-  提供原生文件对话框。图表标题只能编辑纯文本；unsupported 图表不可编辑数据。
+- M3 不承诺 chart 富格式编辑（坐标轴样式、数据标签、主题、3D 效果等）。
+  图表标题只能编辑纯文本；unsupported 图表不可编辑数据。
 - 切换只覆盖 None/Fade/Push/Wipe 与方向/speed/auto-advance；不播放切换动画。
   动画/timeline 留到 M4，回开既有 `<p:timing>` 只保留在
   `Slide.extension`，不承诺再次编辑。
@@ -2275,8 +2283,8 @@ full-fidelity XLSX 编辑。
   paragraph section geometry 有限；M3 不承诺脚注/尾注布局或编辑、分栏、
   多节页面设置、页码/目录/交叉引用域编辑、header/footer 图片/表格编辑。
 - MoWrite 页面一次显示一页，可通过页面栏、上一页/下一页、PageUp/PageDown 与
-  滚轮切换；不支持连续多页滚动、跨页选区、打印对话框、原生文件对话框或实时
-  预览。M2/M4 提供 native-only 静态 PDF 导出（保存到源文件旁的
+  滚轮切换；不支持连续多页滚动、跨页选区、打印对话框或实时预览。M2/M4
+  提供 native-only 静态 PDF 导出（保存到源文件旁的
   `mowrite-demo.pdf`，demo 写入当前目录），支持 `pdfinfo`/`pdftoppm` 验页；
   不支持 PDF 编辑或交互打印，wasm-gc 明确报“PDF 导出仅 native”。任何内容/
   结构编辑都会重新分页，页面切换不重建文档；未映射回源段落的 glyph run 不
@@ -2292,8 +2300,8 @@ full-fidelity XLSX 编辑。
   不承诺持久化筛选条件。排序只承诺纯值矩形范围，范围含公式/合并/验证/
   批注时明确拒绝；不翻译相对公式引用，也不排序这些结构。替换公式默认
   跳过，只有“含公式”且替换值为合法公式文本时才写回；替换全部为同步
-  命令并返回计数/诊断，不提供逐格进度条。无原生文件对话框、打印/PDF、
-  协作或实时预览。
+  命令并返回计数/诊断，不提供逐格进度条。不提供打印/PDF、协作或实时
+  预览。
 - MoSheet M4 合并只支持当前矩形选区且拒绝单 cell、嵌套/重叠与跨表 merge；
   合并前要求除 origin 外无 covered 非空 cell，取消合并要求选区完整覆盖已有
   merge，隐藏 covered cell 仍有内容时拒绝暴露。已存在的不支持 merge 保留
@@ -2321,7 +2329,7 @@ full-fidelity XLSX 编辑。
   panes/DTO 并显示“仅支持冻结”诊断，不承诺可编辑。冻结行列数按真实
   x_split/y_split 写入；测试覆盖 fixture 的 1 行/1 列与 C5 的 4 行/2 列，
   并回归滚动/点击/范围选择/编辑坐标。不实现冻结窗格拖拽调整、打印区域或
-  页面布局。无原生文件对话框、打印、PDF 导出或媒体/透视表/切片器编辑。
+  页面布局。不提供打印、PDF 导出或媒体/透视表/切片器编辑。
 - 剪贴板公式按原始文本复制，**不做相对引用翻译**；不复制样式，粘贴保留目标
   cell 原有格式。系统 TSV 优先用于跨应用文本粘贴，进程内 typed 矩阵用于保真
   空值/数值/布尔/公式；仅 Linux native 入口接入了真实系统剪贴板，macOS、
@@ -2346,7 +2354,8 @@ full-fidelity XLSX 编辑。
   编辑及 PDF 导出均明确报 native-only，Web 不是本轮可往返的交付目标。
   `engines/xlsx_stub/` 同步 M2 DTO 形状和预览数据，但公式重算、数字格式与
   工作表命令在 wasm-gc 下不会伪装成真实 XLSX I/O。
-- 不提供原生文件对话框；只支持 CLI path、内置 demo 与工作区切换。
+- 原生打开/另存为由应用级 FileServices 流程提供；CLI path、内置 demo 与
+  工作区切换仍可用。
 - 未知 XLSX part 只在上游 mbtexcel 保存能保留的范围内保留；不是完整 OOXML
   round-trip 保证。
 - 本机实际验证的是 Linux headless 包、wasm-gc check 与 Linux offscreen Skia
@@ -2446,8 +2455,8 @@ and a 4x4 table. The four offscreen Skia captures reproduce
 `renderer=skia` with capture `diagnostics=[]`; `moui agent inspect` separately
 reports a Skia text-layout warning for the stats/narrow states, documented
 in the checks file. Known limits are no regex/cross-document search,
-header/footer/formula/text-box body search, native file dialog,
-comments/revisions/collaboration, run-granularity highlighting, first-run-only
+header/footer/formula/text-box body search, comments/revisions/collaboration,
+run-granularity highlighting, first-run-only
 formatting for cross-run replacement, and native-only DOCX replacement/save
 under wasm-gc (read-only search/stats keep the same DTO shape).
 
@@ -2544,7 +2553,7 @@ paints conditional fills before cell text. Apply/clear and freeze changes are
 upstream order while other ranges are preserved. Known limits are
 Col/Bar/Line/Pie only, no chart style/data-label/trendline fidelity or chart
 drag/resize, the basic conditional-format subset, unsupported split panes,
-native-only XLSX I/O under wasm-gc, and no native file dialog, print, or PDF.
+native-only XLSX I/O under wasm-gc, and no print or PDF export.
 
 `engines/docx` remains the only package importing docx2html/pagelayout and
 exposes MoOffice-owned DOCX DTOs. M3 adds `MoHeaderFooter` (kind Default/
@@ -2682,8 +2691,8 @@ margin-only writeback, explicit `w:br type=page` detection only, and
 native-only DOCX/PDF under wasm-gc; MoSheet
 chart types limited to Col/Bar/Line/Pie, no chart style/data-label/trendline
 fidelity or drag/resize, the basic conditional-format subset, unsupported
-split panes, and no native XLSX I/O under wasm-gc, native file dialog, print,
-or PDF; MoSheet M4 limits are rectangular non-overlapping merge only, no
+split panes, and no native XLSX I/O under wasm-gc, print or PDF; MoSheet M4
+limits are rectangular non-overlapping merge only, no
 nested/cross-sheet merge, inline-list validation only (with upstream
 `show_drop_down=false` readback), and classic plain-text comments only with no
 replies/threads/rich text/images/author management; MoSheet M5 limits are

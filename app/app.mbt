@@ -80,6 +80,8 @@ pub struct Model {
   priv preview_progress : Double
   priv source_path : String
   priv save_path : String
+  priv pending_save_path : String
+  priv pending_save_kind : DocKind?
   priv status : String
   priv error : String?
   priv pdf_path : String
@@ -610,6 +612,12 @@ pub(all) enum Msg {
   Undo
   Redo
   Save
+  OpenFileRequested
+  SaveFileAsRequested
+  FileOpenPicked(@services.ServiceTaskResult[String])
+  FileReadCompleted(String, @services.ServiceTaskResult[Bytes])
+  FileSavePicked(@services.ServiceTaskResult[String])
+  FileWriteCompleted(String, @services.ServiceTaskResult[Unit])
 }
 
 ///|
@@ -792,6 +800,8 @@ fn empty_model() -> Model {
     preview_progress: 0.0,
     source_path: "",
     save_path: default_save_path(),
+    pending_save_path: "",
+    pending_save_kind: None,
     status: "正在加载演示",
     error: None,
     pdf_path: "",
@@ -1560,6 +1570,33 @@ pub fn Model::save_path_value(self : Model) -> String {
     MoSlide => self.save_path
     MoSheet => self.sheet_state.save_path
     MoWrite => self.write_state.save_path
+  }
+}
+
+///|
+pub fn Model::source_path_value(self : Model) -> String {
+  match self.kind {
+    MoSlide => self.source_path
+    MoSheet => self.sheet_state.source_path
+    MoWrite => self.write_state.source_path
+  }
+}
+
+///|
+pub fn Model::active_status_value(self : Model) -> String {
+  match self.kind {
+    MoSlide => self.status
+    MoSheet => self.sheet_state.status
+    MoWrite => self.write_state.status
+  }
+}
+
+///|
+pub fn Model::active_error_value(self : Model) -> String? {
+  match self.kind {
+    MoSlide => self.error
+    MoSheet => self.sheet_state.error
+    MoWrite => self.write_state.error
   }
 }
 
@@ -4320,9 +4357,9 @@ fn Model::insert_shape(self : Model, kind : @engine.MoInsertKind) -> Model {
 }
 
 ///|
-/// Insert the built-in real PNG fixture. There is no native file dialog in
-/// M2, so the toolbar path is deterministic and offline; CLI entry points can
-/// load any PPTX containing PNG/JPEG media instead.
+/// Insert the built-in real PNG fixture. Document open/save flows use the
+/// native FileServices dialogs; this image command remains deterministic and
+/// offline because the current UI does not expose an image picker.
 fn Model::insert_picture(self : Model) -> Model {
   let self = self.commit_pending_edits()
   if self.has_pending_edit() {
@@ -12005,6 +12042,449 @@ fn save_document(
 }
 
 ///|
+fn Model::clear_pending_save(self : Model) -> Model {
+  { ..self, pending_save_path: "", pending_save_kind: None, }
+}
+
+///|
+fn Model::set_file_status(self : Model, status : String) -> Model {
+  match self.kind {
+    MoSlide => { ..self, status, error: None, }
+    MoSheet =>
+      { ..self, sheet_state: { ..self.sheet_state, status, error: None, }, }
+    MoWrite =>
+      { ..self, write_state: { ..self.write_state, status, error: None, }, }
+  }
+}
+
+///|
+fn Model::set_file_error(
+  self : Model,
+  status : String,
+  error : String,
+) -> Model {
+  match self.kind {
+    MoSlide => invalid_state(self, status, error)
+    MoSheet => invalid_sheet_state(self, status, error)
+    MoWrite => invalid_write_state(self, status, error)
+  }
+}
+
+///|
+fn service_error_text(error : @services.ServiceError) -> String {
+  if error.code == "" {
+    error.message
+  } else {
+    error.code + ": " + error.message
+  }
+}
+
+///|
+fn save_as_extension(kind : DocKind) -> String {
+  match kind {
+    MoSlide => "pptx"
+    MoSheet => "xlsx"
+    MoWrite => "docx"
+  }
+}
+
+///|
+fn replace_file_extension(name : String, extension : String) -> String {
+  let chars = name.to_array()
+  let mut dot = -1
+  for index, ch in chars {
+    if ch == '/' || ch == '\\' {
+      dot = -1
+    } else if ch == '.' {
+      dot = index
+    }
+  }
+  let stem = if dot > 0 { String::from_array(chars[0:dot]) } else { name }
+  let stem = if stem == "" { "mooffice-file" } else { stem }
+  stem + "." + extension
+}
+
+///|
+fn Model::save_as_default_name(self : Model) -> String {
+  let name = ui_basename(self.save_path_value())
+  replace_file_extension(name, save_as_extension(self.kind))
+}
+
+///|
+fn Model::open_document_bytes(
+  self : Model,
+  path : String,
+  bytes : Bytes,
+) -> Result[Model, String] {
+  let lower = path.to_lower()
+  if lower.has_suffix(".pptx") {
+    let document = @engine.PptxDocument::load(bytes.to_fixedarray()) catch {
+      error => return Err("PPTX 解析失败：" + error.to_string())
+    }
+    return Ok(load_document(self, document, path, path, "已打开 " + path))
+  }
+  if lower.has_suffix(".xlsx") || lower.has_suffix(".xlsm") {
+    let workbook = @xlsx_engine.MoWorkbook::load(bytes.to_fixedarray()) catch {
+      error => return Err("XLSX 解析失败：" + error.to_string())
+    }
+    return Ok(
+      load_sheet_document(self, workbook, path, path, "已打开 " + path),
+    )
+  }
+  if lower.has_suffix(".docx") {
+    let doc = @docx_engine.MoDoc::load(bytes.to_fixedarray()) catch {
+      error => return Err("DOCX 解析失败：" + error.to_string())
+    }
+    return Ok(load_write_document(self, doc, path, path, "已打开 " + path))
+  }
+  Err(
+    "不支持的文件类型：" +
+    path +
+    "（仅支持 pptx、xlsx、xlsm、docx）",
+  )
+}
+
+///|
+fn Model::serialize_for_save_as(
+  self : Model,
+) -> (Model, Result[FixedArray[Byte], String]) {
+  match self.kind {
+    MoSlide => {
+      let committed = self.commit_pending_edits()
+      if committed.has_pending_edit() {
+        return (
+          committed,
+          Err("当前文本编辑尚未提交，无法另存为"),
+        )
+      }
+      let document = match committed.document {
+        None => return (committed, Err("没有可保存的演示"))
+        Some(document) => document
+      }
+      let bytes = document.save() catch {
+        error => return (committed, Err(error.to_string()))
+      }
+      (committed, Ok(bytes))
+    }
+    MoSheet => {
+      let state = commit_formula_if_dirty(commit_cell_edit(self.sheet_state))
+      let committed = { ..self, sheet_state: state, }
+      let workbook = match state.workbook {
+        None => return (committed, Err("没有可保存的 XLSX 文档"))
+        Some(workbook) => workbook
+      }
+      let bytes = workbook.save() catch {
+        error => return (committed, Err(error.to_string()))
+      }
+      (committed, Ok(bytes))
+    }
+    MoWrite => {
+      let state = commit_all_write_edits_state(self.write_state)
+      let committed = { ..self, write_state: state, }
+      if state.edit_open {
+        return (committed, Err("段落仍在编辑中，无法另存为"))
+      }
+      if state.hf_editing {
+        return (committed, Err("页眉页脚仍在编辑中，无法另存为"))
+      }
+      let doc = match state.doc {
+        None => return (committed, Err("没有可保存的 DOCX 文档"))
+        Some(doc) => doc
+      }
+      let bytes = doc.save() catch {
+        error => return (committed, Err(error.to_string()))
+      }
+      (committed, Ok(bytes))
+    }
+  }
+}
+
+///|
+fn Model::pending_save_matches(self : Model, path : String) -> Bool {
+  if self.pending_save_path != path {
+    false
+  } else {
+    match self.pending_save_kind {
+      Some(kind) => kind == self.kind
+      None => false
+    }
+  }
+}
+
+///|
+fn Model::finish_pending_save(self : Model, path : String) -> Model {
+  let next = match self.kind {
+    MoSlide =>
+      {
+        ..self,
+        dirty: false,
+        source_path: if self.source_path == "" {
+          path
+        } else {
+          self.source_path
+        },
+        save_path: path,
+        status: "已另存为 " + path,
+        error: None,
+      }
+    MoSheet =>
+      {
+        ..self,
+        sheet_state: {
+          ..self.sheet_state,
+          dirty: false,
+          source_path: if self.sheet_state.source_path == "" {
+            path
+          } else {
+            self.sheet_state.source_path
+          },
+          save_path: path,
+          status: "已另存为 " + path,
+          error: None,
+        },
+      }
+    MoWrite =>
+      {
+        ..self,
+        write_state: {
+          ..self.write_state,
+          dirty: false,
+          source_path: if self.write_state.source_path == "" {
+            path
+          } else {
+            self.write_state.source_path
+          },
+          save_path: path,
+          status: "已另存为 " + path,
+          error: None,
+        },
+      }
+  }
+  next.clear_pending_save()
+}
+
+///|
+fn open_file_requested(
+  model : Model,
+  services : @services.AppServices,
+) -> (Model, @moui.Effect[Msg]) {
+  let next = model
+    .clear_pending_save()
+    .set_file_status("请选择要打开的文件…")
+  let effect = services
+    .files()
+    .open_file(
+      options=@services.FileDialogOptions::new(title="打开文件", filters=[
+        "pptx", "xlsx", "xlsm", "docx",
+      ]),
+    )
+    .effect(map=result => FileOpenPicked(result))
+  (next, effect)
+}
+
+///|
+fn file_open_picked(
+  model : Model,
+  result : @services.ServiceTaskResult[String],
+  services : @services.AppServices,
+) -> (Model, @moui.Effect[Msg]) {
+  match result {
+    Success(path) =>
+      if path == "" {
+        (
+          model.set_file_error(
+            "打开文件失败", "文件对话框返回了空路径",
+          ),
+          @moui.Effect::none(),
+        )
+      } else {
+        let next = model.set_file_status("正在读取 " + path + "…")
+        let effect = services
+          .files()
+          .read_bytes(path)
+          .effect(map=result => FileReadCompleted(path, result))
+        (next, effect)
+      }
+    Failure(error) =>
+      (
+        model.set_file_error(
+          "打开文件对话框不可用",
+          service_error_text(error),
+        ),
+        @moui.Effect::none(),
+      )
+    Cancelled =>
+      (
+        model.set_file_error("已取消打开", "文件选择已取消"),
+        @moui.Effect::none(),
+      )
+  }
+}
+
+///|
+fn file_read_completed(
+  model : Model,
+  path : String,
+  result : @services.ServiceTaskResult[Bytes],
+) -> (Model, @moui.Effect[Msg]) {
+  match result {
+    Success(bytes) =>
+      match model.open_document_bytes(path, bytes) {
+        Ok(opened) => (opened, @moui.Effect::none())
+        Err(message) =>
+          (
+            model.set_file_error("打开文件失败", message),
+            @moui.Effect::none(),
+          )
+      }
+    Failure(error) =>
+      (
+        model.set_file_error("读取文件失败", service_error_text(error)),
+        @moui.Effect::none(),
+      )
+    Cancelled =>
+      (
+        model.set_file_error("已取消读取", "读取 " + path + " 已取消"),
+        @moui.Effect::none(),
+      )
+  }
+}
+
+///|
+fn save_file_as_requested(
+  model : Model,
+  services : @services.AppServices,
+) -> (Model, @moui.Effect[Msg]) {
+  let extension = save_as_extension(model.kind)
+  let next = model
+    .clear_pending_save()
+    .set_file_status("请选择另存为位置…")
+  let effect = services
+    .files()
+    .save_file(
+      options=@services.FileDialogOptions::new(
+        title="另存为",
+        filters=[extension],
+        default_name=Some(model.save_as_default_name()),
+      ),
+    )
+    .effect(map=result => FileSavePicked(result))
+  (next, effect)
+}
+
+///|
+fn file_save_picked(
+  model : Model,
+  result : @services.ServiceTaskResult[String],
+  services : @services.AppServices,
+) -> (Model, @moui.Effect[Msg]) {
+  match result {
+    Success(path) =>
+      if path == "" {
+        (
+          model.set_file_error(
+            "另存为失败", "文件对话框返回了空路径",
+          ),
+          @moui.Effect::none(),
+        )
+      } else {
+        let (committed, payload) = model.serialize_for_save_as()
+        match payload {
+          Err(message) =>
+            (
+              committed.set_file_error("序列化失败", message),
+              @moui.Effect::none(),
+            )
+          Ok(bytes) => {
+            let next = {
+              ..committed.set_file_status("正在写入 " + path + "…"),
+              pending_save_path: path,
+              pending_save_kind: Some(committed.kind),
+            }
+            let effect = services
+              .files()
+              .write_bytes(path, Bytes::from_array(bytes))
+              .effect(map=result => FileWriteCompleted(path, result))
+            (next, effect)
+          }
+        }
+      }
+    Failure(error) =>
+      (
+        model.set_file_error(
+          "另存为对话框不可用",
+          service_error_text(error),
+        ),
+        @moui.Effect::none(),
+      )
+    Cancelled =>
+      (
+        model.set_file_error(
+          "已取消另存为", "保存位置选择已取消",
+        ),
+        @moui.Effect::none(),
+      )
+  }
+}
+
+///|
+fn file_write_completed(
+  model : Model,
+  path : String,
+  result : @services.ServiceTaskResult[Unit],
+) -> (Model, @moui.Effect[Msg]) {
+  let matches_pending = model.pending_save_matches(path)
+  match result {
+    Success(_) =>
+      if matches_pending {
+        (model.finish_pending_save(path), @moui.Effect::none())
+      } else {
+        (
+          model
+          .clear_pending_save()
+          .set_file_status(
+            "文件已写入 " + path + "，当前文档未改变保存状态",
+          ),
+          @moui.Effect::none(),
+        )
+      }
+    Failure(error) => {
+      let next = model.clear_pending_save()
+      (
+        next.set_file_error("另存为失败", service_error_text(error)),
+        @moui.Effect::none(),
+      )
+    }
+    Cancelled => {
+      let next = model.clear_pending_save()
+      (
+        next.set_file_error("已取消写入", "写入 " + path + " 已取消"),
+        @moui.Effect::none(),
+      )
+    }
+  }
+}
+
+///|
+pub fn update_with_services(
+  model : Model,
+  message : Msg,
+  save : (String, FixedArray[Byte]) -> Result[Unit, String],
+  services : @services.AppServices,
+) -> (Model, @moui.Effect[Msg]) {
+  match message {
+    OpenFileRequested => open_file_requested(model, services)
+    FileOpenPicked(result) => file_open_picked(model, result, services)
+    FileReadCompleted(path, result) => file_read_completed(model, path, result)
+    SaveFileAsRequested => save_file_as_requested(model, services)
+    FileSavePicked(result) => file_save_picked(model, result, services)
+    FileWriteCompleted(path, result) =>
+      file_write_completed(model, path, result)
+    _ => (update_with_save(model, message, save), @moui.Effect::none())
+  }
+}
+
+///|
 pub fn update_with_save(
   model : Model,
   message : Msg,
@@ -12948,6 +13428,30 @@ pub fn update_with_save(
         MoWrite => model.redo_write()
       }
     Save => save_active_document(model, save)
+    OpenFileRequested =>
+      model.set_file_error(
+        "打开文件不可用", "当前 update 没有 AppEnvironment 文件服务",
+      )
+    SaveFileAsRequested =>
+      model.set_file_error(
+        "另存为不可用", "当前 update 没有 AppEnvironment 文件服务",
+      )
+    FileOpenPicked(_) =>
+      model.set_file_error(
+        "打开文件不可用", "文件选择结果没有对应的 AppEnvironment",
+      )
+    FileReadCompleted(_path, _result) =>
+      model.set_file_error(
+        "打开文件不可用", "文件读取结果没有对应的 AppEnvironment",
+      )
+    FileSavePicked(_) =>
+      model.set_file_error(
+        "另存为不可用", "保存位置结果没有对应的 AppEnvironment",
+      )
+    FileWriteCompleted(_path, _result) =>
+      model.set_file_error(
+        "另存为不可用", "文件写入结果没有对应的 AppEnvironment",
+      )
   }
 }
 
@@ -13200,11 +13704,30 @@ fn slide_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
         [
           ui_ribbon_command(
             model,
+            "slide-home-open",
+            "打开文件",
+            "folder-open",
+            OpenFileRequested,
+            compact~,
+            compact_label=true,
+          ),
+          ui_ribbon_command(
+            model,
+            "slide-home-save-as",
+            "另存为",
+            "file",
+            SaveFileAsRequested,
+            compact~,
+            compact_label=true,
+          ),
+          ui_ribbon_command(
+            model,
             "slide-home-demo",
             "加载示例",
             "upload",
             LoadDemo,
             compact~,
+            compact_label=true,
           ),
           ui_ribbon_command(
             model,
@@ -13213,6 +13736,7 @@ fn slide_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
             "save",
             Save,
             compact~,
+            compact_label=true,
             primary=true,
           ),
           ui_ribbon_command(
@@ -13226,9 +13750,9 @@ fn slide_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
           ),
         ],
         if compact {
-          110.0
+          262.0
         } else {
-          188.0
+          314.0
         },
       ),
     )
@@ -13917,6 +14441,13 @@ fn slide_list(
         selected,
         SelectSlide(index),
         padding=3.0,
+      ),
+    )
+  }
+  if count == 0 {
+    entries.push(
+      ui_empty_note(
+        "未加载演示，打开文件或加载示例开始", inner_width,
       ),
     )
   }
@@ -15235,11 +15766,30 @@ fn sheet_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
         [
           ui_ribbon_command(
             model,
+            "sheet-home-open",
+            "打开文件",
+            "folder-open",
+            OpenFileRequested,
+            compact~,
+            compact_label=true,
+          ),
+          ui_ribbon_command(
+            model,
+            "sheet-home-save-as",
+            "另存为",
+            "file",
+            SaveFileAsRequested,
+            compact~,
+            compact_label=true,
+          ),
+          ui_ribbon_command(
+            model,
             "sheet-home-demo",
             "加载示例",
             "upload",
             LoadSheetDemo,
             compact~,
+            compact_label=true,
           ),
           ui_ribbon_command(
             model,
@@ -15248,13 +15798,14 @@ fn sheet_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
             "save",
             Save,
             compact~,
+            compact_label=true,
             primary=true,
           ),
         ],
         if compact {
-          74.0
+          224.0
         } else {
-          126.0
+          251.0
         },
       ),
     )
@@ -16475,7 +17026,7 @@ fn sheet_rail(
   if names.length() == 0 {
     children.push(
       ui_empty_note(
-        "未加载工作簿，点击“加载示例”开始", inner_width,
+        "未加载工作簿，打开文件或加载示例开始", inner_width,
       ),
     )
   }
@@ -16849,11 +17400,30 @@ fn write_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
         [
           ui_ribbon_command(
             model,
+            "write-home-open",
+            "打开文件",
+            "folder-open",
+            OpenFileRequested,
+            compact~,
+            compact_label=true,
+          ),
+          ui_ribbon_command(
+            model,
+            "write-home-save-as",
+            "另存为",
+            "file",
+            SaveFileAsRequested,
+            compact~,
+            compact_label=true,
+          ),
+          ui_ribbon_command(
+            model,
             "write-home-demo",
             "加载示例",
             "upload",
             LoadWriteDemo,
             compact~,
+            compact_label=true,
           ),
           ui_ribbon_command(
             model,
@@ -16862,6 +17432,7 @@ fn write_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
             "save",
             Save,
             compact~,
+            compact_label=true,
             primary=true,
           ),
           ui_ribbon_command(
@@ -16875,9 +17446,9 @@ fn write_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
           ),
         ],
         if compact {
-          110.0
+          262.0
         } else {
-          188.0
+          314.0
         },
       ),
     )
@@ -18729,7 +19300,7 @@ fn write_rail(
   if page_count == 0 {
     children.push(
       ui_empty_note(
-        "未加载 DOCX，点击“加载示例”开始", inner_width,
+        "未加载 DOCX，打开文件或加载示例开始", inner_width,
       ),
     )
   }
@@ -19453,6 +20024,7 @@ pub fn program_with_file(
   clipboard~ : ClipboardBridge? = None,
   timer~ : @services.TimerSource? = None,
   window_controls~ : @services.WindowControlSource? = None,
+  environment~ : @services.AppEnvironment = @services.AppEnvironment::new(),
 ) -> @moui.Program[Model, Msg] {
   let initial = Model::new(
     initial_path~,
@@ -19460,10 +20032,11 @@ pub fn program_with_file(
     clipboard~,
     window_controls~,
   )
+  let services = environment.services()
   @moui.Program::new_with_environment(
     init=() => (initial, @moui.Effect::none()),
     update=(model, message) => {
-      (update_with_save(model, message, save), @moui.Effect::none())
+      update_with_services(model, message, save, services)
     },
     view=(model, environment) => view(model, environment.viewport_size()),
     subscriptions=model => presentation_subscriptions(model, timer),

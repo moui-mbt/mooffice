@@ -382,8 +382,10 @@ Ribbon 白盒测试覆盖：
 
 ## 已知限制 / 真实降级
 
-- MoUI 0.10.7 没有原生文件打开/保存对话框；标题栏“加载示例”明确表示加载
-  内置 fixture，保存仍走真实 `Save`。没有伪造文件选择器或原生窗口。
+- 本 v2 证据早于 FileServices 接线：当时标题栏“加载示例”明确表示加载
+  内置 fixture，保存仍走真实 `Save`，没有伪造文件选择器或原生窗口。当前
+  桌面构建已通过 MoUI 0.10.7 `AppEnvironment` / `FileServices` 提供真实
+  原生打开/另存为；Web 二进制读写限制见 README。
 - MoUI 0.10.7 没有可验证的菜单/popover API；“更多”使用真实的 Ribbon 展开带
   `ToggleUiDetails`，不是假菜单。低频命令因此最多是一次展开导航。
 - 图标不是自绘 sprite 或 Unicode：使用 0.10.7 的 `@views.lucide_icon` 与

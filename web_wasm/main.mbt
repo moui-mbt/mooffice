@@ -10,6 +10,7 @@ pub fn start() -> Unit {
       save=(_path, _bytes) => Err("Web 宿主未配置文件写入器"),
       timer=Some(timer),
       window_controls=Some(window_controls),
+      environment=@web.app_environment(),
     ),
     width=1200.0,
     height=760.0,

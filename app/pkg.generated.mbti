@@ -16,13 +16,15 @@ pub fn move_frame(@mooffice_pptx.MoFrame, Int64, Int64, Int64, Int64) -> @mooffi
 
 pub fn program() -> @core.Program[Model, Msg]
 
-pub fn program_with_file(initial_path? : String, initial_bytes? : Bytes?, save~ : (String, FixedArray[Byte]) -> Result[Unit, String], clipboard? : ClipboardBridge?, timer? : @services.TimerSource?, window_controls? : @services.WindowControlSource?) -> @core.Program[Model, Msg]
+pub fn program_with_file(initial_path? : String, initial_bytes? : Bytes?, save~ : (String, FixedArray[Byte]) -> Result[Unit, String], clipboard? : ClipboardBridge?, timer? : @services.TimerSource?, window_controls? : @services.WindowControlSource?, environment? : @services.AppEnvironment) -> @core.Program[Model, Msg]
 
 pub fn resize_frame(@mooffice_pptx.MoFrame, @moslide.MoHandle, Int64, Int64, Int64, Int64, Bool) -> @mooffice_pptx.MoFrame
 
 pub fn update(Model, Msg) -> Model
 
 pub fn update_with_save(Model, Msg, (String, FixedArray[Byte]) -> Result[Unit, String]) -> Model
+
+pub fn update_with_services(Model, Msg, (String, FixedArray[Byte]) -> Result[Unit, String], @services.AppServices) -> (Model, @core.Effect[Msg])
 
 pub fn view(Model, @core.Size) -> @core.View[Msg]
 
@@ -67,7 +69,9 @@ pub(all) enum DocKind {
 pub struct Model {
   // private fields
 }
+pub fn Model::active_error_value(Self) -> String?
 pub fn Model::active_sheet_index(Self) -> Int32
+pub fn Model::active_status_value(Self) -> String
 pub fn Model::animation_duration_draft_value(Self) -> String
 pub fn Model::animation_effect_draft(Self) -> @mooffice_pptx.MoAnimEffect
 pub fn Model::animation_inspector_open_value(Self) -> Bool
@@ -181,6 +185,7 @@ pub fn Model::sheet_validation_items_draft(Self) -> String
 pub fn Model::sheet_validation_panel_open(Self) -> Bool
 pub fn Model::sheet_zoom(Self) -> Double
 pub fn Model::slide_count(Self) -> Int32
+pub fn Model::source_path_value(Self) -> String
 pub fn Model::status_value(Self) -> String
 pub fn Model::table_cell_draft_value(Self) -> String
 pub fn Model::table_cell_edit_open(Self) -> Bool
@@ -534,6 +539,12 @@ pub(all) enum Msg {
   Undo
   Redo
   Save
+  OpenFileRequested
+  SaveFileAsRequested
+  FileOpenPicked(@services.ServiceTaskResult[String])
+  FileReadCompleted(String, @services.ServiceTaskResult[Bytes])
+  FileSavePicked(@services.ServiceTaskResult[String])
+  FileWriteCompleted(String, @services.ServiceTaskResult[Unit])
 }
 
 pub(all) struct SheetPointerInput {

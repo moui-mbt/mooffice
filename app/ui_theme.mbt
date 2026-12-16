@@ -490,12 +490,21 @@ fn ui_ribbon_command(
   message : Msg,
   width~ : Double = 62.0,
   compact~ : Bool = false,
+  compact_label~ : Bool = false,
   enabled~ : Bool = true,
   selected~ : Bool = false,
   primary~ : Bool = false,
 ) -> @moui.View[Msg] {
   let hovered = model.ui_ribbon_hover == id
-  let command_width = if compact { 36.0 } else { width }
+  let command_width = if compact {
+    if compact_label {
+      54.0
+    } else {
+      36.0
+    }
+  } else {
+    width
+  }
   let command_height = if compact { 34.0 } else { 40.0 }
   let foreground = if !enabled {
     ui_disabled_text()
@@ -517,7 +526,23 @@ fn ui_ribbon_command(
   } else {
     @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
   }
-  let content = if compact {
+  let content = if compact && compact_label {
+    @views.column(
+      [
+        ui_icon(icon, size=14.0, color=foreground, label~),
+        @views.text(
+          label,
+          role=@views.TextRole::Overline,
+          width=(command_width - 4.0).max(20.0),
+          height=13.0,
+          align=@core.TextAlign::TextCenter,
+          ellipsis=true,
+        ).foreground(foreground),
+      ],
+      spacing=0.0,
+      align=@views.CrossAlign::Center,
+    )
+  } else if compact {
     @views.container(
       ui_icon(icon, size=18.0, color=foreground, label~),
       width=command_width,
