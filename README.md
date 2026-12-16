@@ -51,14 +51,16 @@ MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlid
 与历史；这不是完整的多文档 `DocumentSession` 重构，后续里程碑继续沿用同一壳
 与状态隔离。
 
-### UI/UX v2 视觉重构
+### UI/UX v2 → v3 视觉精修
 
-v1 的统一 tokens/外壳由 PR #18 合并；v2 不再只改颜色和圆角，而是把命令
-重新编排成真实 Office 式界面。集中 tokens/helper 仍在 `app/ui_theme.mbt`：
+v1 的统一 tokens/外壳由 PR #18 合并；v2 把命令重新编排成真实 Office 式
+界面；v3 不再增加功能，只做视觉与信息层级精修。集中 tokens/helper 仍在
+`app/ui_theme.mbt`：
 `#F4F6F9` 应用背景、`#FFFFFF` 内容面、`#F8FAFC` 次级面、`#0D7AC7` 强调、
 `#1F2937`/`#64748B` 文字层级、`#E5EAF0` 分隔线，以及柔和成功/警告/错误
 语义色。间距继续使用 4/8/12/16/20/24，控件高度 32 DIP，标题栏/Ribbon/
-状态栏分别为 38/90/28 DIP。
+状态栏分别为 44/90/28 DIP；标题栏文档名使用 Subtitle 20 DIP 行高，
+工作区副标题使用 Caption 15 DIP 行高。
 
 标题栏是浅色三段式：左侧 MoOffice 品牌与真实 MoSlide/MoSheet/MoWrite
 segmented control，中间真实文档名/路径摘要和保存状态，右侧实心保存动作。
@@ -69,37 +71,45 @@ Ribbon 使用 4 个真实 tab（每个工作区 `开始/插入/…`）、2–4 �
 text field 是实际使用的 primitive，没有 emoji/Unicode 图标或假
 menu/popover/file dialog。
 
-- **MoSlide**：Ribbon `开始/插入/切换动画/演示`；缩略图是带选中边条/浅色
-  底的卡片，浅灰 desk 上居中白色 16:9 页面与柔和阴影；右侧文本/表格/
-  图表/动画/切换/备注均为独立可折叠卡片。原有 handle 坐标/命中测试未改。
+- **MoSlide**：Ribbon `开始/插入/切换动画/演示`；缩略图改为无整卡边框的
+  紧凑行，选中行用 2 DIP 左侧强调线和淡蓝底，浅灰 desk 上居中白色 16:9
+  页面与柔和阴影；右侧文本/表格/图表/动画/切换/备注改为单一 surface 上
+  的标题 + 细线 + 内容 section。原有 handle 坐标/命中测试未改。
 - **MoSheet**：Ribbon `开始/插入/数据/视图`，下方独立公式栏与格式条；
   白色网格面、灰行列头、蓝色选区/冻结线/批注/图表标记保持真实 renderer；
-  条件格式/冻结/验证/批注/M5 查找排序筛选进入 Data tab 与右侧分组卡片。
+  条件格式/冻结/验证/批注/M5 查找排序筛选统一进入右侧“数据工具”面板，
+  在真实 ScrollView 内按组滚动，不再保留全宽 M3/M4/M5 行。工作表列表改为
+  紧凑行，活动行淡蓝底 + 左侧强调线，新增/改名/删除保持真实 Msg。
 - **MoWrite**：Ribbon `开始/插入/布局/视图`；紧凑格式条承载 B/I/U、字号、
-  颜色、对齐和段落操作；浅灰桌面、居中白色纸张/阴影、页面/分页符 rail、
-  文本/表格结构/表格格式/页面/页眉页脚卡片保留真实分页与 M5 行为。
+  颜色、对齐和段落操作；浅灰桌面、居中白色纸张/阴影、紧凑页码 rail，
+  分页符/诊断降低视觉权重；文本/表格结构/表格格式/页面/页眉页脚改为单一
+  surface section，内容在自身 ScrollView 内换行/省略。真实分页与 M5 行为
+  未改。
 - **状态栏**：28 DIP，只保留页码/工作表/幻灯片、选区、保存、缩放与短
-  M5 摘要；完整诊断留在对应面板。
+  M5 摘要；存在错误时保留单条紧凑错误/PDF 失败提示，完整诊断留在对应
+  面板。
 
 `SelectRibbonTab(Int32)` 与 `RibbonHover(String, Bool)` 是唯一新增的 UI
 局部状态，只影响呈现；白盒测试断言切换 tab 不改变 revision/dirty/文档
 标题。所有 Ribbon/格式条按钮都绑定现有真实 `Msg`，内置示例明确标注
-“加载示例”，没有空按钮。响应式审计覆盖 1920×1080、1440×900、1280×800
-与 720×480，14 个代表状态全部 `非滚动越界=0, diagnostics=0`；720 宽时
-Ribbon 收为图标位、面板收窄、MoSheet 高级区在真实 ScrollView 内滚动，
-中心画布保留至少 280 DIP 宽。完整路径/尺寸/SHA-256/逐按钮绑定/限制见
-[`docs/evidence/ui-v2.md`](docs/evidence/ui-v2.md)；v1 证据保留在
+“加载示例”，没有空按钮。响应式审计覆盖 1440×900、1280×800 与
+720×480；25 张真实 Skia capture 与 17 份语义/边界 audit 全部
+`非滚动越界=0, diagnostics=0`。720 宽时 Ribbon 收为图标位、面板收窄、
+MoSheet 数据工具在真实 ScrollView 内滚动，中心画布保留至少 280 DIP 宽。
+完整路径/尺寸/SHA-256/逐按钮绑定/限制见
+[`docs/evidence/ui-v3.md`](docs/evidence/ui-v3.md)；v2 证据保留在
+[`docs/evidence/ui-v2.md`](docs/evidence/ui-v2.md)，v1 证据保留在
 [`docs/evidence/ui-overhaul.md`](docs/evidence/ui-overhaul.md)。
 
-![UI v2 before/after](docs/images/ui-v2-before-after-1440x900.png)
+![UI v3 before/after](docs/images/ui-v3-before-after-1440x900.png)
 
-上图为同尺寸 v1/v2 并排 montage（左列 v1、右列 v2，三个工作区各一行；
-源图为 2× offscreen Skia，montage 等比例缩到 1× 逻辑尺寸）。v2 主界面见
-`docs/images/ui-v2-moslide-1440x900.png`、
-`docs/images/ui-v2-mosheet-1440x900.png`、
-`docs/images/ui-v2-mowrite-1440x900.png`；720/1280/1920 及其面板/动画面板、
-M5 查找排序筛选、表格、页面设置、页眉页脚、查找与字数截图均在
-`docs/images/ui-v2-*.png`，原始 MoUI JSON 在 `docs/evidence/ui-v2/`。
+上图为同尺寸 v2/v3 并排 montage（左列 v2、右列 v3，三个工作区各一行；
+源图为 2× offscreen Skia，montage 等比例缩到 1× 逻辑尺寸）。v3 主界面见
+`docs/images/ui-v3-moslide-1440x900.png`、
+`docs/images/ui-v3-mosheet-1440x900.png`、
+`docs/images/ui-v3-mowrite-1440x900.png`；720/1280 及其属性面板、数据工具、
+表格、页面设置、页眉页脚、查找截图均在 `docs/images/ui-v3-*.png`，原始
+MoUI JSON 与 compact semantics/audit 在 `docs/evidence/ui-v3/`。
 
 当前 MoUI 0.10.7 的明确降级：没有原生文件对话框，因此“加载示例”是真实
 内置 fixture 入口；没有可验证的 menu/popover，因此低频命令使用真实

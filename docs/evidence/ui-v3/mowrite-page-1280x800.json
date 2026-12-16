@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "tool": "agent.screenshot",
+  "toolVersion": "0.10.7",
+  "project": {
+    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-ui-v3",
+    "module": "moui-mbt/mooffice",
+    "app": "tools/screenshot_ui_v3"
+  },
+  "artifact": {
+    "path": "/home/chuang/orca/workspaces/mooffice/mooffice-ui-v3/docs/images/ui-v3-mowrite-page-1280x800.png",
+    "width": 2560,
+    "height": 1600,
+    "renderer": "skia",
+    "scheme": "light"
+  },
+  "diagnostics": []
+}
