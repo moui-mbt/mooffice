@@ -65,6 +65,7 @@ fn main {
       clipboard=Some(clipboard),
       timer=Some(timer),
       window_controls=Some(window_controls),
+      environment=@platform_host.app_environment(),
     ),
     width=1200.0,
     height=760.0,
