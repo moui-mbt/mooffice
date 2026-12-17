@@ -46,70 +46,71 @@ MoSheet M5  已合并（PR #17，316664a1）：查找替换、纯值矩形排序
 MoWrite M5  当前 PR（wzzc-dev/mooffice-mowrite-m5）：文档查找替换、CJK/Unicode 统计、跨页命中导航、真实 DOCX round-trip、Skia 证据
 ```
 
-MoOffice 仍是单个 MoUI 壳应用。标题栏的 segmented control 在 MoSlide、MoSheet
-与 MoWrite 三个工作区之间切换，每个工作区各自保留文档、选择、dirty、保存路径
-与历史；这不是完整的多文档 `DocumentSession` 重构，后续里程碑继续沿用同一壳
-与状态隔离。
+MoOffice 仍是单个 MoUI 壳应用。标题栏的 Office 式平面工作区 tab 在 MoSlide、
+MoSheet 与 MoWrite 三个工作区之间切换，每个工作区各自保留文档、选择、dirty、
+保存路径与历史；这不是完整的多文档 `DocumentSession` 重构，后续里程碑继续
+沿用同一壳与状态隔离。
 
-### UI/UX v2 → v3 视觉精修
+### UI/UX v4 Office/WPS 桌面化重构
 
-v1 的统一 tokens/外壳由 PR #18 合并；v2 把命令重新编排成真实 Office 式
-界面；v3 不再增加功能，只做视觉与信息层级精修。集中 tokens/helper 仍在
-`app/ui_theme.mbt`：
-`#F4F6F9` 应用背景、`#FFFFFF` 内容面、`#F8FAFC` 次级面、`#0D7AC7` 强调、
-`#1F2937`/`#64748B` 文字层级、`#E5EAF0` 分隔线，以及柔和成功/警告/错误
-语义色。间距继续使用 4/8/12/16/20/24，控件高度 32 DIP，标题栏/Ribbon/
-状态栏分别为 44/90/28 DIP；标题栏文档名使用 Subtitle 20 DIP 行高，
-工作区副标题使用 Caption 15 DIP 行高。
+v4 不增加业务能力，集中修正 v3 遗留的结构性视觉问题：删除 slide/sheet/write
+视图中的额外 `*_format_bar_v2` 全宽格式条，把原有真实格式命令并入唯一 Ribbon；
+标题栏改用 Office 式平面 tab；Ribbon 建立大/小命令层级；画布恢复桌面办公软件
+的克制 chrome 与白色工作区。集中 tokens/helper 仍在 `app/ui_theme.mbt`：
+`#F3F3F3` chrome、`#FFFFFF` work surface、`#FAFAFA` secondary surface、
+`#E6E6E6` canvas desk、`#D9D9D9` border、`#201F1E`/`#605E5C` 文字层级、
+`#0F6CBD` 单一 accent、`#EAF3FB` selected。间距只使用 4/8/12/16/20/24；
+控件 28 DIP 高、4 DIP 圆角；标题栏 40 DIP、Ribbon tab 32 DIP + command band
+76 DIP、公式栏 36 DIP、状态栏 26 DIP。
 
-标题栏是浅色三段式：左侧 MoOffice 品牌与真实 MoSlide/MoSheet/MoWrite
-segmented control，中间真实文档名/路径摘要和保存状态，右侧实心保存动作。
-Ribbon 使用 4 个真实 tab（每个工作区 `开始/插入/…`）、2–4 个命令组、
-18 px Lucide 线性图标与 12/13 px 标签；组间只有细竖线，低频命令进入真实
-“更多”展开带 `ToggleUiDetails`。MoUI 0.10.7 的
-`@views.lucide_icon`、segmented control、picker、wrap、scroll view 和
-text field 是实际使用的 primitive，没有 emoji/Unicode 图标或假
-menu/popover。
+标题栏是白色三段式：左侧 MoOffice 品牌与 MoSlide/MoSheet/MoWrite 平面工作区
+tab（文字 + 底部 2 DIP accent 线），中间单行文档名和轻量上下文，右侧图标 +
+文本保存状态和唯一 Primary 保存动作；不使用 segmented control 或彩色胶囊。
+Ribbon 每个工作区只有一条：32 DIP 平面 tab、选中 2 DIP accent 下划线；
+高频打开/保存/播放/粘贴使用约 64×54 的大命令，次级动作使用 104×22 小命令
+堆叠，字体/字号/颜色等使用统一细边框控件。组标题是底部 muted 小字，组间
+只有 1 DIP、40 DIP 高的浅色竖线；所有命令使用 Lucide 线性图标并绑定真实
+`Msg`。MoUI 0.10.7 的 `@views.lucide_icon`、picker、wrap、scroll view 和
+text field 是实际使用的 primitive，没有 emoji/Unicode 图标或假 menu/popover。
 
-- **MoSlide**：Ribbon `开始/插入/切换动画/演示`；缩略图改为无整卡边框的
-  紧凑行，选中行用 2 DIP 左侧强调线和淡蓝底，浅灰 desk 上居中白色 16:9
-  页面与柔和阴影；右侧文本/表格/图表/动画/切换/备注改为单一 surface 上
-  的标题 + 细线 + 内容 section。原有 handle 坐标/命中测试未改。
-- **MoSheet**：Ribbon `开始/插入/数据/视图`，下方独立公式栏与格式条；
-  白色网格面、灰行列头、蓝色选区/冻结线/批注/图表标记保持真实 renderer；
-  条件格式/冻结/验证/批注/M5 查找排序筛选统一进入右侧“数据工具”面板，
-  在真实 ScrollView 内按组滚动，不再保留全宽 M3/M4/M5 行。工作表列表改为
-  紧凑行，活动行淡蓝底 + 左侧强调线，新增/改名/删除保持真实 Msg。
-- **MoWrite**：Ribbon `开始/插入/布局/视图`；紧凑格式条承载 B/I/U、字号、
-  颜色、对齐和段落操作；浅灰桌面、居中白色纸张/阴影、紧凑页码 rail，
-  分页符/诊断降低视觉权重；文本/表格结构/表格格式/页面/页眉页脚改为单一
-  surface section，内容在自身 ScrollView 内换行/省略。真实分页与 M5 行为
-  未改。
-- **状态栏**：28 DIP，只保留页码/工作表/幻灯片、选区、保存、缩放与短
-  M5 摘要；存在错误时保留单条紧凑错误/PDF 失败提示，完整诊断留在对应
-  面板。
+- **MoSlide**：单 Ribbon `开始/插入/切换动画/演示`；`开始` 合并 B/I/U、
+  字号、文字颜色和对齐。左侧 office 缩略图 rail 使用 2 DIP 选中边框和左侧
+  强调线；灰色桌面上的白色 16:9 幻灯片保留自然阴影；右侧属性区改为任务窗格
+  式 section。原有 handle 坐标、缩放与命中测试未改。
+- **MoSheet**：只保留 Ribbon `开始/插入/数据/视图` + Excel 式公式栏 + 网格
+  主体；公式栏含 80 DIP name box、`fx` 和主宽度输入框。`开始` 保留数字格式、
+  字体/字号、粗斜体、字体颜色、填充和对齐；1440 宽在 Ribbon 内展开，
+  1280/720 宽把字色/填充/对齐收进真实“更多”展开带。条件格式/冻结/验证/
+  批注/查找排序筛选仍在右侧可滚动“数据工具”面板。表头、网格、活动单元格和
+  工作表 tab 采用 Excel 式层级；新增/改名/删除/切换保持真实 Msg。
+- **MoWrite**：只保留 Ribbon `开始/插入/布局/视图`；字体、字号、B/I/U、
+  文字颜色、对齐、段落操作并入 `开始`。浅灰桌面、居中白色纸张/阴影与紧凑
+  页码 rail；文本、表格结构、表格格式、页面设置、页眉页脚改为任务窗方式
+  section。720 宽时文字颜色、另存为和字号 16 进入真实“更多”展开带。
+- **状态栏**：26 DIP，左侧页码/工作表/幻灯片、选区与保存状态，右侧缩放或
+  视图信息；错误/PDF 失败保留单条可读入口，完整诊断留在对应面板。
 
-`SelectRibbonTab(Int32)` 与 `RibbonHover(String, Bool)` 是唯一新增的 UI
-局部状态，只影响呈现；白盒测试断言切换 tab 不改变 revision/dirty/文档
-标题。所有 Ribbon/格式条按钮都绑定现有真实 `Msg`，内置示例明确标注
-“加载示例”，没有空按钮。响应式审计覆盖 1440×900、1280×800 与
-720×480；25 张真实 Skia capture 与 17 份语义/边界 audit 全部
-`非滚动越界=0, diagnostics=0`。720 宽时 Ribbon 收为图标位、面板收窄、
-MoSheet 数据工具在真实 ScrollView 内滚动，中心画布保留至少 280 DIP 宽。
-完整路径/尺寸/SHA-256/逐按钮绑定/限制见
-[`docs/evidence/ui-v3.md`](docs/evidence/ui-v3.md)；v2 证据保留在
+`SelectRibbonTab(Int32)`、`RibbonHover(String, Bool)` 与
+`ToggleUiDetails` 只影响呈现；所有 Ribbon、属性、工作表、页面和“更多”
+按钮都绑定现有真实 `Msg`，没有空按钮。v4 证据包含 11 张真实 offscreen Skia
+capture（1440×900、1280×800 与 720×480）和 11 份语义/边界 audit；关键布局均
+`non_scroll_out_of_root=0`、`diagnostics=[]`，无根视口外非滚动节点。完整
+路径/尺寸/SHA-256/逐按钮绑定/限制见
+[`docs/evidence/ui-v4.md`](docs/evidence/ui-v4.md)；v3 证据保留在
+[`docs/evidence/ui-v3.md`](docs/evidence/ui-v3.md)，v2 证据保留在
 [`docs/evidence/ui-v2.md`](docs/evidence/ui-v2.md)，v1 证据保留在
 [`docs/evidence/ui-overhaul.md`](docs/evidence/ui-overhaul.md)。
 
-![UI v3 before/after](docs/images/ui-v3-before-after-1440x900.png)
+![UI v4 before/after](docs/images/ui-v4-before-after-1440x900.png)
 
-上图为同尺寸 v2/v3 并排 montage（左列 v2、右列 v3，三个工作区各一行；
-源图为 2× offscreen Skia，montage 等比例缩到 1× 逻辑尺寸）。v3 主界面见
-`docs/images/ui-v3-moslide-1440x900.png`、
-`docs/images/ui-v3-mosheet-1440x900.png`、
-`docs/images/ui-v3-mowrite-1440x900.png`；720/1280 及其属性面板、数据工具、
-表格、页面设置、页眉页脚、查找截图均在 `docs/images/ui-v3-*.png`，原始
-MoUI JSON 与 compact semantics/audit 在 `docs/evidence/ui-v3/`。
+上图为同尺寸 v3/v4 并排 montage（左列 v3、右列 v4，三个工作区各一行；
+源图为 2× offscreen Skia）。v4 主界面见
+`docs/images/ui-v4-moslide-1440x900.png`、
+`docs/images/ui-v4-mosheet-1440x900.png`、
+`docs/images/ui-v4-mowrite-1440x900.png`；720 紧凑主界面、MoSlide 属性、
+MoSheet 数据工具、MoWrite 表格/页面设置截图均在
+`docs/images/ui-v4-*.png`，原始 MoUI JSON 与 compact semantics/audit 在
+`docs/evidence/ui-v4/`。
 真实打开/保存/另存为的接线、测试和截图见
 [`docs/evidence/file-dialogs.md`](docs/evidence/file-dialogs.md)。
 

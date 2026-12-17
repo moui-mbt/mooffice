@@ -5,7 +5,7 @@
 
 ///|
 fn ui_bg() -> @core.Color {
-  @core.Color::rgba(r=244.0 / 255.0, g=246.0 / 255.0, b=249.0 / 255.0)
+  @core.Color::rgba(r=243.0 / 255.0, g=243.0 / 255.0, b=243.0 / 255.0)
 }
 
 ///|
@@ -15,27 +15,27 @@ fn ui_surface() -> @core.Color {
 
 ///|
 fn ui_surface_alt() -> @core.Color {
-  @core.Color::rgba(r=248.0 / 255.0, g=250.0 / 255.0, b=252.0 / 255.0)
+  @core.Color::rgba(r=250.0 / 255.0, g=250.0 / 255.0, b=250.0 / 255.0)
 }
 
 ///|
 fn ui_accent() -> @core.Color {
-  @core.Color::rgba(r=13.0 / 255.0, g=122.0 / 255.0, b=199.0 / 255.0)
+  @core.Color::rgba(r=15.0 / 255.0, g=108.0 / 255.0, b=189.0 / 255.0)
 }
 
 ///|
 fn ui_text() -> @core.Color {
-  @core.Color::rgba(r=31.0 / 255.0, g=41.0 / 255.0, b=55.0 / 255.0)
+  @core.Color::rgba(r=32.0 / 255.0, g=31.0 / 255.0, b=30.0 / 255.0)
 }
 
 ///|
 fn ui_text_muted() -> @core.Color {
-  @core.Color::rgba(r=100.0 / 255.0, g=116.0 / 255.0, b=139.0 / 255.0)
+  @core.Color::rgba(r=96.0 / 255.0, g=94.0 / 255.0, b=92.0 / 255.0)
 }
 
 ///|
 fn ui_border() -> @core.Color {
-  @core.Color::rgba(r=229.0 / 255.0, g=234.0 / 255.0, b=240.0 / 255.0)
+  @core.Color::rgba(r=217.0 / 255.0, g=217.0 / 255.0, b=217.0 / 255.0)
 }
 
 ///|
@@ -49,28 +49,13 @@ fn ui_success_text() -> @core.Color {
 }
 
 ///|
-fn ui_success_bg() -> @core.Color {
-  @core.Color::rgba(r=232.0 / 255.0, g=245.0 / 255.0, b=237.0 / 255.0)
-}
-
-///|
 fn ui_warning_text() -> @core.Color {
   @core.Color::rgba(r=154.0 / 255.0, g=91.0 / 255.0, b=19.0 / 255.0)
 }
 
 ///|
-fn ui_warning_bg() -> @core.Color {
-  @core.Color::rgba(r=255.0 / 255.0, g=244.0 / 255.0, b=229.0 / 255.0)
-}
-
-///|
 fn ui_error_text() -> @core.Color {
   @core.Color::rgba(r=163.0 / 255.0, g=58.0 / 255.0, b=58.0 / 255.0)
-}
-
-///|
-fn ui_error_bg() -> @core.Color {
-  @core.Color::rgba(r=253.0 / 255.0, g=236.0 / 255.0, b=236.0 / 255.0)
 }
 
 ///|
@@ -110,12 +95,7 @@ fn ui_narrow(width : Double) -> Bool {
 
 ///|
 fn ui_toolbar_height() -> Double {
-  90.0
-}
-
-///|
-fn ui_secondary_toolbar_height() -> Double {
-  40.0
+  109.0
 }
 
 ///|
@@ -127,39 +107,28 @@ fn ui_details_visible(model : Model, width : Double) -> Bool {
 ///|
 fn ui_details_height(width : Double) -> Double {
   let _ = width
-  66.0
+  84.0
 }
 
 ///|
 fn write_details_height(width : Double) -> Double {
   let _ = width
-  80.0
-}
-
-///|
-fn ui_format_bar_height() -> Double {
-  40.0
+  84.0
 }
 
 ///|
 fn ui_formula_bar_height() -> Double {
-  38.0
-}
-
-///|
-fn write_format_bar_height(width : Double) -> Double {
-  let _ = width
-  ui_format_bar_height()
+  36.0
 }
 
 ///|
 fn ui_title_height() -> Double {
-  44.0
+  40.0
 }
 
 ///|
 fn ui_status_height() -> Double {
-  28.0
+  26.0
 }
 
 ///|
@@ -209,9 +178,9 @@ fn ui_group_label(label : String, width : Double) -> @moui.View[Msg] {
 ///|
 fn ui_group_divider() -> @moui.View[Msg] {
   @views.container(
-    @views.text("", role=@views.TextRole::Caption, width=1.0, height=20.0),
+    @views.text("", role=@views.TextRole::Caption, width=1.0, height=40.0),
     width=1.0,
-    height=20.0,
+    height=40.0,
     background=ui_border(),
     padding=0.0,
   )
@@ -263,18 +232,6 @@ fn ui_save_status_color(model : Model) -> @core.Color {
     ui_warning_text()
   } else {
     ui_success_text()
-  }
-}
-
-///|
-fn ui_save_status_bg(model : Model) -> @core.Color {
-  let label = ui_save_status_label(model)
-  if label == "保存失败" {
-    ui_error_bg()
-  } else if label == "未保存" || label == "保存中" {
-    ui_warning_bg()
-  } else {
-    ui_success_bg()
   }
 }
 
@@ -388,17 +345,59 @@ fn ui_short_selection(model : Model) -> String {
 
 ///|
 fn ui_accent_soft() -> @core.Color {
-  @core.Color::rgba(r=232.0 / 255.0, g=242.0 / 255.0, b=253.0 / 255.0)
+  @core.Color::rgba(r=234.0 / 255.0, g=243.0 / 255.0, b=251.0 / 255.0)
 }
 
 ///|
 fn ui_canvas_desk() -> @core.Color {
-  @core.Color::rgba(r=236.0 / 255.0, g=239.0 / 255.0, b=243.0 / 255.0)
+  @core.Color::rgba(r=230.0 / 255.0, g=230.0 / 255.0, b=230.0 / 255.0)
 }
 
 ///|
 fn ui_transparent() -> @core.Color {
   @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
+}
+
+///|
+/// Shared desktop spacing scale. New chrome, task panes, and controls use
+/// these values instead of one-off 3/5/7/9 paddings.
+fn ui_gap_xs() -> Double {
+  4.0
+}
+
+///|
+fn ui_gap_sm() -> Double {
+  8.0
+}
+
+///|
+fn ui_gap_md() -> Double {
+  12.0
+}
+
+///|
+fn ui_gap_2xl() -> Double {
+  24.0
+}
+
+///|
+fn ui_radius_control() -> Double {
+  4.0
+}
+
+///|
+fn ui_control_height() -> Double {
+  28.0
+}
+
+///|
+fn ui_ribbon_tab_height() -> Double {
+  32.0
+}
+
+///|
+fn ui_ribbon_band_height() -> Double {
+  76.0
 }
 
 ///|
@@ -453,7 +452,7 @@ fn ui_rail_row(
     width~,
     height~,
     background=if selected { ui_selected() } else { ui_transparent() },
-    corner_radius=4.0,
+    corner_radius=0.0,
     padding~,
   )
   .on_tap(message)
@@ -467,7 +466,7 @@ fn ui_disabled_text() -> @core.Color {
 
 ///|
 fn ui_compact_ribbon(width : Double) -> Bool {
-  width < 900.0
+  width < 1100.0
 }
 
 ///|
@@ -494,18 +493,21 @@ fn ui_ribbon_command(
   enabled~ : Bool = true,
   selected~ : Bool = false,
   primary~ : Bool = false,
+  large~ : Bool = false,
 ) -> @moui.View[Msg] {
   let hovered = model.ui_ribbon_hover == id
   let command_width = if compact {
     if compact_label {
-      54.0
+      48.0
     } else {
-      36.0
+      34.0
     }
+  } else if large {
+    64.0
   } else {
     width
   }
-  let command_height = if compact { 34.0 } else { 40.0 }
+  let command_height = if compact { 34.0 } else if large { 54.0 } else { 40.0 }
   let foreground = if !enabled {
     ui_disabled_text()
   } else if primary {
@@ -529,7 +531,7 @@ fn ui_ribbon_command(
   let content = if compact && compact_label {
     @views.column(
       [
-        ui_icon(icon, size=14.0, color=foreground, label~),
+        ui_icon(icon, size=15.0, color=foreground, label~),
         @views.text(
           label,
           role=@views.TextRole::Overline,
@@ -544,16 +546,32 @@ fn ui_ribbon_command(
     )
   } else if compact {
     @views.container(
-      ui_icon(icon, size=18.0, color=foreground, label~),
+      ui_icon(icon, size=17.0, color=foreground, label~),
       width=command_width,
       height=command_height,
-      corner_radius=6.0,
+      corner_radius=ui_radius_control(),
       padding=2.0,
+    )
+  } else if large {
+    @views.column(
+      [
+        ui_icon(icon, size=26.0, color=foreground, label~),
+        @views.text(
+          label,
+          role=@views.TextRole::Caption,
+          width=(command_width - 6.0).max(20.0),
+          height=14.0,
+          align=@core.TextAlign::TextCenter,
+          ellipsis=true,
+        ).foreground(foreground),
+      ],
+      spacing=2.0,
+      align=@views.CrossAlign::Center,
     )
   } else {
     @views.column(
       [
-        ui_icon(icon, size=18.0, color=foreground, label~),
+        ui_icon(icon, size=20.0, color=foreground, label~),
         @views.text(
           label,
           role=@views.TextRole::Caption,
@@ -572,7 +590,7 @@ fn ui_ribbon_command(
     width=command_width,
     height=command_height,
     background~,
-    corner_radius=6.0,
+    corner_radius=ui_radius_control(),
     padding=2.0,
   )
   .on_tap(message)
@@ -580,6 +598,78 @@ fn ui_ribbon_command(
   .semantics_selected(selected~)
   .semantics_description(label)
   .disabled(disabled=!enabled)
+}
+
+///|
+/// Office-style small command: 16 px linear icon at the left and a single
+/// 12 px label. Used for stacked secondary commands next to a large command.
+fn ui_ribbon_command_small(
+  model : Model,
+  id : String,
+  label : String,
+  icon : String,
+  message : Msg,
+  width~ : Double = 104.0,
+  enabled~ : Bool = true,
+  selected~ : Bool = false,
+  primary~ : Bool = false,
+) -> @moui.View[Msg] {
+  let hovered = model.ui_ribbon_hover == id
+  let foreground = if !enabled {
+    ui_disabled_text()
+  } else if primary || selected {
+    ui_accent()
+  } else {
+    ui_text()
+  }
+  let background = if !enabled {
+    ui_transparent()
+  } else if primary || selected {
+    ui_accent_soft()
+  } else if hovered {
+    ui_surface_alt()
+  } else {
+    ui_transparent()
+  }
+  @views.container(
+    @views.row(
+      [
+        ui_icon(icon, size=16.0, color=foreground, stroke_width=1.6, label~),
+        @views.text(
+          label,
+          role=@views.TextRole::Caption,
+          width=(width - 30.0).max(28.0),
+          height=20.0,
+          align=@core.TextAlign::TextStart,
+          ellipsis=true,
+        ).foreground(foreground),
+      ],
+      spacing=6.0,
+      align=@views.CrossAlign::Center,
+    ),
+    width~,
+    height=22.0,
+    background~,
+    corner_radius=ui_radius_control(),
+    padding=2.0,
+  )
+  .on_tap(message)
+  .on_hover(hovered => RibbonHover(id, hovered))
+  .semantics_selected(selected~)
+  .semantics_description(label)
+  .disabled(disabled=!enabled)
+}
+
+///|
+fn ui_ribbon_small_stack(
+  commands : Array[@moui.View[Msg]],
+  width : Double,
+) -> @moui.View[Msg] {
+  @views.container(
+    @views.column(commands, spacing=0.0, align=@views.CrossAlign::Start),
+    width~,
+    padding=0.0,
+  )
 }
 
 ///|
@@ -592,20 +682,20 @@ fn ui_ribbon_group(
     [
       @views.row(
         commands,
-        spacing=1.0,
+        spacing=2.0,
         justify=@views.MainAlign::Center,
         align=@views.CrossAlign::Center,
       ),
       @views.text(
         title,
         role=@views.TextRole::Overline,
-        width=(width - 4.0).max(30.0),
-        height=13.0,
+        width=(width - 8.0).max(30.0),
+        height=12.0,
         align=@core.TextAlign::TextCenter,
         ellipsis=true,
       ).foreground(ui_text_muted()),
     ],
-    spacing=1.0,
+    spacing=0.0,
     align=@views.CrossAlign::Center,
   )
 }
@@ -647,7 +737,7 @@ fn ui_format_toggle(
     } else {
       @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
     },
-    corner_radius=5.0,
+    corner_radius=ui_radius_control(),
     padding=2.0,
   )
   .on_tap(message)
@@ -690,7 +780,7 @@ fn ui_color_toggle(
     } else {
       @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
     },
-    corner_radius=5.0,
+    corner_radius=ui_radius_control(),
     padding=2.0,
   )
   .on_tap(message)
@@ -768,7 +858,7 @@ fn ui_ribbon_tabs(
 ) -> @moui.View[Msg] {
   let selected = ui_ribbon_selected_tab(model)
   let compact = ui_compact_ribbon(width)
-  let tab_width = if compact { 68.0 } else { 82.0 }
+  let tab_width = if compact { 64.0 } else { 78.0 }
   let tabs : Array[@moui.View[Msg]] = []
   for index in 0..<labels.length() {
     let active = index == selected
@@ -780,8 +870,8 @@ fn ui_ribbon_tabs(
             @views.text(
               label,
               role=@views.TextRole::Control,
-              width=(tab_width - 8.0).max(40.0),
-              height=22.0,
+              width=(tab_width - 10.0).max(40.0),
+              height=26.0,
               align=@core.TextAlign::TextCenter,
               ellipsis=true,
             ).foreground(if active { ui_accent() } else { ui_text_muted() }),
@@ -789,32 +879,25 @@ fn ui_ribbon_tabs(
               @views.text(
                 "",
                 role=@views.TextRole::Caption,
-                width=(tab_width - 16.0).max(20.0),
+                width=(tab_width - 14.0).max(20.0),
                 height=2.0,
               ),
-              width=(tab_width - 16.0).max(20.0),
+              width=(tab_width - 14.0).max(20.0),
               height=2.0,
-              background=if active {
-                ui_accent()
-              } else {
-                @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
-              },
-              corner_radius=1.0,
+              background=if active { ui_accent() } else { ui_transparent() },
+              corner_radius=0.0,
               padding=0.0,
             ),
           ],
-          spacing=1.0,
+          spacing=2.0,
+          justify=@views.MainAlign::End,
           align=@views.CrossAlign::Center,
         ),
         width=tab_width,
-        height=27.0,
-        background=if active {
-          ui_accent_soft().multiply_alpha(0.58)
-        } else {
-          @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
-        },
-        corner_radius=6.0,
-        padding=2.0,
+        height=30.0,
+        background=ui_transparent(),
+        corner_radius=0.0,
+        padding=0.0,
       )
       .on_tap(SelectRibbonTab(index))
       .semantics_role(@core.SemanticsRole::Tab)
@@ -861,14 +944,10 @@ fn ui_ribbon_tabs(
         spacing=4.0,
         align=@views.CrossAlign::Center,
       ),
-      width=if compact { 34.0 } else { 70.0 },
-      height=28.0,
-      background=if more_active {
-        ui_accent_soft()
-      } else {
-        @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.0)
-      },
-      corner_radius=6.0,
+      width=if compact { 32.0 } else { 64.0 },
+      height=30.0,
+      background=if more_active { ui_accent_soft() } else { ui_transparent() },
+      corner_radius=ui_radius_control(),
       padding=2.0,
     )
     .on_tap(ToggleUiDetails)
@@ -876,14 +955,14 @@ fn ui_ribbon_tabs(
     .semantics_description("更多工具")
   @views.row(
     [
-      @views.row(tabs, spacing=2.0, align=@views.CrossAlign::Center),
+      @views.row(tabs, spacing=0.0, align=@views.CrossAlign::Center),
       @views.spacer(min_length=8.0, weight=1.0),
       more,
     ],
     spacing=4.0,
     justify=@views.MainAlign::Start,
-    align=@views.CrossAlign::Center,
-  ).frame(width=(width - 4.0).max(100.0), max_height=28.0)
+    align=@views.CrossAlign::End,
+  ).frame(width=(width - 4.0).max(100.0), max_height=30.0)
 }
 
 ///|
@@ -901,13 +980,13 @@ fn ui_ribbon_band(
   @views.container(
     @views.row(
       row_children,
-      spacing=8.0,
+      spacing=6.0,
       justify=@views.MainAlign::Start,
       align=@views.CrossAlign::Center,
-    ).frame(width=(width - 4.0).max(100.0), max_height=54.0),
+    ).frame(width=(width - 8.0).max(100.0), max_height=76.0),
     width~,
-    height=58.0,
-    padding=2.0,
+    height=ui_ribbon_band_height(),
+    padding=4.0,
   )
 }
 
@@ -924,13 +1003,13 @@ fn ui_ribbon(
         @views.container(
           ui_ribbon_tabs(model, labels, width),
           width~,
-          height=30.0,
-          padding=2.0,
+          height=ui_ribbon_tab_height(),
+          padding=0.0,
         ),
         @views.container(
           ui_ribbon_band(groups, width),
           width~,
-          height=58.0,
+          height=ui_ribbon_band_height(),
           padding=0.0,
         ),
         @views.divider(
@@ -955,37 +1034,23 @@ fn ui_status_item_width(label : String) -> Double {
 }
 
 ///|
-fn ui_status_bar(items : Array[String], width : Double) -> @moui.View[Msg] {
-  let max_items = if ui_narrow(width) {
-    5
-  } else if ui_compact(width) {
-    6
-  } else {
-    8
-  }
-  let shown = if items.length() <= max_items {
-    items.length()
-  } else {
-    max_items
-  }
-  let split = if shown <= 2 { shown } else { 2 }
-  let left : Array[@moui.View[Msg]] = []
-  let right : Array[@moui.View[Msg]] = []
-  for index in 0..<shown {
-    let item = @views.text(
-      items[index],
-      role=@views.TextRole::Caption,
-      width=ui_status_item_width(items[index]),
-      height=16.0,
-      align=@core.TextAlign::TextStart,
-      ellipsis=true,
-    ).foreground(ui_text_muted())
-    if index < split {
-      left.push(item)
-    } else {
-      right.push(item)
-    }
-  }
+fn ui_status_text_item(label : String, width : Double) -> @moui.View[Msg] {
+  @views.text(
+    label,
+    role=@views.TextRole::Caption,
+    width=ui_status_item_width(label).min(width),
+    height=18.0,
+    align=@core.TextAlign::TextStart,
+    ellipsis=true,
+  ).foreground(ui_text_muted())
+}
+
+///|
+fn ui_status_bar_views(
+  left : Array[@moui.View[Msg]],
+  right : Array[@moui.View[Msg]],
+  width : Double,
+) -> @moui.View[Msg] {
   @views.container(
     @views.column(
       [
@@ -999,22 +1064,102 @@ fn ui_status_bar(items : Array[String], width : Double) -> @moui.View[Msg] {
           [
             @views.row(left, spacing=10.0, align=@views.CrossAlign::Center),
             @views.spacer(min_length=8.0, weight=1.0),
-            @views.row(right, spacing=10.0, align=@views.CrossAlign::Center),
+            @views.row(right, spacing=4.0, align=@views.CrossAlign::Center),
           ],
           spacing=0.0,
           justify=@views.MainAlign::Start,
           align=@views.CrossAlign::Center,
-        ).frame(width=(width - 12.0).max(100.0), max_height=18.0),
+        ).frame(width=(width - 16.0).max(100.0), max_height=22.0),
       ],
-      spacing=2.0,
+      spacing=1.0,
       justify=@views.MainAlign::End,
       align=@views.CrossAlign::Stretch,
     ),
     width~,
     height=ui_status_height(),
-    background=ui_surface_alt(),
-    padding=3.0,
+    background=ui_surface(),
+    padding=2.0,
   )
+}
+
+///|
+fn ui_status_zoom(
+  model : Model,
+  zoom : Double,
+  minus : Msg,
+  reset : Msg,
+  plus : Msg,
+  width : Double,
+) -> @moui.View[Msg] {
+  let percent = (zoom * 100.0).to_int().to_string() + "%"
+  @views.row(
+    [
+      ui_status_button(
+        model,
+        "status-zoom-out",
+        "minus",
+        "缩小",
+        minus,
+        width=22.0,
+      ),
+      @views.container(
+        @views.text(
+          percent,
+          role=@views.TextRole::Caption,
+          width=48.0,
+          height=18.0,
+          align=@core.TextAlign::TextCenter,
+          ellipsis=true,
+        ).foreground(ui_text_muted()),
+        width=48.0,
+        height=20.0,
+        background=ui_transparent(),
+        corner_radius=0.0,
+        padding=0.0,
+      ).on_tap(reset),
+      ui_status_button(
+        model,
+        "status-zoom-in",
+        "plus",
+        "放大",
+        plus,
+        width=22.0,
+      ),
+      @views.text(
+        "适应窗口",
+        role=@views.TextRole::Caption,
+        width=(width - 112.0).max(40.0),
+        height=18.0,
+        align=@core.TextAlign::TextStart,
+        ellipsis=true,
+      ).foreground(ui_text_muted()),
+    ],
+    spacing=2.0,
+    align=@views.CrossAlign::Center,
+  )
+}
+
+///|
+fn ui_status_button(
+  model : Model,
+  id : String,
+  icon : String,
+  label : String,
+  message : Msg,
+  width~ : Double = 22.0,
+) -> @moui.View[Msg] {
+  let hovered = model.ui_ribbon_hover == id
+  @views.container(
+    ui_icon(icon, size=14.0, color=ui_text_muted(), stroke_width=1.7, label~),
+    width~,
+    height=20.0,
+    background=if hovered { ui_surface_alt() } else { ui_transparent() },
+    corner_radius=ui_radius_control(),
+    padding=0.0,
+  )
+  .on_tap(message)
+  .on_hover(hovered => RibbonHover(id, hovered))
+  .semantics_description(label)
 }
 
 ///|
@@ -1063,12 +1208,12 @@ fn ui_inspector_card(
           @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
         },
       ],
-      spacing=7.0,
+      spacing=ui_gap_sm(),
       align=@views.CrossAlign::Stretch,
     ),
     width~,
     background=ui_surface(),
     corner_radius=0.0,
-    padding=8.0,
+    padding=ui_gap_sm(),
   )
 }

@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "renderer": "skia",
+  "logical_size": {
+    "width": 1440,
+    "height": 900
+  },
+  "expected_size": {
+    "width": 1440.0,
+    "height": 900.0
+  },
+  "dimensions_ok": true,
+  "diagnostics": [],
+  "view_nodes": 740,
+  "layout_nodes": 740,
+  "scroll_descendant_out_of_root": 0,
+  "non_scroll_out_of_root": 0,
+  "non_scroll_out_nodes": [],
+  "edges": 0,
+  "semantics": {
+    "nodes": 156,
+    "focusable": 53,
+    "actions": 106,
+    "scroll_views": 2
+  }
+}

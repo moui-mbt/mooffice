@@ -13502,189 +13502,241 @@ fn format_button(
 }
 
 ///|
-fn title_bar(model : Model, width : Double) -> @moui.View[Msg] {
-  let kind_id = match model.kind {
-    MoSlide => "slide"
-    MoSheet => "sheet"
-    MoWrite => "write"
-  }
-  let narrow = ui_narrow(width)
-  let compact = ui_compact(width)
-  let brand_width = if narrow { 26.0 } else if compact { 76.0 } else { 94.0 }
-  let switch_width = if narrow {
-    260.0
-  } else if compact {
-    248.0
-  } else {
-    336.0
-  }
-  let right_width = if narrow { 126.0 } else { 176.0 }
-  let document_width = (width - brand_width - switch_width - right_width - 48.0).max(
-    80.0,
-  )
-  let save_label = ui_save_status_label(model)
-  let brand = if narrow {
-    @views.container(
-      @views.text(
-        "M",
-        role=@views.TextRole::Title,
-        width=22.0,
-        height=22.0,
-        align=@core.TextAlign::TextCenter,
-      ).foreground(@core.Color::white()),
-      width=24.0,
-      height=24.0,
-      background=ui_accent(),
-      corner_radius=6.0,
-      padding=1.0,
-    )
-  } else {
-    @views.row(
+fn workspace_title_tab(
+  kind : DocKind,
+  label : String,
+  active : Bool,
+  width : Double,
+) -> @moui.View[Msg] {
+  @views.container(
+    @views.column(
       [
+        @views.text(
+          label,
+          role=@views.TextRole::Control,
+          width=(width - 8.0).max(32.0),
+          height=25.0,
+          align=@core.TextAlign::TextCenter,
+          ellipsis=true,
+        ).foreground(if active { ui_accent() } else { ui_text_muted() }),
         @views.container(
           @views.text(
-            "M",
-            role=@views.TextRole::Title,
-            width=22.0,
-            height=22.0,
-            align=@core.TextAlign::TextCenter,
-          ).foreground(@core.Color::white()),
-          width=24.0,
-          height=24.0,
-          background=ui_accent(),
-          corner_radius=6.0,
-          padding=1.0,
+            "",
+            role=@views.TextRole::Caption,
+            width=(width - 12.0).max(20.0),
+            height=2.0,
+          ),
+          width=(width - 12.0).max(20.0),
+          height=2.0,
+          background=if active { ui_accent() } else { ui_transparent() },
+          corner_radius=0.0,
+          padding=0.0,
         ),
+      ],
+      spacing=1.0,
+      justify=@views.MainAlign::End,
+      align=@views.CrossAlign::Center,
+    ),
+    width~,
+    height=34.0,
+    background=ui_transparent(),
+    corner_radius=0.0,
+    padding=0.0,
+  )
+  .on_tap(SwitchDocument(kind))
+  .semantics_role(@core.SemanticsRole::Tab)
+  .semantics_selected(selected=active)
+  .semantics_description(label)
+}
+
+///|
+fn ui_save_status_icon(model : Model) -> String {
+  let label = ui_save_status_label(model)
+  if label == "保存失败" {
+    "alert-circle"
+  } else if label == "未保存" || label == "保存中" {
+    "circle-dot"
+  } else {
+    "check"
+  }
+}
+
+///|
+fn title_bar(model : Model, width : Double) -> @moui.View[Msg] {
+  let narrow = ui_narrow(width)
+  let compact = ui_compact(width)
+  let brand_width = if narrow { 24.0 } else if compact { 66.0 } else { 84.0 }
+  let tab_width = if narrow { 52.0 } else if compact { 60.0 } else { 72.0 }
+  let switch_width = tab_width * 3.0
+  let right_width = if narrow { 140.0 } else if compact { 150.0 } else { 158.0 }
+  let document_width = (width -
+  brand_width -
+  switch_width -
+  right_width -
+  ui_gap_2xl() * 2.0).max(96.0)
+  let save_label = ui_save_status_label(model)
+  let brand = @views.row(
+    [
+      @views.container(
+        @views.text(
+          "M",
+          role=@views.TextRole::Control,
+          width=20.0,
+          height=20.0,
+          align=@core.TextAlign::TextCenter,
+        ).foreground(@core.Color::white()),
+        width=22.0,
+        height=22.0,
+        background=ui_accent(),
+        corner_radius=3.0,
+        padding=1.0,
+      ),
+      if narrow {
+        @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
+      } else {
         @views.text(
           "MoOffice",
           role=@views.TextRole::Control,
-          width=(brand_width - 32.0).max(42.0),
-          height=24.0,
+          width=(brand_width - 28.0).max(36.0),
+          height=22.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
-        ).foreground(ui_text()),
-      ],
-      spacing=6.0,
-      align=@views.CrossAlign::Center,
-    )
-  }
+        ).foreground(ui_text())
+      },
+    ],
+    spacing=ui_gap_sm(),
+    align=@views.CrossAlign::Center,
+  )
+  let tabs : Array[@moui.View[Msg]] = [
+    workspace_title_tab(
+      MoSlide,
+      if narrow {
+        "Slide"
+      } else {
+        "MoSlide"
+      },
+      model.kind == MoSlide,
+      tab_width,
+    ),
+    workspace_title_tab(
+      MoSheet,
+      if narrow {
+        "Sheet"
+      } else {
+        "MoSheet"
+      },
+      model.kind == MoSheet,
+      tab_width,
+    ),
+    workspace_title_tab(
+      MoWrite,
+      if narrow {
+        "Write"
+      } else {
+        "MoWrite"
+      },
+      model.kind == MoWrite,
+      tab_width,
+    ),
+  ]
   @views.container(
-    @views.row(
+    @views.column(
       [
-        @views.row(
-          [
-            brand,
-            @views.segmented_control(
-              [
-                @views.choice_item(
-                  "slide",
-                  if narrow || compact {
-                    "Slide"
-                  } else {
-                    "MoSlide"
-                  },
-                ),
-                @views.choice_item(
-                  "sheet",
-                  if narrow || compact {
-                    "Sheet"
-                  } else {
-                    "MoSheet"
-                  },
-                ),
-                @views.choice_item(
-                  "write",
-                  if narrow || compact {
-                    "Write"
-                  } else {
-                    "MoWrite"
-                  },
-                ),
-              ],
-              selected=kind_id,
-              on_select=id => {
-                SwitchDocument(
-                  if id == "sheet" {
-                    MoSheet
-                  } else if id == "write" {
-                    MoWrite
-                  } else {
-                    MoSlide
-                  },
-                )
-              },
-              size=@views.SegmentedControlSize::Compact,
-              width=switch_width,
-            ),
-          ],
-          spacing=6.0,
-          align=@views.CrossAlign::Center,
-        ),
         @views.container(
-          @views.column(
+          @views.row(
             [
-              @views.text(
-                ui_truncate_chars(ui_document_display_name(model), 64),
-                role=@views.TextRole::Subtitle,
+              @views.row([brand], spacing=0.0, align=@views.CrossAlign::Center).frame(
+                width=brand_width,
+                max_height=34.0,
+              ),
+              @views.row(tabs, spacing=0.0, align=@views.CrossAlign::End).frame(
+                width=switch_width,
+                max_height=34.0,
+              ),
+              @views.container(
+                @views.column(
+                  [
+                    @views.text(
+                      ui_truncate_chars(ui_document_display_name(model), 64),
+                      role=@views.TextRole::Subtitle,
+                      width=document_width,
+                      height=19.0,
+                      align=@core.TextAlign::TextStart,
+                      ellipsis=true,
+                    ).foreground(ui_text()),
+                    @views.text(
+                      ui_workspace_subtitle(model),
+                      role=@views.TextRole::Caption,
+                      width=document_width,
+                      height=14.0,
+                      align=@core.TextAlign::TextStart,
+                      ellipsis=true,
+                    ).foreground(ui_text_muted()),
+                  ],
+                  spacing=0.0,
+                  align=@views.CrossAlign::Start,
+                ),
                 width=document_width,
-                height=20.0,
-                align=@core.TextAlign::TextStart,
-                ellipsis=true,
-              ).foreground(ui_text()),
-              @views.text(
-                ui_workspace_subtitle(model),
-                role=@views.TextRole::Caption,
-                width=document_width,
-                height=15.0,
-                align=@core.TextAlign::TextStart,
-                ellipsis=true,
-              ).foreground(ui_text_muted()),
+                padding=0.0,
+              ),
+              @views.row(
+                [
+                  @views.row(
+                    [
+                      ui_icon(
+                        ui_save_status_icon(model),
+                        size=14.0,
+                        color=ui_save_status_color(model),
+                        stroke_width=1.7,
+                        label=save_label,
+                      ),
+                      @views.text(
+                        save_label,
+                        role=@views.TextRole::Caption,
+                        width=if narrow { 38.0 } else { 50.0 },
+                        height=20.0,
+                        align=@core.TextAlign::TextStart,
+                        ellipsis=true,
+                      ).foreground(ui_save_status_color(model)),
+                    ],
+                    spacing=ui_gap_xs(),
+                    align=@views.CrossAlign::Center,
+                  ),
+                  @views.button(
+                    "保存",
+                    on_click=Save,
+                    variant=@views.ButtonVariant::Primary,
+                    icon=Some(@views.IconName::Save),
+                    width=if narrow { 54.0 } else { 60.0 },
+                    height=28.0,
+                    ellipsis=true,
+                  ),
+                ],
+                spacing=ui_gap_sm(),
+                align=@views.CrossAlign::Center,
+              ).frame(width=right_width, max_height=32.0),
             ],
-            spacing=0.0,
-            align=@views.CrossAlign::Start,
-          ),
-          width=document_width,
-          padding=0.0,
+            justify=@views.MainAlign::Between,
+            align=@views.CrossAlign::Center,
+          ).frame(width~, max_height=35.0),
+          width~,
+          height=37.0,
+          padding=2.0,
         ),
-        @views.row(
-          [
-            @views.container(
-              @views.text(
-                save_label,
-                role=@views.TextRole::Caption,
-                width=if narrow { 50.0 } else { 60.0 },
-                height=22.0,
-                align=@core.TextAlign::TextCenter,
-                ellipsis=true,
-              ).foreground(ui_save_status_color(model)),
-              width=if narrow { 54.0 } else { 64.0 },
-              height=22.0,
-              background=ui_save_status_bg(model),
-              corner_radius=6.0,
-              padding=1.0,
-            ),
-            @views.button(
-              "保存",
-              on_click=Save,
-              variant=@views.ButtonVariant::Primary,
-              icon=Some(@views.IconName::Save),
-              width=if narrow { 58.0 } else { 64.0 },
-              height=30.0,
-              ellipsis=true,
-            ),
-          ],
-          spacing=6.0,
-          align=@views.CrossAlign::Center,
+        @views.divider(
+          axis=@core.Axis::Horizontal,
+          thickness=1.0,
+          color=ui_border(),
+          inset=0.0,
         ),
       ],
-      justify=@views.MainAlign::Between,
-      align=@views.CrossAlign::Center,
+      spacing=0.0,
+      align=@views.CrossAlign::Stretch,
     ),
     width~,
     height=ui_title_height(),
     background=ui_surface(),
-    border=Some(ui_border_style()),
-    padding=4.0,
+    padding=0.0,
   )
 }
 
@@ -13696,99 +13748,349 @@ fn slide_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
   let can_slide_up = model.selected > 0
   let can_slide_down = model.selected + 1 < document_slide_count(model)
   let pdf_available = model.pdf_available_value()
+  let text_shape = match model.selected_shape() {
+    Some(shape) => shape_is_text(shape)
+    None => false
+  }
   let groups : Array[@moui.View[Msg]] = []
   if tab == 0 {
+    let file_commands : Array[@moui.View[Msg]] = []
+    if compact {
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-open",
+          "打开文件",
+          "folder-open",
+          OpenFileRequested,
+          compact~,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-save",
+          "保存",
+          "save",
+          Save,
+          compact~,
+          primary=true,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-save-as",
+          "另存为",
+          "file",
+          SaveFileAsRequested,
+          compact~,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-demo",
+          "加载示例",
+          "upload",
+          LoadDemo,
+          compact~,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-pdf",
+          "导出 PDF",
+          "download",
+          ExportPdf,
+          compact~,
+          enabled=pdf_available,
+        ),
+      )
+    } else {
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-open",
+          "打开文件",
+          "folder-open",
+          OpenFileRequested,
+          large=true,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-save",
+          "保存",
+          "save",
+          Save,
+          large=true,
+          primary=true,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_small_stack(
+          [
+            ui_ribbon_command_small(
+              model,
+              "slide-home-save-as",
+              "另存为",
+              "file",
+              SaveFileAsRequested,
+            ),
+            ui_ribbon_command_small(
+              model,
+              "slide-home-demo",
+              "加载示例",
+              "upload",
+              LoadDemo,
+            ),
+            ui_ribbon_command_small(
+              model,
+              "slide-home-pdf",
+              "导出 PDF",
+              "download",
+              ExportPdf,
+              enabled=pdf_available,
+            ),
+          ],
+          104.0,
+        ),
+      )
+    }
     groups.push(
       ui_ribbon_group(
         "文件",
+        file_commands,
+        if compact {
+          182.0
+        } else {
+          242.0
+        },
+      ),
+    )
+    let edit_commands : Array[@moui.View[Msg]] = []
+    if compact {
+      edit_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-undo",
+          "撤销",
+          "arrow-left",
+          Undo,
+          compact~,
+        ),
+      )
+      edit_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-redo",
+          "重做",
+          "arrow-right",
+          Redo,
+          compact~,
+        ),
+      )
+      edit_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-edit",
+          "编辑文本",
+          "pencil",
+          StartTextEditSelected,
+          compact~,
+        ),
+      )
+    } else {
+      edit_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-undo",
+          "撤销",
+          "arrow-left",
+          Undo,
+          large=true,
+        ),
+      )
+      edit_commands.push(
+        ui_ribbon_command(
+          model,
+          "slide-home-redo",
+          "重做",
+          "arrow-right",
+          Redo,
+          large=true,
+        ),
+      )
+      edit_commands.push(
+        ui_ribbon_small_stack(
+          [
+            ui_ribbon_command_small(
+              model,
+              "slide-home-edit",
+              "编辑文本",
+              "pencil",
+              StartTextEditSelected,
+            ),
+          ],
+          104.0,
+        ),
+      )
+    }
+    groups.push(
+      ui_ribbon_group(
+        "编辑",
+        edit_commands,
+        if compact {
+          106.0
+        } else {
+          218.0
+        },
+      ),
+    )
+    let current_run = model.current_format_run()
+    let bold = match current_run {
+      Some(run) => run.bold
+      None => false
+    }
+    let italic = match current_run {
+      Some(run) => run.italic
+      None => false
+    }
+    let underline = match current_run {
+      Some(run) => run.underline
+      None => false
+    }
+    groups.push(
+      ui_ribbon_group(
+        "字体",
         [
-          ui_ribbon_command(
+          ui_format_toggle(
             model,
-            "slide-home-open",
-            "打开文件",
-            "folder-open",
-            OpenFileRequested,
-            compact~,
-            compact_label=true,
+            "slide-fmt-bold",
+            "B",
+            ToggleBold,
+            active=bold,
+            enabled=text_shape,
           ),
-          ui_ribbon_command(
+          ui_format_toggle(
             model,
-            "slide-home-save-as",
-            "另存为",
-            "file",
-            SaveFileAsRequested,
-            compact~,
-            compact_label=true,
+            "slide-fmt-italic",
+            "I",
+            ToggleItalic,
+            active=italic,
+            enabled=text_shape,
           ),
-          ui_ribbon_command(
+          ui_format_toggle(
             model,
-            "slide-home-demo",
-            "加载示例",
-            "upload",
-            LoadDemo,
-            compact~,
-            compact_label=true,
+            "slide-fmt-underline",
+            "U",
+            ToggleUnderline,
+            active=underline,
+            enabled=text_shape,
           ),
-          ui_ribbon_command(
+          ui_icon_toggle(
             model,
-            "slide-home-save",
-            "保存",
-            "save",
-            Save,
-            compact~,
-            compact_label=true,
-            primary=true,
+            "slide-fmt-smaller",
+            "minus",
+            "减小字号",
+            ChangeFontSize(-2.0),
+            width=30.0,
+            enabled=text_shape,
           ),
-          ui_ribbon_command(
+          ui_icon_toggle(
             model,
-            "slide-home-pdf",
-            "导出 PDF",
-            "download",
-            ExportPdf,
-            compact~,
-            enabled=pdf_available,
+            "slide-fmt-larger",
+            "plus",
+            "增大字号",
+            ChangeFontSize(2.0),
+            width=30.0,
+            enabled=text_shape,
           ),
         ],
         if compact {
-          262.0
+          152.0
         } else {
-          314.0
+          162.0
         },
       ),
     )
     groups.push(
       ui_ribbon_group(
-        "编辑",
+        "颜色",
         [
-          ui_ribbon_command(
+          ui_color_toggle(
             model,
-            "slide-home-undo",
-            "撤销",
-            "arrow-left",
-            Undo,
-            compact~,
+            "slide-fmt-black",
+            "文字黑色",
+            @core.Color::rgba(r=0.12, g=0.16, b=0.22),
+            SetTextColor(0),
+            enabled=text_shape,
           ),
-          ui_ribbon_command(
+          ui_color_toggle(
             model,
-            "slide-home-redo",
-            "重做",
-            "arrow-right",
-            Redo,
-            compact~,
+            "slide-fmt-red",
+            "文字红色",
+            @core.Color::rgba(r=0.78, g=0.13, b=0.18),
+            SetTextColor(1),
+            enabled=text_shape,
           ),
-          ui_ribbon_command(
+          ui_color_toggle(
             model,
-            "slide-home-edit",
-            "编辑文本",
-            "pencil",
-            StartTextEditSelected,
-            compact~,
+            "slide-fmt-blue",
+            "文字蓝色",
+            @core.Color::rgba(r=0.05, g=0.38, b=0.78),
+            SetTextColor(2),
+            enabled=text_shape,
+          ),
+          ui_color_toggle(
+            model,
+            "slide-fmt-green",
+            "文字绿色",
+            @core.Color::rgba(r=0.05, g=0.55, b=0.34),
+            SetTextColor(3),
+            enabled=text_shape,
           ),
         ],
         if compact {
-          110.0
+          114.0
         } else {
-          188.0
+          120.0
+        },
+      ),
+    )
+    groups.push(
+      ui_ribbon_group(
+        "段落",
+        [
+          ui_format_toggle(
+            model,
+            "slide-fmt-left",
+            "左",
+            SetAlignment(@engine.Left),
+            enabled=text_shape,
+          ),
+          ui_format_toggle(
+            model,
+            "slide-fmt-center",
+            "中",
+            SetAlignment(@engine.Center),
+            enabled=text_shape,
+          ),
+          ui_format_toggle(
+            model,
+            "slide-fmt-right",
+            "右",
+            SetAlignment(@engine.Right),
+            enabled=text_shape,
+          ),
+        ],
+        if compact {
+          92.0
+        } else {
+          98.0
         },
       ),
     )
@@ -13980,6 +14282,7 @@ fn slide_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
             "play",
             StartPresentation(true),
             compact~,
+            large=true,
           ),
           ui_ribbon_command(
             model,
@@ -13988,6 +14291,7 @@ fn slide_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
             "maximize",
             StartPresentation(false),
             compact~,
+            large=true,
           ),
         ],
         if compact {
@@ -14206,152 +14510,6 @@ fn slide_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
 }
 
 ///|
-fn slide_format_bar_v2(model : Model, width : Double) -> @moui.View[Msg] {
-  let text_shape = match model.selected_shape() {
-    Some(shape) => shape_is_text(shape)
-    None => false
-  }
-  let current_run = model.current_format_run()
-  let bold = match current_run {
-    Some(run) => run.bold
-    None => false
-  }
-  let italic = match current_run {
-    Some(run) => run.italic
-    None => false
-  }
-  let underline = match current_run {
-    Some(run) => run.underline
-    None => false
-  }
-  let compact = ui_compact_ribbon(width)
-  let selection_label = match model.selected_shape() {
-    Some(shape) => {
-      let text = shape.plain_text().replace_all(old="\n", new=" ")
-      let preview = if text == "" { "无文本" } else { text }
-      shape_kind_label(shape.kind) + " · " + preview
-    }
-    None => "未选择对象"
-  }
-  let children : Array[@moui.View[Msg]] = [
-    ui_format_toggle(
-      model,
-      "slide-fmt-bold",
-      "B",
-      ToggleBold,
-      active=bold,
-      enabled=text_shape,
-    ),
-    ui_format_toggle(
-      model,
-      "slide-fmt-italic",
-      "I",
-      ToggleItalic,
-      active=italic,
-      enabled=text_shape,
-    ),
-    ui_format_toggle(
-      model,
-      "slide-fmt-underline",
-      "U",
-      ToggleUnderline,
-      active=underline,
-      enabled=text_shape,
-    ),
-    ui_group_divider(),
-    ui_icon_toggle(
-      model,
-      "slide-fmt-smaller",
-      "minus",
-      "减小字号",
-      ChangeFontSize(-2.0),
-      enabled=text_shape,
-    ),
-    ui_icon_toggle(
-      model,
-      "slide-fmt-larger",
-      "plus",
-      "增大字号",
-      ChangeFontSize(2.0),
-      enabled=text_shape,
-    ),
-    ui_group_divider(),
-    ui_color_toggle(
-      model,
-      "slide-fmt-black",
-      "文字黑色",
-      @core.Color::rgba(r=0.12, g=0.16, b=0.22),
-      SetTextColor(0),
-      enabled=text_shape,
-    ),
-    ui_color_toggle(
-      model,
-      "slide-fmt-red",
-      "文字红色",
-      @core.Color::rgba(r=0.78, g=0.13, b=0.18),
-      SetTextColor(1),
-      enabled=text_shape,
-    ),
-    ui_color_toggle(
-      model,
-      "slide-fmt-blue",
-      "文字蓝色",
-      @core.Color::rgba(r=0.05, g=0.38, b=0.78),
-      SetTextColor(2),
-      enabled=text_shape,
-    ),
-    ui_color_toggle(
-      model,
-      "slide-fmt-green",
-      "文字绿色",
-      @core.Color::rgba(r=0.05, g=0.55, b=0.34),
-      SetTextColor(3),
-      enabled=text_shape,
-    ),
-    ui_group_divider(),
-    ui_format_toggle(
-      model,
-      "slide-fmt-left",
-      "左",
-      SetAlignment(@engine.Left),
-      enabled=text_shape,
-    ),
-    ui_format_toggle(
-      model,
-      "slide-fmt-center",
-      "中",
-      SetAlignment(@engine.Center),
-      enabled=text_shape,
-    ),
-    ui_format_toggle(
-      model,
-      "slide-fmt-right",
-      "右",
-      SetAlignment(@engine.Right),
-      enabled=text_shape,
-    ),
-  ]
-  if !compact {
-    children.push(
-      @views.text(
-        ui_truncate_chars(selection_label, 56),
-        role=@views.TextRole::Caption,
-        width=(width - 500.0).max(100.0),
-        height=24.0,
-        align=@core.TextAlign::TextStart,
-        ellipsis=true,
-      ).foreground(ui_text_muted()),
-    )
-  }
-  @views.container(
-    @views.row(children, spacing=2.0, align=@views.CrossAlign::Center),
-    width~,
-    height=ui_format_bar_height(),
-    background=ui_surface(),
-    border=Some(ui_border_style()),
-    padding=4.0,
-  )
-}
 
 ///|
 fn slide_thumbnail(
@@ -14419,11 +14577,29 @@ fn slide_list(
     }
     let label = "\{(index + 1).to_string()}  " + slide_title(slide, index)
     let selected = index == model.selected
+    let thumbnail_frame = @views.container(
+      slide_thumbnail(model, index, thumb_width, thumb_height),
+      width=thumb_width,
+      height=thumb_height,
+      background=ui_surface(),
+      corner_radius=2.0,
+      border=Some(
+        if selected {
+          @core.BorderStyle::new(
+            brush=@core.Brush::Solid(ui_accent()),
+            width=2.0,
+          )
+        } else {
+          ui_border_style()
+        },
+      ),
+      padding=0.0,
+    )
     entries.push(
       ui_rail_row(
         @views.column(
           [
-            slide_thumbnail(model, index, thumb_width, thumb_height),
+            thumbnail_frame,
             @views.text(
               label,
               role=@views.TextRole::Caption,
@@ -14431,7 +14607,7 @@ fn slide_list(
               height=20.0,
               align=@core.TextAlign::TextStart,
               ellipsis=true,
-            ).foreground(if selected { ui_text() } else { ui_text_muted() }),
+            ).foreground(if selected { ui_accent() } else { ui_text_muted() }),
           ],
           spacing=2.0,
           align=@views.CrossAlign::Start,
@@ -14440,7 +14616,7 @@ fn slide_list(
         card_height,
         selected,
         SelectSlide(index),
-        padding=3.0,
+        padding=ui_gap_xs(),
       ),
     )
   }
@@ -14499,7 +14675,11 @@ fn slide_list(
         ),
         @views.row(controls, spacing=4.0, align=@views.CrossAlign::Center),
         @views.scroll_view(
-          @views.column(entries, spacing=6.0, align=@views.CrossAlign::Stretch),
+          @views.column(
+            entries,
+            spacing=ui_gap_xs(),
+            align=@views.CrossAlign::Stretch,
+          ),
           width=inner_width,
           height=scroll_height,
         ),
@@ -14510,7 +14690,7 @@ fn slide_list(
     width~,
     height~,
     background=ui_surface_alt(),
-    padding=8.0,
+    padding=ui_gap_sm(),
   )
 }
 
@@ -15563,7 +15743,11 @@ fn slide_inspector(
     @views.column(
       [
         @views.scroll_view(
-          @views.column(entries, spacing=8.0, align=@views.CrossAlign::Stretch),
+          @views.column(
+            entries,
+            spacing=ui_gap_sm(),
+            align=@views.CrossAlign::Stretch,
+          ),
           height=(height - 24.0).max(120.0),
           width=content_width,
         ),
@@ -15574,7 +15758,7 @@ fn slide_inspector(
     width~,
     height~,
     background=ui_surface(),
-    padding=8.0,
+    padding=ui_gap_sm(),
   )
 }
 
@@ -15610,112 +15794,101 @@ fn status_line(model : Model, width : Double) -> @moui.View[Msg] {
       "p\{(paragraph_index + 1).to_string()}/r\{(run_index + 1).to_string()}"
     None => ""
   }
-  let items : Array[String] = [
-    "第 \{(model.selected + 1).to_string()}/\{count.to_string()} 页",
-    if run_label == "" {
-      shape_label
-    } else {
-      shape_label + " · " + run_label
-    },
-    ui_save_status_label(model),
-    "缩放 \{(model.zoom * 100.0).to_int().to_string()}%",
+  let left : Array[@moui.View[Msg]] = [
+    ui_status_text_item(
+      "第 \{(model.selected + 1).to_string()}/\{count.to_string()} 页",
+      86.0,
+    ),
+    ui_status_text_item(
+      if run_label == "" {
+        shape_label
+      } else {
+        shape_label + " · " + run_label
+      },
+      132.0,
+    ),
+    ui_status_text_item(ui_save_status_label(model), 58.0),
   ]
   let problem = match model.error {
-    Some(message) => "错误：" + ui_truncate_chars(message, 14)
+    Some(message) => "错误：" + ui_truncate_chars(message, 16)
     None =>
       if model.status.contains("失败") || model.status.contains("错误") {
-        ui_truncate_chars(model.status, 14)
+        ui_truncate_chars(model.status, 16)
       } else {
         ""
       }
   }
   if problem != "" {
-    items.push(problem)
+    left.push(ui_status_text_item(problem, 132.0))
   }
-  match model.selected_table_cell {
-    Some((row, col)) =>
-      items.push(
-        "单元格 " + (row + 1).to_string() + ":" + (col + 1).to_string(),
-      )
-    None => ()
+  let right_label = match model.current_slide() {
+    Some(slide) if model.preview_active =>
+      "预览 " +
+      (model.preview_step + 1).to_string() +
+      "/" +
+      slide.animations.length().to_string() +
+      " · " +
+      (model.preview_progress * 100.0).to_int().to_string() +
+      "%"
+    _ => "16:9 · 缩放 " + (model.zoom * 100.0).to_int().to_string() + "%"
   }
-  match model.current_slide() {
-    Some(slide) =>
-      if model.preview_active {
-        items.push(
-          "预览 " +
-          (model.preview_step + 1).to_string() +
-          "/" +
-          slide.animations.length().to_string() +
-          " · " +
-          (model.preview_progress * 100.0).to_int().to_string() +
-          "%",
-        )
-      }
-    None => ()
-  }
-  ui_status_bar(items, width)
+  ui_status_bar_views(left, [ui_status_text_item(right_label, 154.0)], width)
 }
 
 ///|
 fn formula_bar(model : Model, width : Double) -> @moui.View[Msg] {
   let address = model.sheet_selection_address()
-  let value = match model.selected_cell_value() {
-    Some(cell) => cell.formatted_display
-    None => ""
-  }
-  let show_result = width >= 1180.0
-  let field_width = if show_result {
-    (width - 390.0).max(220.0)
-  } else {
-    (width - 190.0).max(220.0)
-  }
+  let name_width = 80.0
+  let field_width = (width - name_width - 52.0).max(160.0)
   let children : Array[@moui.View[Msg]] = [
-    @views.text(
-      "fx",
-      role=@views.TextRole::Overline,
-      width=24.0,
-      height=28.0,
-      align=@core.TextAlign::TextCenter,
-    ).foreground(ui_accent()),
-    @views.text(
-      address,
-      role=@views.TextRole::Caption,
-      width=72.0,
-      height=28.0,
-      align=@core.TextAlign::TextStart,
-      ellipsis=true,
-    ).foreground(ui_text()),
-    @views.text_field(
-      model.sheet_formula_draft(),
-      on_input=text => FormulaDraftChanged(text),
-      on_submit=Some(CommitFormula),
-      key="mooffice-sheet-formula-bar",
-      placeholder="输入值或以 = 开头的公式",
-      variant=@views.TextFieldVariant::Outline,
-      width=field_width,
-      height=32.0,
-    ),
-  ]
-  if show_result {
-    children.push(
+    @views.container(
       @views.text(
-        "结果 " + value,
+        address,
         role=@views.TextRole::Caption,
-        width=150.0,
-        height=26.0,
+        width=name_width - ui_gap_xs() * 2.0,
+        height=ui_control_height(),
         align=@core.TextAlign::TextStart,
         ellipsis=true,
-      ).foreground(ui_text_muted()),
-    )
-  }
+      ).foreground(ui_text()),
+      width=name_width,
+      height=ui_control_height(),
+      background=ui_surface(),
+      corner_radius=ui_radius_control(),
+      border=Some(ui_border_style()),
+      padding=ui_gap_xs(),
+    ).semantics_description("名称框 " + address),
+    @views.text(
+      "fx",
+      role=@views.TextRole::Caption,
+      width=20.0,
+      height=ui_control_height(),
+      align=@core.TextAlign::TextCenter,
+    ).foreground(ui_accent()),
+    @views.container(
+      @views.text_field(
+        model.sheet_formula_draft(),
+        on_input=text => FormulaDraftChanged(text),
+        on_submit=Some(CommitFormula),
+        key="mooffice-sheet-formula-bar",
+        placeholder="输入值或以 = 开头的公式",
+        variant=@views.TextFieldVariant::Plain,
+        width=(field_width - ui_gap_xs() * 2.0).max(120.0),
+        height=(ui_control_height() - 2.0).max(24.0),
+      ),
+      width=field_width,
+      height=ui_control_height(),
+      background=ui_surface(),
+      corner_radius=ui_radius_control(),
+      border=Some(ui_border_style()),
+      padding=0.0,
+    ),
+  ]
   @views.container(
-    @views.row(children, spacing=8.0, align=@views.CrossAlign::Center),
+    @views.row(children, spacing=ui_gap_xs(), align=@views.CrossAlign::Center),
     width~,
     height=ui_formula_bar_height(),
-    background=ui_surface_alt(),
-    border=Some(ui_border_style()),
-    padding=6.0,
+    background=ui_surface(),
+    padding=ui_gap_xs(),
   )
 }
 
@@ -15752,99 +15925,351 @@ fn sheet_number_format_picker(model : Model) -> @moui.View[Msg] {
 }
 
 ///|
+fn sheet_font_color_group(model : Model) -> @moui.View[Msg] {
+  let has_sheet = model.sheet_state.workbook is Some(_)
+  let style = model.sheet_cell_style(
+    model.sheet_state.selected_row,
+    model.sheet_state.selected_col,
+  )
+  let font_color = match style {
+    Some(style) => style.font_color_hex
+    None => None
+  }
+  ui_ribbon_group(
+    "字色",
+    [
+      ui_color_toggle(
+        model,
+        "sheet-fmt-fc-black",
+        "字色 黑",
+        @core.Color::rgba(r=31.0 / 255.0, g=31.0 / 255.0, b=31.0 / 255.0),
+        SheetFormat(FontColor("1F1F1F")),
+        active=font_color == Some("1F1F1F"),
+        enabled=has_sheet,
+      ),
+      ui_color_toggle(
+        model,
+        "sheet-fmt-fc-red",
+        "字色 红",
+        @core.Color::rgba(r=192.0 / 255.0, g=0.0, b=0.0),
+        SheetFormat(FontColor("C00000")),
+        active=font_color == Some("C00000"),
+        enabled=has_sheet,
+      ),
+      ui_color_toggle(
+        model,
+        "sheet-fmt-fc-blue",
+        "字色 蓝",
+        @core.Color::rgba(r=31.0 / 255.0, g=78.0 / 255.0, b=121.0 / 255.0),
+        SheetFormat(FontColor("1F4E79")),
+        active=font_color == Some("1F4E79"),
+        enabled=has_sheet,
+      ),
+    ],
+    88.0,
+  )
+}
+
+///|
+fn sheet_fill_group(model : Model) -> @moui.View[Msg] {
+  let has_sheet = model.sheet_state.workbook is Some(_)
+  let style = model.sheet_cell_style(
+    model.sheet_state.selected_row,
+    model.sheet_state.selected_col,
+  )
+  let fill_color = match style {
+    Some(style) => style.fill_hex
+    None => None
+  }
+  ui_ribbon_group(
+    "填充",
+    [
+      ui_color_toggle(
+        model,
+        "sheet-fmt-fill-white",
+        "填充 白",
+        @core.Color::white(),
+        SheetFormat(FillColor("FFFFFF")),
+        active=fill_color == Some("FFFFFF"),
+        enabled=has_sheet,
+      ),
+      ui_color_toggle(
+        model,
+        "sheet-fmt-fill-yellow",
+        "填充 黄",
+        @core.Color::rgba(r=255.0 / 255.0, g=242.0 / 255.0, b=204.0 / 255.0),
+        SheetFormat(FillColor("FFF2CC")),
+        active=fill_color == Some("FFF2CC"),
+        enabled=has_sheet,
+      ),
+      ui_color_toggle(
+        model,
+        "sheet-fmt-fill-blue",
+        "填充 蓝",
+        @core.Color::rgba(r=221.0 / 255.0, g=235.0 / 255.0, b=247.0 / 255.0),
+        SheetFormat(FillColor("DDEBF7")),
+        active=fill_color == Some("DDEBF7"),
+        enabled=has_sheet,
+      ),
+    ],
+    88.0,
+  )
+}
+
+///|
+fn sheet_align_group(model : Model) -> @moui.View[Msg] {
+  let has_sheet = model.sheet_state.workbook is Some(_)
+  let style = model.sheet_cell_style(
+    model.sheet_state.selected_row,
+    model.sheet_state.selected_col,
+  )
+  let align = match style {
+    Some(style) => style.align
+    None => None
+  }
+  ui_ribbon_group(
+    "对齐",
+    [
+      ui_format_toggle(
+        model,
+        "sheet-fmt-left",
+        "左",
+        SheetFormat(HorizontalAlign("left")),
+        active=align == Some("left"),
+        enabled=has_sheet,
+      ),
+      ui_format_toggle(
+        model,
+        "sheet-fmt-center",
+        "中",
+        SheetFormat(HorizontalAlign("center")),
+        active=align == Some("center"),
+        enabled=has_sheet,
+      ),
+      ui_format_toggle(
+        model,
+        "sheet-fmt-right",
+        "右",
+        SheetFormat(HorizontalAlign("right")),
+        active=align == Some("right"),
+        enabled=has_sheet,
+      ),
+    ],
+    94.0,
+  )
+}
+
+///|
 fn sheet_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
   let compact = ui_compact_ribbon(width)
   let tab = ui_ribbon_selected_tab(model)
   let has_sheet = model.sheet_state.workbook is Some(_)
   let zoom = model.sheet_zoom()
   let selected_chart = model.sheet_selected_chart()
+  let rich_format = width >= 1320.0
   let groups : Array[@moui.View[Msg]] = []
   if tab == 0 {
+    let style = model.sheet_cell_style(
+      model.sheet_state.selected_row,
+      model.sheet_state.selected_col,
+    )
+    let bold = match style {
+      Some(style) => style.bold
+      None => false
+    }
+    let italic = match style {
+      Some(style) => style.italic
+      None => false
+    }
+    let font_size = match style {
+      Some(style) => style.font_size_pt
+      None => None
+    }
+    let narrow = ui_narrow(width)
+    let file_commands : Array[@moui.View[Msg]] = []
+    if compact {
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "sheet-home-open",
+          "打开文件",
+          "folder-open",
+          OpenFileRequested,
+          compact~,
+          compact_label=narrow,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "sheet-home-save-as",
+          "另存为",
+          "file",
+          SaveFileAsRequested,
+          compact~,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "sheet-home-demo",
+          "加载示例",
+          "upload",
+          LoadSheetDemo,
+          compact~,
+          compact_label=narrow,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "sheet-home-save",
+          "保存",
+          "save",
+          Save,
+          compact~,
+          compact_label=narrow,
+          primary=true,
+        ),
+      )
+    } else {
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "sheet-home-open",
+          "打开文件",
+          "folder-open",
+          OpenFileRequested,
+          large=true,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "sheet-home-save",
+          "保存",
+          "save",
+          Save,
+          large=true,
+          primary=true,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_small_stack(
+          [
+            ui_ribbon_command_small(
+              model,
+              "sheet-home-save-as",
+              "另存为",
+              "file",
+              SaveFileAsRequested,
+            ),
+            ui_ribbon_command_small(
+              model,
+              "sheet-home-demo",
+              "加载示例",
+              "upload",
+              LoadSheetDemo,
+            ),
+          ],
+          104.0,
+        ),
+      )
+    }
     groups.push(
       ui_ribbon_group(
         "文件",
-        [
-          ui_ribbon_command(
-            model,
-            "sheet-home-open",
-            "打开文件",
-            "folder-open",
-            OpenFileRequested,
-            compact~,
-            compact_label=true,
-          ),
-          ui_ribbon_command(
-            model,
-            "sheet-home-save-as",
-            "另存为",
-            "file",
-            SaveFileAsRequested,
-            compact~,
-            compact_label=true,
-          ),
-          ui_ribbon_command(
-            model,
-            "sheet-home-demo",
-            "加载示例",
-            "upload",
-            LoadSheetDemo,
-            compact~,
-            compact_label=true,
-          ),
-          ui_ribbon_command(
-            model,
-            "sheet-home-save",
-            "保存",
-            "save",
-            Save,
-            compact~,
-            compact_label=true,
-            primary=true,
-          ),
-        ],
+        file_commands,
         if compact {
-          224.0
+          if narrow {
+            152.0
+          } else {
+            146.0
+          }
         } else {
-          251.0
+          260.0
         },
       ),
     )
+    let clipboard_commands : Array[@moui.View[Msg]] = []
+    if compact {
+      clipboard_commands.push(
+        ui_ribbon_command(
+          model,
+          "sheet-home-copy",
+          "复制",
+          "copy",
+          SheetCopy,
+          compact~,
+          enabled=has_sheet,
+        ),
+      )
+      clipboard_commands.push(
+        ui_ribbon_command(
+          model,
+          "sheet-home-cut",
+          "剪切",
+          "move",
+          SheetCut,
+          compact~,
+          enabled=has_sheet,
+        ),
+      )
+      clipboard_commands.push(
+        ui_ribbon_command(
+          model,
+          "sheet-home-paste",
+          "粘贴",
+          "clipboard",
+          SheetPaste,
+          compact~,
+          enabled=has_sheet,
+        ),
+      )
+    } else {
+      clipboard_commands.push(
+        ui_ribbon_small_stack(
+          [
+            ui_ribbon_command_small(
+              model,
+              "sheet-home-copy",
+              "复制",
+              "copy",
+              SheetCopy,
+              enabled=has_sheet,
+            ),
+            ui_ribbon_command_small(
+              model,
+              "sheet-home-cut",
+              "剪切",
+              "move",
+              SheetCut,
+              enabled=has_sheet,
+            ),
+          ],
+          104.0,
+        ),
+      )
+      clipboard_commands.push(
+        ui_ribbon_command(
+          model,
+          "sheet-home-paste",
+          "粘贴",
+          "clipboard",
+          SheetPaste,
+          enabled=has_sheet,
+          large=true,
+        ),
+      )
+    }
     groups.push(
       ui_ribbon_group(
         "剪贴板",
-        [
-          ui_ribbon_command(
-            model,
-            "sheet-home-copy",
-            "复制",
-            "copy",
-            SheetCopy,
-            compact~,
-            enabled=has_sheet,
-          ),
-          ui_ribbon_command(
-            model,
-            "sheet-home-cut",
-            "剪切",
-            "move",
-            SheetCut,
-            compact~,
-            enabled=has_sheet,
-          ),
-          ui_ribbon_command(
-            model,
-            "sheet-home-paste",
-            "粘贴",
-            "clipboard",
-            SheetPaste,
-            compact~,
-            enabled=has_sheet,
-          ),
-        ],
+        clipboard_commands,
         if compact {
           110.0
         } else {
-          188.0
+          180.0
         },
       ),
     )
@@ -15885,6 +16310,97 @@ fn sheet_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
         },
       ),
     )
+    groups.push(
+      ui_ribbon_group(
+        "数字",
+        [sheet_number_format_picker(model)],
+        if compact {
+          138.0
+        } else {
+          138.0
+        },
+      ),
+    )
+    let font_commands : Array[@moui.View[Msg]] = [
+      ui_format_toggle(
+        model,
+        "sheet-fmt-bold",
+        "B",
+        SheetFormat(Bold(!bold)),
+        active=bold,
+        enabled=has_sheet,
+      ),
+      ui_format_toggle(
+        model,
+        "sheet-fmt-italic",
+        "I",
+        SheetFormat(Italic(!italic)),
+        active=italic,
+        enabled=has_sheet,
+      ),
+      ui_format_toggle(
+        model,
+        "sheet-fmt-10",
+        "10",
+        SheetFormat(FontSize(10.0)),
+        active=font_size == Some(10.0),
+        enabled=has_sheet,
+      ),
+      ui_format_toggle(
+        model,
+        "sheet-fmt-12",
+        "12",
+        SheetFormat(FontSize(12.0)),
+        active=font_size == Some(12.0),
+        enabled=has_sheet,
+      ),
+    ]
+    if !narrow {
+      font_commands.push(
+        ui_format_toggle(
+          model,
+          "sheet-fmt-14",
+          "14",
+          SheetFormat(FontSize(14.0)),
+          active=font_size == Some(14.0),
+          enabled=has_sheet,
+        ),
+      )
+    }
+    if width >= 1100.0 {
+      font_commands.push(
+        ui_format_toggle(
+          model,
+          "sheet-fmt-16",
+          "16",
+          SheetFormat(FontSize(16.0)),
+          active=font_size == Some(16.0),
+          enabled=has_sheet,
+        ),
+      )
+    }
+    groups.push(
+      ui_ribbon_group(
+        "字体",
+        font_commands,
+        if compact {
+          if narrow {
+            130.0
+          } else if rich_format {
+            190.0
+          } else {
+            158.0
+          }
+        } else {
+          190.0
+        },
+      ),
+    )
+    if rich_format {
+      groups.push(sheet_font_color_group(model))
+      groups.push(sheet_fill_group(model))
+      groups.push(sheet_align_group(model))
+    }
   } else if tab == 1 {
     groups.push(
       ui_ribbon_group(
@@ -16145,228 +16661,94 @@ fn sheet_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
       ),
     )
   }
-  ui_ribbon(model, ["开始", "插入", "数据", "视图"], groups, width)
+  let ribbon = ui_ribbon(
+    model,
+    ["开始", "插入", "数据", "视图"],
+    groups,
+    width,
+  )
+  if !ui_details_visible(model, width) {
+    return ribbon
+  }
+  let more_groups : Array[@moui.View[Msg]] = [
+    ui_ribbon_group(
+      "数据视图",
+      [
+        ui_ribbon_command(
+          model,
+          "sheet-more-freeze",
+          "冻结",
+          "lock",
+          SheetToggleFreezePanel(!model.sheet_freeze_panel_open()),
+          compact~,
+          enabled=has_sheet,
+          selected=model.sheet_freeze_panel_open(),
+        ),
+        ui_ribbon_command(
+          model,
+          "sheet-more-find",
+          "查找",
+          "search",
+          SheetToggleFindPanel(!model.sheet_m5_find_open()),
+          compact~,
+          enabled=has_sheet,
+          selected=model.sheet_m5_find_open(),
+        ),
+        ui_ribbon_command(
+          model,
+          "sheet-more-sort",
+          "排序",
+          "list",
+          SheetToggleSortPanel(!model.sheet_m5_sort_open()),
+          compact~,
+          enabled=has_sheet,
+          selected=model.sheet_m5_sort_open(),
+        ),
+        ui_ribbon_command(
+          model,
+          "sheet-more-filter",
+          "筛选",
+          "filter",
+          SheetToggleFilterPanel(!model.sheet_m5_filter_open()),
+          compact~,
+          enabled=has_sheet,
+          selected=model.sheet_m5_filter_open(),
+        ),
+      ],
+      if compact {
+        146.0
+      } else {
+        250.0
+      },
+    ),
+  ]
+  if !rich_format {
+    more_groups.push(sheet_font_color_group(model))
+    more_groups.push(sheet_fill_group(model))
+    more_groups.push(sheet_align_group(model))
+  }
+  @views.container(
+    @views.column(
+      [
+        ribbon,
+        @views.container(
+          ui_ribbon_band(more_groups, width),
+          width~,
+          height=ui_details_height(width),
+          background=ui_surface_alt(),
+          padding=ui_gap_xs(),
+        ),
+      ],
+      spacing=0.0,
+      align=@views.CrossAlign::Stretch,
+    ),
+    width~,
+    background=ui_surface(),
+    padding=0.0,
+  )
 }
 
 ///|
-fn sheet_format_bar_v2(model : Model, width : Double) -> @moui.View[Msg] {
-  let has_sheet = model.sheet_state.workbook is Some(_)
-  let style = model.sheet_cell_style(
-    model.sheet_state.selected_row,
-    model.sheet_state.selected_col,
-  )
-  let bold = match style {
-    Some(style) => style.bold
-    None => false
-  }
-  let italic = match style {
-    Some(style) => style.italic
-    None => false
-  }
-  let font_size = match style {
-    Some(style) => style.font_size_pt
-    None => None
-  }
-  let font_color = match style {
-    Some(style) => style.font_color_hex
-    None => None
-  }
-  let fill_color = match style {
-    Some(style) => style.fill_hex
-    None => None
-  }
-  let align = match style {
-    Some(style) => style.align
-    None => None
-  }
-  let show_all = width >= 1100.0
-  let compact = ui_compact_ribbon(width)
-  let children : Array[@moui.View[Msg]] = [
-    sheet_number_format_picker(model),
-    ui_group_divider(),
-    ui_format_toggle(
-      model,
-      "sheet-fmt-bold",
-      "B",
-      SheetFormat(Bold(!bold)),
-      active=bold,
-      enabled=has_sheet,
-    ),
-    ui_format_toggle(
-      model,
-      "sheet-fmt-italic",
-      "I",
-      SheetFormat(Italic(!italic)),
-      active=italic,
-      enabled=has_sheet,
-    ),
-    ui_format_toggle(
-      model,
-      "sheet-fmt-10",
-      "10",
-      SheetFormat(FontSize(10.0)),
-      active=font_size == Some(10.0),
-      enabled=has_sheet,
-    ),
-    ui_format_toggle(
-      model,
-      "sheet-fmt-12",
-      "12",
-      SheetFormat(FontSize(12.0)),
-      active=font_size == Some(12.0),
-      enabled=has_sheet,
-    ),
-  ]
-  if show_all {
-    children.push(
-      ui_format_toggle(
-        model,
-        "sheet-fmt-14",
-        "14",
-        SheetFormat(FontSize(14.0)),
-        active=font_size == Some(14.0),
-        enabled=has_sheet,
-      ),
-    )
-    children.push(
-      ui_format_toggle(
-        model,
-        "sheet-fmt-16",
-        "16",
-        SheetFormat(FontSize(16.0)),
-        active=font_size == Some(16.0),
-        enabled=has_sheet,
-      ),
-    )
-  }
-  children.push(ui_group_divider())
-  children.push(
-    ui_color_toggle(
-      model,
-      "sheet-fmt-fc-black",
-      "字色 黑",
-      @core.Color::rgba(r=31.0 / 255.0, g=31.0 / 255.0, b=31.0 / 255.0),
-      SheetFormat(FontColor("1F1F1F")),
-      active=font_color == Some("1F1F1F"),
-      enabled=has_sheet,
-    ),
-  )
-  children.push(
-    ui_color_toggle(
-      model,
-      "sheet-fmt-fc-red",
-      "字色 红",
-      @core.Color::rgba(r=192.0 / 255.0, g=0.0 / 255.0, b=0.0),
-      SheetFormat(FontColor("C00000")),
-      active=font_color == Some("C00000"),
-      enabled=has_sheet,
-    ),
-  )
-  children.push(
-    ui_color_toggle(
-      model,
-      "sheet-fmt-fc-blue",
-      "字色 蓝",
-      @core.Color::rgba(r=31.0 / 255.0, g=78.0 / 255.0, b=121.0 / 255.0),
-      SheetFormat(FontColor("1F4E79")),
-      active=font_color == Some("1F4E79"),
-      enabled=has_sheet,
-    ),
-  )
-  if show_all {
-    children.push(
-      ui_color_toggle(
-        model,
-        "sheet-fmt-fill-white",
-        "填充 白",
-        @core.Color::white(),
-        SheetFormat(FillColor("FFFFFF")),
-        active=fill_color == Some("FFFFFF"),
-        enabled=has_sheet,
-      ),
-    )
-    children.push(
-      ui_color_toggle(
-        model,
-        "sheet-fmt-fill-yellow",
-        "填充 黄",
-        @core.Color::rgba(r=255.0 / 255.0, g=242.0 / 255.0, b=204.0 / 255.0),
-        SheetFormat(FillColor("FFF2CC")),
-        active=fill_color == Some("FFF2CC"),
-        enabled=has_sheet,
-      ),
-    )
-    children.push(
-      ui_color_toggle(
-        model,
-        "sheet-fmt-fill-blue",
-        "填充 蓝",
-        @core.Color::rgba(r=221.0 / 255.0, g=235.0 / 255.0, b=247.0 / 255.0),
-        SheetFormat(FillColor("DDEBF7")),
-        active=fill_color == Some("DDEBF7"),
-        enabled=has_sheet,
-      ),
-    )
-  }
-  children.push(ui_group_divider())
-  children.push(
-    ui_format_toggle(
-      model,
-      "sheet-fmt-left",
-      "左",
-      SheetFormat(HorizontalAlign("left")),
-      active=align == Some("left"),
-      enabled=has_sheet,
-    ),
-  )
-  children.push(
-    ui_format_toggle(
-      model,
-      "sheet-fmt-center",
-      "中",
-      SheetFormat(HorizontalAlign("center")),
-      active=align == Some("center"),
-      enabled=has_sheet,
-    ),
-  )
-  children.push(
-    ui_format_toggle(
-      model,
-      "sheet-fmt-right",
-      "右",
-      SheetFormat(HorizontalAlign("right")),
-      active=align == Some("right"),
-      enabled=has_sheet,
-    ),
-  )
-  let label = if sheet_range_style_mixed(model.sheet_state) {
-    "混合样式"
-  } else {
-    sheet_style_label(style)
-  }
-  if !compact {
-    children.push(
-      @views.text(
-        ui_truncate_chars(label, 32),
-        role=@views.TextRole::Caption,
-        width=(width - 720.0).max(80.0),
-        height=24.0,
-        align=@core.TextAlign::TextStart,
-        ellipsis=true,
-      ).foreground(ui_text_muted()),
-    )
-  }
-  @views.container(
-    @views.row(children, spacing=2.0, align=@views.CrossAlign::Center).disabled(
-      disabled=!has_sheet,
-    ),
-    width~,
-    height=ui_format_bar_height(),
-    background=ui_surface(),
-    border=Some(ui_border_style()),
-    padding=4.0,
-  )
-}
 
 ///|
 fn sheet_cf_panel(model : Model, width : Double) -> @moui.View[Msg] {
@@ -16816,7 +17198,7 @@ fn sheet_data_tools_panel(
   width : Double,
   height : Double,
 ) -> @moui.View[Msg] {
-  let content_width = (width - 24.0).max(160.0)
+  let content_width = (width - ui_gap_2xl()).max(160.0)
   let groups : Array[@moui.View[Msg]] = []
   if model.sheet_cf_panel_open() {
     groups.push(
@@ -16910,7 +17292,11 @@ fn sheet_data_tools_panel(
         ).foreground(ui_text_muted()),
         ui_section_divider(content_width),
         @views.scroll_view(
-          @views.column(groups, spacing=12.0, align=@views.CrossAlign::Stretch),
+          @views.column(
+            groups,
+            spacing=ui_gap_md(),
+            align=@views.CrossAlign::Stretch,
+          ),
           width=content_width,
           height=(height - 64.0).max(100.0),
           shows_indicator=true,
@@ -16918,129 +17304,186 @@ fn sheet_data_tools_panel(
           indicator_width=4.0,
         ),
       ],
-      spacing=4.0,
+      spacing=ui_gap_xs(),
       align=@views.CrossAlign::Stretch,
     ),
     width~,
     height~,
     background=ui_surface(),
-    padding=12.0,
+    padding=ui_gap_md(),
   )
 }
 
 ///|
-fn sheet_rail(
-  model : Model,
-  rail_width : Double,
-  rail_height : Double,
-) -> @moui.View[Msg] {
+fn sheet_tab_strip_height(model : Model) -> Double {
+  if model.sheet_rename_open() {
+    62.0
+  } else {
+    38.0
+  }
+}
+
+///|
+fn sheet_tab_strip(model : Model, width : Double) -> @moui.View[Msg] {
   let names = model.sheet_names()
   let has_sheet = model.sheet_state.workbook is Some(_)
-  let inner_width = (rail_width - 24.0).max(80.0)
-  let children : Array[@moui.View[Msg]] = [
-    @views.text(
-      "工作表",
-      role=@views.TextRole::Overline,
-      width=inner_width,
-      height=24.0,
-      align=@core.TextAlign::TextStart,
-    ),
-    @views.row(
-      [
-        ui_icon_toggle(
-          model,
-          "sheet-rail-add",
-          "plus",
-          "新增工作表",
-          SheetAddSheet,
-          width=30.0,
-          enabled=has_sheet,
+  let rename_open = model.sheet_rename_open()
+  let controls_width = 96.0
+  let tabs_width = (width - controls_width - ui_gap_sm() * 3.0).max(80.0)
+  let tab_width = if names.length() == 0 {
+    96.0
+  } else {
+    (tabs_width / names.length().to_double()).max(52.0).min(128.0)
+  }
+  let tabs : Array[@moui.View[Msg]] = []
+  for index in 0..<names.length() {
+    let selected = index == model.active_sheet_index()
+    let label = "\{(index + 1).to_string()}  " + names[index]
+    tabs.push(
+      @views.container(
+        @views.column(
+          [
+            @views.text(
+              label,
+              role=@views.TextRole::Caption,
+              width=(tab_width - ui_gap_xs() * 2.0).max(28.0),
+              height=24.0,
+              align=@core.TextAlign::TextCenter,
+              ellipsis=true,
+            ).foreground(if selected { ui_accent() } else { ui_text() }),
+            @views.container(
+              @views.text(
+                "",
+                role=@views.TextRole::Caption,
+                width=(tab_width - ui_gap_xs() * 2.0).max(20.0),
+                height=2.0,
+              ),
+              width=(tab_width - ui_gap_xs() * 2.0).max(20.0),
+              height=2.0,
+              background=if selected { ui_accent() } else { ui_transparent() },
+              corner_radius=0.0,
+              padding=0.0,
+            ),
+          ],
+          spacing=0.0,
+          justify=@views.MainAlign::End,
+          align=@views.CrossAlign::Center,
         ),
-        ui_icon_toggle(
-          model,
-          "sheet-rail-rename",
-          "pencil",
-          "重命名工作表",
-          StartSheetRename,
-          width=30.0,
-          enabled=has_sheet,
-        ),
-        ui_icon_toggle(
-          model,
-          "sheet-rail-delete",
-          "trash-2",
-          "删除工作表",
-          SheetDeleteSheet,
-          width=30.0,
-          enabled=has_sheet && names.length() > 1,
-        ),
-      ],
-      spacing=4.0,
-      align=@views.CrossAlign::Center,
-    ),
-  ]
-  if model.sheet_rename_open() {
-    children.push(
-      @views.text_field(
-        model.sheet_rename_draft(),
-        on_input=text => SheetRenameDraftChanged(text),
-        on_submit=Some(CommitSheetRename),
-        on_cancel=CancelSheetRename,
-        key="mooffice-sheet-rename",
-        placeholder="新工作表名",
-        variant=@views.TextFieldVariant::Outline,
-        width=inner_width,
-        height=30.0,
-      ),
+        width=tab_width,
+        height=28.0,
+        background=if selected { ui_surface() } else { ui_transparent() },
+        corner_radius=0.0,
+        padding=ui_gap_xs(),
+      )
+      .on_tap(SelectSheet(index))
+      .semantics_role(@core.SemanticsRole::Tab)
+      .semantics_selected(selected~)
+      .semantics_description(label),
     )
-    children.push(
+  }
+  let tab_view : @moui.View[Msg] = if names.length() == 0 {
+    @views.text(
+      "未加载工作簿，打开文件或加载示例开始",
+      role=@views.TextRole::Caption,
+      width=tabs_width,
+      height=28.0,
+      align=@core.TextAlign::TextStart,
+      ellipsis=true,
+    ).foreground(ui_text_muted())
+  } else {
+    @views.scroll_view(
+      @views.row(tabs, spacing=0.0, align=@views.CrossAlign::Stretch).frame(
+        width=(tab_width * names.length().to_double()).max(tabs_width),
+        max_height=28.0,
+      ),
+      width=tabs_width,
+      height=28.0,
+    )
+  }
+  let controls = @views.row(
+    [
+      ui_icon_toggle(
+        model,
+        "sheet-tab-add",
+        "plus",
+        "新增工作表",
+        SheetAddSheet,
+        width=28.0,
+        enabled=has_sheet,
+      ),
+      ui_icon_toggle(
+        model,
+        "sheet-tab-rename",
+        "pencil",
+        "重命名工作表",
+        StartSheetRename,
+        width=28.0,
+        enabled=has_sheet,
+      ),
+      ui_icon_toggle(
+        model,
+        "sheet-tab-delete",
+        "trash-2",
+        "删除工作表",
+        SheetDeleteSheet,
+        width=28.0,
+        enabled=has_sheet && names.length() > 1,
+      ),
+    ],
+    spacing=ui_gap_xs(),
+    align=@views.CrossAlign::Center,
+  )
+  let rows : Array[@moui.View[Msg]] = []
+  if rename_open {
+    rows.push(
       @views.row(
         [
+          @views.text_field(
+            model.sheet_rename_draft(),
+            on_input=text => SheetRenameDraftChanged(text),
+            on_submit=Some(CommitSheetRename),
+            on_cancel=CancelSheetRename,
+            key="mooffice-sheet-rename",
+            placeholder="新工作表名",
+            variant=@views.TextFieldVariant::Outline,
+            width=(width - 176.0).max(120.0),
+            height=24.0,
+          ),
           action_button("确认", CommitSheetRename, 54.0, enabled=has_sheet),
           action_button("取消", CancelSheetRename, 48.0),
         ],
-        spacing=4.0,
+        spacing=ui_gap_xs(),
         align=@views.CrossAlign::Center,
-      ),
+      ).frame(width=(width - ui_gap_sm()).max(120.0), max_height=24.0),
     )
   }
-  for index in 0..<names.length() {
-    let selected = index == model.active_sheet_index()
-    children.push(
-      ui_rail_row(
-        @views.text(
-          "\{(index + 1).to_string()}. " + names[index],
-          role=@views.TextRole::Body,
-          width=(inner_width - 24.0).max(60.0),
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ).foreground(if selected { ui_accent() } else { ui_text() }),
-        inner_width,
-        30.0,
-        selected,
-        SelectSheet(index),
-      ),
-    )
-  }
-  if names.length() == 0 {
-    children.push(
-      ui_empty_note(
-        "未加载工作簿，打开文件或加载示例开始", inner_width,
-      ),
-    )
-  }
-  @views.container(
-    @views.scroll_view(
-      @views.column(children, spacing=8.0, align=@views.CrossAlign::Stretch),
-      width=inner_width,
-      height=(rail_height - 16.0).max(100.0),
-    ),
-    width=rail_width,
-    height=rail_height,
-    background=ui_surface_alt(),
-    padding=8.0,
+  rows.push(
+    @views.row(
+      [tab_view, @views.spacer(min_length=ui_gap_sm(), weight=1.0), controls],
+      spacing=ui_gap_xs(),
+      justify=@views.MainAlign::Start,
+      align=@views.CrossAlign::Center,
+    ).frame(width=(width - ui_gap_sm()).max(120.0), max_height=28.0),
   )
+  @views.column(
+    [
+      @views.divider(
+        axis=@core.Axis::Horizontal,
+        thickness=1.0,
+        color=ui_border(),
+        inset=0.0,
+      ),
+      @views.container(
+        @views.column(rows, spacing=0.0, align=@views.CrossAlign::Stretch),
+        width~,
+        height=sheet_tab_strip_height(model) - 1.0,
+        padding=ui_gap_xs(),
+        background=ui_surface_alt(),
+      ),
+    ],
+    spacing=0.0,
+    align=@views.CrossAlign::Stretch,
+  ).frame(width~, height=sheet_tab_strip_height(model))
 }
 
 ///|
@@ -17205,15 +17648,23 @@ fn sheet_canvas_area(
 ///|
 fn sheet_workspace(
   model : Model,
-  rail_width : Double,
   canvas_width : Double,
   canvas_height : Double,
   right_panel_width : Double,
 ) -> @moui.View[Msg] {
   let children : Array[@moui.View[Msg]] = [
-    sheet_rail(model, rail_width, canvas_height),
-    ui_vertical_divider(canvas_height),
-    sheet_canvas_area(model, canvas_width, canvas_height),
+    @views.column(
+      [
+        sheet_canvas_area(
+          model,
+          canvas_width,
+          (canvas_height - sheet_tab_strip_height(model)).max(120.0),
+        ),
+        sheet_tab_strip(model, canvas_width),
+      ],
+      spacing=0.0,
+      align=@views.CrossAlign::Stretch,
+    ).frame(width=canvas_width, height=canvas_height),
   ]
   if sheet_tools_open(model) {
     children.push(ui_vertical_divider(canvas_height))
@@ -17246,54 +17697,70 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     "范围 " + address + " · " + size
   }
   let freeze = model.sheet_freeze_panes()
-  let items : Array[String] = [
-    ui_truncate_chars(sheet_name, 18) +
-    " · " +
-    (active + 1).to_string() +
-    "/" +
-    names.length().to_string(),
-    ui_truncate_chars(selection_label, 30),
-    ui_save_status_label(model),
-    "缩放 \{(model.sheet_zoom() * 100.0).to_int().to_string()}%",
+  let left : Array[@moui.View[Msg]] = [
+    ui_status_text_item(
+      ui_truncate_chars(sheet_name, 18) +
+      " · " +
+      (active + 1).to_string() +
+      "/" +
+      names.length().to_string(),
+      112.0,
+    ),
+    ui_status_text_item(ui_truncate_chars(selection_label, 30), 132.0),
+    ui_status_text_item(ui_save_status_label(model), 58.0),
   ]
   let problem = match model.sheet_state.error {
-    Some(message) => "错误：" + ui_truncate_chars(message, 14)
+    Some(message) => "错误：" + ui_truncate_chars(message, 16)
     None =>
       if model.sheet_state.status.contains("失败") ||
         model.sheet_state.status.contains("错误") {
-        ui_truncate_chars(model.sheet_state.status, 14)
+        ui_truncate_chars(model.sheet_state.status, 16)
       } else {
         ""
       }
   }
   if problem != "" {
-    items.push(problem)
+    left.push(ui_status_text_item(problem, 132.0))
+  }
+  if freeze.is_frozen() {
+    left.push(
+      ui_status_text_item(
+        "冻结 " + ui_truncate_chars(freeze.label(), 16),
+        110.0,
+      ),
+    )
   }
   if width >= 1100.0 {
-    items.push(ui_truncate_chars(model.sheet_m5_summary(), 32))
+    let summary = ui_truncate_chars(model.sheet_m5_summary(), 32)
+    if summary != "" {
+      left.push(ui_status_text_item(summary, 150.0))
+    }
   } else {
-    let compact = if width < 900.0 {
+    let compact = if ui_narrow(width) {
       sheet_m5_tiny_summary(model)
     } else {
       sheet_m5_compact_summary(model)
     }
     if compact != "" {
-      items.push(ui_truncate_chars(compact, 14))
+      left.push(ui_status_text_item(compact, 110.0))
     }
   }
-  if freeze.is_frozen() {
-    items.push("冻结 " + ui_truncate_chars(freeze.label(), 20))
-  }
-  if width >= 1000.0 {
-    match model.sheet_used_range() {
-      Some(range) =>
-        if !range.empty {
-          items.push("使用范围 " + range.address())
-        }
-      None => ()
-    }
-  }
-  ui_status_bar(items, width)
+  let zoom = model.sheet_zoom()
+  let right = [
+    ui_status_zoom(
+      model,
+      zoom,
+      SheetZoomBy(-0.1),
+      SheetZoomBy(1.0 - zoom),
+      SheetZoomBy(0.1),
+      if ui_narrow(width) {
+        90.0
+      } else {
+        116.0
+      },
+    ),
+  ]
+  ui_status_bar_views(left, right, width)
 }
 
 ///|
@@ -17338,21 +17805,23 @@ fn sheet_m5_tiny_summary(model : Model) -> String {
 fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let width = viewport.width.max(720.0)
   let height = viewport.height.max(480.0)
-  let rail_width = ui_sidebar_width(width)
   let tools_panel_width = if sheet_tools_open(model) {
     ui_sheet_panel_width(width)
   } else {
     0.0
   }
-  let divider_count = if sheet_tools_open(model) { 2.0 } else { 1.0 }
-  let canvas_width = (width - rail_width - tools_panel_width - divider_count).max(
-    280.0,
-  )
+  let divider_count = 1.0
+  let canvas_width = (width - tools_panel_width - divider_count).max(280.0)
+  let details_height = if ui_details_visible(model, width) {
+    ui_details_height(width)
+  } else {
+    0.0
+  }
   let available = (height -
   ui_title_height() -
   ui_toolbar_height() -
   ui_formula_bar_height() -
-  ui_format_bar_height() -
+  details_height -
   ui_status_height()).max(0.0)
   @views.container(
     {
@@ -17360,13 +17829,10 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
         title_bar(model, width),
         sheet_ribbon(model, width),
         formula_bar(model, width),
-        sheet_format_bar_v2(model, width),
       ]
       children.push(
         @views.expanded(
-          sheet_workspace(
-            model, rail_width, canvas_width, available, tools_panel_width,
-          ),
+          sheet_workspace(model, canvas_width, available, tools_panel_width),
           weight=1.0,
         ),
       )
@@ -17384,8 +17850,45 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
 }
 
 ///|
+fn write_font_color_group(model : Model) -> @moui.View[Msg] {
+  let editable = model.write_selected_paragraph_editable() &&
+    model.write_selected_run_index() is Some(_)
+  ui_ribbon_group(
+    "字色",
+    [
+      ui_color_toggle(
+        model,
+        "write-fmt-blue",
+        "文字 深蓝",
+        @core.Color::rgba(r=31.0 / 255.0, g=78.0 / 255.0, b=121.0 / 255.0),
+        WriteSetColor(@docx_engine.MoDocColor::new(31, 78, 121)),
+        enabled=editable,
+      ),
+      ui_color_toggle(
+        model,
+        "write-fmt-orange",
+        "文字 橙色",
+        @core.Color::rgba(r=197.0 / 255.0, g=90.0 / 255.0, b=17.0 / 255.0),
+        WriteSetColor(@docx_engine.MoDocColor::new(197, 90, 17)),
+        enabled=editable,
+      ),
+      ui_color_toggle(
+        model,
+        "write-fmt-teal",
+        "文字 青色",
+        @core.Color::rgba(r=0.0, g=128.0 / 255.0, b=128.0 / 255.0),
+        WriteSetColor(@docx_engine.MoDocColor::new(0, 128, 128)),
+        enabled=editable,
+      ),
+    ],
+    88.0,
+  )
+}
+
+///|
 fn write_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
   let compact = ui_compact_ribbon(width)
+  let narrow = ui_narrow(width)
   let tab = ui_ribbon_selected_tab(model)
   let zoom = model.write_zoom()
   let pdf_available = model.write_pdf_available()
@@ -17394,19 +17897,20 @@ fn write_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
   let selected_paragraph = model.write_state.selected_paragraph is Some(_)
   let groups : Array[@moui.View[Msg]] = []
   if tab == 0 {
-    groups.push(
-      ui_ribbon_group(
-        "文件",
-        [
-          ui_ribbon_command(
-            model,
-            "write-home-open",
-            "打开文件",
-            "folder-open",
-            OpenFileRequested,
-            compact~,
-            compact_label=true,
-          ),
+    let file_commands : Array[@moui.View[Msg]] = []
+    if compact {
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "write-home-open",
+          "打开文件",
+          "folder-open",
+          OpenFileRequested,
+          compact~,
+        ),
+      )
+      if !narrow {
+        file_commands.push(
           ui_ribbon_command(
             model,
             "write-home-save-as",
@@ -17414,41 +17918,105 @@ fn write_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
             "file",
             SaveFileAsRequested,
             compact~,
-            compact_label=true,
           ),
-          ui_ribbon_command(
-            model,
-            "write-home-demo",
-            "加载示例",
-            "upload",
-            LoadWriteDemo,
-            compact~,
-            compact_label=true,
-          ),
-          ui_ribbon_command(
-            model,
-            "write-home-save",
-            "保存",
-            "save",
-            Save,
-            compact~,
-            compact_label=true,
-            primary=true,
-          ),
-          ui_ribbon_command(
-            model,
-            "write-home-pdf",
-            "导出 PDF",
-            "download",
-            ExportPdf,
-            compact~,
-            enabled=pdf_available,
-          ),
-        ],
+        )
+      }
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "write-home-demo",
+          "加载示例",
+          "upload",
+          LoadWriteDemo,
+          compact~,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "write-home-save",
+          "保存",
+          "save",
+          Save,
+          compact~,
+          primary=true,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "write-home-pdf",
+          "导出 PDF",
+          "download",
+          ExportPdf,
+          compact~,
+          enabled=pdf_available,
+        ),
+      )
+    } else {
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "write-home-open",
+          "打开文件",
+          "folder-open",
+          OpenFileRequested,
+          large=true,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_command(
+          model,
+          "write-home-save",
+          "保存",
+          "save",
+          Save,
+          large=true,
+          primary=true,
+        ),
+      )
+      file_commands.push(
+        ui_ribbon_small_stack(
+          [
+            ui_ribbon_command_small(
+              model,
+              "write-home-save-as",
+              "另存为",
+              "file",
+              SaveFileAsRequested,
+            ),
+            ui_ribbon_command_small(
+              model,
+              "write-home-demo",
+              "加载示例",
+              "upload",
+              LoadWriteDemo,
+            ),
+            ui_ribbon_command_small(
+              model,
+              "write-home-pdf",
+              "导出 PDF",
+              "download",
+              ExportPdf,
+              enabled=pdf_available,
+            ),
+          ],
+          104.0,
+        ),
+      )
+    }
+    groups.push(
+      ui_ribbon_group(
+        "文件",
+        file_commands,
         if compact {
-          262.0
+          if narrow {
+            146.0
+          } else {
+            182.0
+          }
         } else {
-          314.0
+          318.0
         },
       ),
     )
@@ -17486,6 +18054,156 @@ fn write_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
           110.0
         } else {
           188.0
+        },
+      ),
+    )
+    let format = match model.write_selected_run_format() {
+      Some(format) => format
+      None => @docx_engine.MoDocRunFormat::empty()
+    }
+    let editable = model.write_selected_paragraph_editable() &&
+      model.write_selected_run_index() is Some(_)
+    let align = match model.write_selected_alignment() {
+      Some(value) => value
+      None => @docx_engine.MoDocAlign::Unknown
+    }
+    let font_commands : Array[@moui.View[Msg]] = [
+      ui_format_toggle(
+        model,
+        "write-fmt-bold",
+        "B",
+        WriteToggleBold,
+        active=format.bold,
+        enabled=editable,
+      ),
+      ui_format_toggle(
+        model,
+        "write-fmt-italic",
+        "I",
+        WriteToggleItalic,
+        active=format.italic,
+        enabled=editable,
+      ),
+      ui_format_toggle(
+        model,
+        "write-fmt-underline",
+        "U",
+        WriteToggleUnderline,
+        active=format.underline,
+        enabled=editable,
+      ),
+      ui_format_toggle(
+        model,
+        "write-fmt-12",
+        "12",
+        WriteSetFontSize(12.0),
+        active=format.font_size_pt == Some(12.0),
+        enabled=editable,
+      ),
+      ui_format_toggle(
+        model,
+        "write-fmt-14",
+        "14",
+        WriteSetFontSize(14.0),
+        active=format.font_size_pt == Some(14.0),
+        enabled=editable,
+      ),
+    ]
+    if !narrow {
+      font_commands.push(
+        ui_format_toggle(
+          model,
+          "write-fmt-16",
+          "16",
+          WriteSetFontSize(16.0),
+          active=format.font_size_pt == Some(16.0),
+          enabled=editable,
+        ),
+      )
+    }
+    groups.push(
+      ui_ribbon_group(
+        "字体",
+        font_commands,
+        if compact {
+          if narrow {
+            162.0
+          } else {
+            190.0
+          }
+        } else {
+          190.0
+        },
+      ),
+    )
+    if !narrow {
+      groups.push(write_font_color_group(model))
+    }
+    groups.push(
+      ui_ribbon_group(
+        "对齐",
+        [
+          ui_format_toggle(
+            model,
+            "write-fmt-left",
+            "左",
+            WriteSetAlignment(@docx_engine.MoDocAlign::Left),
+            active=align == @docx_engine.MoDocAlign::Left,
+            enabled=editable,
+          ),
+          ui_format_toggle(
+            model,
+            "write-fmt-center",
+            "中",
+            WriteSetAlignment(@docx_engine.MoDocAlign::Center),
+            active=align == @docx_engine.MoDocAlign::Center,
+            enabled=editable,
+          ),
+          ui_format_toggle(
+            model,
+            "write-fmt-right",
+            "右",
+            WriteSetAlignment(@docx_engine.MoDocAlign::Right),
+            active=align == @docx_engine.MoDocAlign::Right,
+            enabled=editable,
+          ),
+        ],
+        94.0,
+      ),
+    )
+    groups.push(
+      ui_ribbon_group(
+        "段落",
+        [
+          ui_format_toggle(
+            model,
+            "write-fmt-insert-p",
+            if compact {
+              "插入段"
+            } else {
+              "插入段落"
+            },
+            InsertWriteParagraph,
+            width=if compact { 54.0 } else { 64.0 },
+            enabled=has_document,
+          ),
+          ui_format_toggle(
+            model,
+            "write-fmt-delete-p",
+            if compact {
+              "删除段"
+            } else {
+              "删除段落"
+            },
+            DeleteWriteParagraph,
+            width=if compact { 54.0 } else { 64.0 },
+            enabled=has_document,
+          ),
+        ],
+        if compact {
+          114.0
+        } else {
+          130.0
         },
       ),
     )
@@ -17706,7 +18424,184 @@ fn write_ribbon(model : Model, width : Double) -> @moui.View[Msg] {
       ),
     )
   }
-  ui_ribbon(model, ["开始", "插入", "布局", "视图"], groups, width)
+  let ribbon = ui_ribbon(
+    model,
+    ["开始", "插入", "布局", "视图"],
+    groups,
+    width,
+  )
+  if !ui_details_visible(model, width) {
+    return ribbon
+  }
+  let more_groups : Array[@moui.View[Msg]] = [
+    ui_ribbon_group(
+      "表格",
+      [
+        ui_ribbon_command(
+          model,
+          "write-more-structure",
+          "表格结构",
+          "table",
+          ToggleWriteStructurePanel,
+          compact~,
+          selected=model.write_structure_panel_open(),
+        ),
+        ui_ribbon_command(
+          model,
+          "write-more-format",
+          "单元格格式",
+          "grid-3x3",
+          ToggleWriteFormatPanel,
+          compact~,
+          selected=model.write_format_panel_open(),
+        ),
+      ],
+      if compact {
+        74.0
+      } else {
+        126.0
+      },
+    ),
+    ui_ribbon_group(
+      "页面",
+      [
+        ui_ribbon_command(
+          model,
+          "write-more-setup",
+          "页面设置",
+          "settings",
+          ToggleWritePageSetup,
+          compact~,
+          selected=model.write_page_setup_panel_open(),
+        ),
+        ui_ribbon_command(
+          model,
+          "write-more-hf",
+          "页眉页脚",
+          "file-text",
+          ToggleWriteHeaderFooter,
+          compact~,
+          selected=model.write_header_footer_panel_open(),
+        ),
+      ],
+      if compact {
+        74.0
+      } else {
+        126.0
+      },
+    ),
+    ui_ribbon_group(
+      "分页",
+      [
+        ui_ribbon_command(
+          model,
+          "write-more-break",
+          "插入分页符",
+          "plus",
+          InsertWritePageBreak,
+          compact~,
+          enabled=has_document && selected_paragraph,
+        ),
+        ui_ribbon_command(
+          model,
+          "write-more-break-del",
+          "删除分页符",
+          "trash-2",
+          DeleteWritePageBreak,
+          compact~,
+          enabled=break_count > 0,
+        ),
+      ],
+      if compact {
+        74.0
+      } else {
+        126.0
+      },
+    ),
+    ui_ribbon_group(
+      "示例",
+      [
+        ui_ribbon_command(
+          model,
+          "write-more-m3",
+          "M3 示例",
+          "file",
+          LoadWriteM3Demo,
+          compact~,
+        ),
+        ui_ribbon_command(
+          model,
+          "write-more-m4",
+          "M4 示例",
+          "table",
+          LoadWriteM4Demo,
+          compact~,
+        ),
+        ui_ribbon_command(
+          model,
+          "write-more-m5",
+          "M5 示例",
+          "file-text",
+          LoadWriteM5Demo,
+          compact~,
+        ),
+      ],
+      if compact {
+        110.0
+      } else {
+        188.0
+      },
+    ),
+  ]
+  if narrow {
+    more_groups.push(
+      ui_ribbon_group(
+        "文件",
+        [
+          ui_ribbon_command(
+            model,
+            "write-more-save-as",
+            "另存为",
+            "file",
+            SaveFileAsRequested,
+            compact~,
+          ),
+        ],
+        if compact {
+          38.0
+        } else {
+          62.0
+        },
+      ),
+    )
+    more_groups.push(write_font_color_group(model))
+    more_groups.push(
+      ui_ribbon_group(
+        "字号",
+        [ui_format_toggle(model, "write-more-16", "16", WriteSetFontSize(16.0))],
+        38.0,
+      ),
+    )
+  }
+  @views.container(
+    @views.column(
+      [
+        ribbon,
+        @views.container(
+          ui_ribbon_band(more_groups, width),
+          width~,
+          height=ui_details_height(width),
+          background=ui_surface_alt(),
+          padding=ui_gap_xs(),
+        ),
+      ],
+      spacing=0.0,
+      align=@views.CrossAlign::Stretch,
+    ),
+    width~,
+    background=ui_surface(),
+    padding=0.0,
+  )
 }
 
 ///|
@@ -17746,227 +18641,8 @@ fn write_run_format_label(format : @docx_engine.MoDocRunFormat) -> String {
 }
 
 ///|
-fn write_format_bar_v2(model : Model, width : Double) -> @moui.View[Msg] {
-  let format = match model.write_selected_run_format() {
-    Some(format) => format
-    None => @docx_engine.MoDocRunFormat::empty()
-  }
-  let editable = model.write_selected_paragraph_editable() &&
-    model.write_selected_run_index() is Some(_)
-  let align = match model.write_selected_alignment() {
-    Some(value) => value
-    None => @docx_engine.MoDocAlign::Unknown
-  }
-  let compact = ui_compact_ribbon(width)
-  let size_label = match format.font_size_pt {
-    Some(size_pt) => "\{size_pt.to_int()} pt"
-    None => "默认字号"
-  }
-  let children : Array[@moui.View[Msg]] = [
-    ui_format_toggle(
-      model,
-      "write-fmt-bold",
-      "B",
-      WriteToggleBold,
-      active=format.bold,
-      enabled=editable,
-    ),
-    ui_format_toggle(
-      model,
-      "write-fmt-italic",
-      "I",
-      WriteToggleItalic,
-      active=format.italic,
-      enabled=editable,
-    ),
-    ui_format_toggle(
-      model,
-      "write-fmt-underline",
-      "U",
-      WriteToggleUnderline,
-      active=format.underline,
-      enabled=editable,
-    ),
-    @views.text(
-      size_label,
-      role=@views.TextRole::Caption,
-      width=56.0,
-      height=22.0,
-      align=@core.TextAlign::TextCenter,
-      ellipsis=true,
-    ).foreground(ui_text_muted()),
-    ui_format_toggle(
-      model,
-      "write-fmt-12",
-      "12",
-      WriteSetFontSize(12.0),
-      active=format.font_size_pt == Some(12.0),
-      enabled=editable,
-    ),
-    ui_format_toggle(
-      model,
-      "write-fmt-14",
-      "14",
-      WriteSetFontSize(14.0),
-      active=format.font_size_pt == Some(14.0),
-      enabled=editable,
-    ),
-  ]
-  if !compact {
-    children.push(
-      ui_format_toggle(
-        model,
-        "write-fmt-16",
-        "16",
-        WriteSetFontSize(16.0),
-        active=format.font_size_pt == Some(16.0),
-        enabled=editable,
-      ),
-    )
-  }
-  children.push(ui_group_divider())
-  children.push(
-    ui_color_toggle(
-      model,
-      "write-fmt-blue",
-      "文字 深蓝",
-      @core.Color::rgba(r=31.0 / 255.0, g=78.0 / 255.0, b=121.0 / 255.0),
-      WriteSetColor(@docx_engine.MoDocColor::new(31, 78, 121)),
-      enabled=editable,
-    ),
-  )
-  children.push(
-    ui_color_toggle(
-      model,
-      "write-fmt-orange",
-      "文字 橙色",
-      @core.Color::rgba(r=197.0 / 255.0, g=90.0 / 255.0, b=17.0 / 255.0),
-      WriteSetColor(@docx_engine.MoDocColor::new(197, 90, 17)),
-      enabled=editable,
-    ),
-  )
-  if !compact {
-    children.push(
-      ui_color_toggle(
-        model,
-        "write-fmt-teal",
-        "文字 青色",
-        @core.Color::rgba(r=0.0, g=128.0 / 255.0, b=128.0 / 255.0),
-        WriteSetColor(@docx_engine.MoDocColor::new(0, 128, 128)),
-        enabled=editable,
-      ),
-    )
-  }
-  children.push(ui_group_divider())
-  children.push(
-    ui_format_toggle(
-      model,
-      "write-fmt-left",
-      "左",
-      WriteSetAlignment(@docx_engine.MoDocAlign::Left),
-      active=align == @docx_engine.MoDocAlign::Left,
-      enabled=editable,
-    ),
-  )
-  children.push(
-    ui_format_toggle(
-      model,
-      "write-fmt-center",
-      "中",
-      WriteSetAlignment(@docx_engine.MoDocAlign::Center),
-      active=align == @docx_engine.MoDocAlign::Center,
-      enabled=editable,
-    ),
-  )
-  children.push(
-    ui_format_toggle(
-      model,
-      "write-fmt-right",
-      "右",
-      WriteSetAlignment(@docx_engine.MoDocAlign::Right),
-      active=align == @docx_engine.MoDocAlign::Right,
-      enabled=editable,
-    ),
-  )
-  children.push(ui_group_divider())
-  children.push(
-    ui_format_toggle(
-      model,
-      "write-fmt-insert-p",
-      if compact {
-        "插入段"
-      } else {
-        "插入段落"
-      },
-      InsertWriteParagraph,
-      width=if compact { 54.0 } else { 64.0 },
-    ),
-  )
-  children.push(
-    ui_format_toggle(
-      model,
-      "write-fmt-delete-p",
-      if compact {
-        "删除段"
-      } else {
-        "删除段落"
-      },
-      DeleteWriteParagraph,
-      width=if compact { 54.0 } else { 64.0 },
-    ),
-  )
-  if width >= 1180.0 {
-    children.push(
-      @views.text(
-        "选择 " + ui_truncate_chars(ui_short_selection(model), 42),
-        role=@views.TextRole::Caption,
-        width=(width - 780.0).max(80.0),
-        height=22.0,
-        align=@core.TextAlign::TextStart,
-        ellipsis=true,
-      ).foreground(ui_text_muted()),
-    )
-  }
-  @views.container(
-    @views.row(children, spacing=2.0, align=@views.CrossAlign::Center),
-    width~,
-    height=ui_format_bar_height(),
-    background=ui_surface(),
-    border=Some(ui_border_style()),
-    padding=4.0,
-  )
-}
 
 ///|
-fn write_header_footer_counts(model : Model) -> (Int32, Int32) {
-  let mut headers = 0
-  let mut footers = 0
-  for variant in [@docx_engine.Default, @docx_engine.First, @docx_engine.Even] {
-    match model.write_header_footer(@docx_engine.Header, variant) {
-      Some(story) if story.present => headers = headers + 1
-      _ => ()
-    }
-    match model.write_header_footer(@docx_engine.Footer, variant) {
-      Some(story) if story.present => footers = footers + 1
-      _ => ()
-    }
-  }
-  (headers, footers)
-}
-
-///|
-fn write_header_footer_summary(model : Model) -> String {
-  let (headers, footers) = write_header_footer_counts(model)
-  if headers == 0 && footers == 0 {
-    "无页眉/页脚"
-  } else {
-    "页眉 " +
-    headers.to_string() +
-    "/3 · 页脚 " +
-    footers.to_string() +
-    "/3"
-  }
-}
 
 ///|
 fn write_header_footer_diagnostic(model : Model) -> String? {
@@ -17992,161 +18668,6 @@ fn write_header_footer_diagnostic(model : Model) -> String? {
 }
 
 ///|
-fn write_m3_bar(model : Model, width : Double) -> @moui.View[Msg] {
-  let has_document = model.write_state.doc is Some(_)
-  let break_count = model.write_page_break_count()
-  let setup = model.write_page_setup()
-  let compact = width < 980.0
-  @views.container(
-    @views.row(
-      [
-        action_button("加载 M3 示例", LoadWriteM3Demo, 92.0),
-        action_button(
-          "插入分页符",
-          InsertWritePageBreak,
-          if compact {
-            64.0
-          } else {
-            88.0
-          },
-          enabled=has_document &&
-            model.write_state.selected_paragraph is Some(_),
-        ),
-        action_button(
-          "删除分页符",
-          DeleteWritePageBreak,
-          if compact {
-            64.0
-          } else {
-            88.0
-          },
-          enabled=break_count > 0,
-        ),
-        format_button(
-          if model.write_header_footer_panel_open() {
-            "页眉页脚 ▲"
-          } else {
-            "页眉页脚"
-          },
-          ToggleWriteHeaderFooter,
-          if compact {
-            64.0
-          } else {
-            88.0
-          },
-          model.write_header_footer_panel_open(),
-        ),
-        format_button(
-          if model.write_page_setup_panel_open() {
-            "页面设置 ▲"
-          } else {
-            "页面设置"
-          },
-          ToggleWritePageSetup,
-          if compact {
-            64.0
-          } else {
-            88.0
-          },
-          model.write_page_setup_panel_open(),
-        ),
-        @views.text(
-          write_header_footer_summary(model) +
-          " · " +
-          setup.size_label() +
-          " · 显式分页符 " +
-          break_count.to_string(),
-          role=@views.TextRole::Caption,
-          width=(width - 560.0).max(120.0),
-          height=24.0,
-          align=@core.TextAlign::TextStart,
-          ellipsis=true,
-        ).foreground(ui_text_muted()),
-      ],
-      spacing=6.0,
-      align=@views.CrossAlign::Center,
-    ),
-    width~,
-    height=ui_secondary_toolbar_height(),
-    background=ui_surface_alt(),
-    border=Some(ui_border_style()),
-    padding=4.0,
-  )
-}
-
-///|
-fn write_m4_bar(model : Model, width : Double) -> @moui.View[Msg] {
-  let table = model.write_selected_table()
-  let summary = match table {
-    Some(table) =>
-      table.address +
-      " · " +
-      table.rows.to_string() +
-      "×" +
-      table.columns.to_string() +
-      " · 合并 " +
-      table.merged_cell_count.to_string()
-    None => "未选择表格（点击页面中的真实表格 cell）"
-  }
-  let cell = model.write_selected_origin_cell()
-  let cell_label = match cell {
-    Some(cell) =>
-      "cell " +
-      cell.address +
-      " · " +
-      cell.grid_span.to_string() +
-      "×" +
-      cell.row_span.to_string()
-    None => "cell —"
-  }
-  @views.container(
-    @views.row(
-      [
-        format_button(
-          if model.write_structure_panel_open() {
-            "表格结构 ▲"
-          } else {
-            "表格结构"
-          },
-          ToggleWriteStructurePanel,
-          98.0,
-          model.write_structure_panel_open(),
-        ),
-        format_button(
-          if model.write_format_panel_open() {
-            "单元格格式 ▲"
-          } else {
-            "单元格格式"
-          },
-          ToggleWriteFormatPanel,
-          104.0,
-          model.write_format_panel_open(),
-        ),
-        action_button("加载 M4 示例", LoadWriteM4Demo, 92.0),
-        action_button("加载 M5 示例", LoadWriteM5Demo, 92.0),
-        if ui_narrow(width) {
-          @views.text("", role=@views.TextRole::Caption, width=0.0, height=0.0)
-        } else {
-          @views.text(
-            summary + " · " + cell_label,
-            role=@views.TextRole::Caption,
-            width=(width - 580.0).max(120.0),
-            height=24.0,
-            align=@core.TextAlign::TextStart,
-            ellipsis=true,
-          ).foreground(ui_text_muted())
-        },
-      ],
-      spacing=6.0,
-      align=@views.CrossAlign::Center,
-    ),
-    width~,
-    height=ui_secondary_toolbar_height(),
-    background=ui_surface_alt(),
-    border=Some(ui_border_style()),
-    padding=4.0,
-  )
-}
 
 ///|
 fn write_border_presence(border : @docx_engine.MoDocBorder?) -> String {
@@ -19414,6 +19935,10 @@ fn draw_write_canvas(
     None => return ()
     Some(doc) => doc
   }
+  let page = match doc.page_at(model.write_state.page_index) {
+    Some(page) => page
+    None => return ()
+  }
   let viewport = @write_renderer.WritePageViewport::new(
     frame.size.width.max(1.0),
     frame.size.height.max(1.0),
@@ -19458,6 +19983,94 @@ fn draw_write_canvas(
       None => None
     },
   )
+  let relative = @write_renderer.page_rect(
+    page.width_pt,
+    page.height_pt,
+    viewport,
+  )
+  let paper = @core.Rect::new(
+    x=frame.origin.x + relative.origin.x,
+    y=frame.origin.y + relative.origin.y,
+    width=relative.size.width,
+    height=relative.size.height,
+  )
+  let frame_right = frame.origin.x + frame.size.width
+  let frame_bottom = frame.origin.y + frame.size.height
+  let paper_right = paper.origin.x + paper.size.width
+  let paper_bottom = paper.origin.y + paper.size.height
+  let left_width = (paper.origin.x - frame.origin.x).max(0.0)
+  let right_width = (frame_right - paper_right).max(0.0)
+  let top_height = (paper.origin.y - frame.origin.y).max(0.0)
+  let bottom_height = (frame_bottom - paper_bottom).max(0.0)
+  if left_width > 0.0 {
+    @views.fill_rect(
+      ctx,
+      @core.Rect::new(
+        x=frame.origin.x,
+        y=frame.origin.y,
+        width=left_width,
+        height=frame.size.height,
+      ),
+      ui_canvas_desk(),
+    )
+  }
+  if right_width > 0.0 {
+    @views.fill_rect(
+      ctx,
+      @core.Rect::new(
+        x=paper_right,
+        y=frame.origin.y,
+        width=right_width,
+        height=frame.size.height,
+      ),
+      ui_canvas_desk(),
+    )
+  }
+  if top_height > 0.0 {
+    @views.fill_rect(
+      ctx,
+      @core.Rect::new(
+        x=paper.origin.x,
+        y=frame.origin.y,
+        width=paper.size.width,
+        height=top_height,
+      ),
+      ui_canvas_desk(),
+    )
+  }
+  if bottom_height > 0.0 {
+    @views.fill_rect(
+      ctx,
+      @core.Rect::new(
+        x=paper.origin.x,
+        y=paper_bottom,
+        width=paper.size.width,
+        height=bottom_height,
+      ),
+      ui_canvas_desk(),
+    )
+  }
+  @views.fill_rect(
+    ctx,
+    @core.Rect::new(
+      x=paper_right + 2.0,
+      y=paper.origin.y + 8.0,
+      width=6.0,
+      height=(paper.size.height - 16.0).max(0.0),
+    ),
+    @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.035),
+  )
+  @views.fill_rect(
+    ctx,
+    @core.Rect::new(
+      x=paper.origin.x + 10.0,
+      y=paper_bottom + 2.0,
+      width=(paper.size.width - 20.0).max(0.0),
+      height=6.0,
+    ),
+    @core.Color::rgba(r=0.0, g=0.0, b=0.0, a=0.05),
+  )
+  @views.stroke_rect(ctx, paper, ui_border(), 1.0)
 }
 
 ///|
@@ -19855,11 +20468,13 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     None => ui_short_selection(model)
   }
   let narrow = ui_narrow(width)
-  let items : Array[String] = [
-    page_label,
-    ui_truncate_chars(selection, if narrow { 18 } else { 30 }),
-    ui_save_status_label(model),
-    "缩放 \{(model.write_state.zoom * 100.0).to_int().to_string()}%",
+  let left : Array[@moui.View[Msg]] = [
+    ui_status_text_item(page_label, 92.0),
+    ui_status_text_item(
+      ui_truncate_chars(selection, if narrow { 18 } else { 30 }),
+      132.0,
+    ),
+    ui_status_text_item(ui_save_status_label(model), 58.0),
   ]
   let pdf_problem = match model.write_pdf_error() {
     Some(message) => "PDF 失败：" + ui_truncate_chars(message, 10)
@@ -19877,20 +20492,49 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
   }
   let problem = if pdf_problem != "" { pdf_problem } else { operation_problem }
   if pdf_problem != "" && operation_problem != "" && problem != "" {
-    items.push(ui_truncate_chars(pdf_problem + " · " + operation_problem, 22))
+    left.push(
+      ui_status_text_item(
+        ui_truncate_chars(pdf_problem + " · " + operation_problem, 26),
+        160.0,
+      ),
+    )
   } else if problem != "" {
-    items.push(problem)
+    left.push(ui_status_text_item(problem, 132.0))
   }
-  items.push(write_m5_stats_status_summary(model, width))
+  let stats = write_m5_stats_status_summary(model, width)
+  if stats != "" && width >= 980.0 {
+    left.push(ui_status_text_item(ui_truncate_chars(stats, 26), 150.0))
+  }
   if model.write_pdf_available() && model.write_pdf_path() != "" {
     match model.write_pdf_error() {
       Some(_) => ()
-      None => items.push("PDF " + model.write_pdf_pages().to_string() + " 页")
+      None =>
+        left.push(
+          ui_status_text_item(
+            "PDF " + model.write_pdf_pages().to_string() + " 页",
+            76.0,
+          ),
+        )
     }
   } else if !model.write_pdf_available() && width >= 1280.0 {
-    items.push("PDF 导出仅 native")
+    left.push(ui_status_text_item("PDF 导出仅 native", 114.0))
   }
-  ui_status_bar(items, width)
+  let zoom = model.write_state.zoom
+  let right = [
+    ui_status_zoom(
+      model,
+      zoom,
+      WriteZoomBy(-0.1),
+      WriteZoomBy(1.0 - zoom),
+      WriteZoomBy(0.1),
+      if narrow {
+        90.0
+      } else {
+        116.0
+      },
+    ),
+  ]
+  ui_status_bar_views(left, right, width)
 }
 
 ///|
@@ -19915,18 +20559,12 @@ fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let canvas_height = (height -
   ui_title_height() -
   ui_toolbar_height() -
-  write_format_bar_height(width) -
   details_height -
   ui_status_height()).max(150.0)
   let children : Array[@moui.View[Msg]] = [
     title_bar(model, width),
     write_ribbon(model, width),
-    write_format_bar_v2(model, width),
   ]
-  if details_height > 0.0 {
-    children.push(write_m3_bar(model, width))
-    children.push(write_m4_bar(model, width))
-  }
   children.push(
     @views.expanded(
       write_workspace(
@@ -19975,7 +20613,6 @@ fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   let canvas_height = (height -
   ui_title_height() -
   ui_toolbar_height() -
-  ui_format_bar_height() -
   details_height -
   ui_status_height()).max(160.0)
   @views.container(
@@ -19983,7 +20620,6 @@ fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
       [
         title_bar(model, width),
         slide_ribbon(model, width),
-        slide_format_bar_v2(model, width),
         @views.expanded(
           workspace(
             model, rail_width, canvas_width, canvas_height, inspector_width,
