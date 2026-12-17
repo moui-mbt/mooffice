@@ -94,8 +94,8 @@ fn ui_narrow(width : Double) -> Bool {
 }
 
 ///|
-fn ui_toolbar_height() -> Double {
-  109.0
+fn ui_toolbar_height(width : Double) -> Double {
+  ui_ribbon_tab_height() + ui_ribbon_band_height(width) + 1.0
 }
 
 ///|
@@ -396,8 +396,12 @@ fn ui_ribbon_tab_height() -> Double {
 }
 
 ///|
-fn ui_ribbon_band_height() -> Double {
-  76.0
+fn ui_ribbon_band_height(width : Double) -> Double {
+  if ui_compact_ribbon(width) {
+    64.0
+  } else {
+    84.0
+  }
 }
 
 ///|
@@ -470,6 +474,44 @@ fn ui_compact_ribbon(width : Double) -> Bool {
 }
 
 ///|
+/// MoUI 0.10.7 joins Lucide path elements without resetting the current
+/// point. These overrides keep the vendored dependency untouched while
+/// restoring the absolute move before each polyline tail.
+let ui_lucide_icon_overrides : Array[(String, String)] = [
+  (
+    "upload", "M12 3v12 M17 8l-5-5-5 5 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+  ),
+  (
+    "download", "M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5",
+  ),
+  ("arrow-right", "M5 12h14 M12 5l7 7-7 7"),
+  (
+    "pencil", "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z M15 5l4 4",
+  ),
+  (
+    "image", "M5 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3Z M7 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21",
+  ),
+  ("line-chart", "M3 3v16a2 2 0 0 0 2 2h16 M19 9l-5 5-4-4-3 3"),
+  (
+    "compass", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M16.24 7.76l-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z",
+  ),
+  (
+    "move", "M12 2v20 M15 19l-3 3-3-3 M19 9l3 3-3 3 M2 12h20 M5 9l-3 3 3 3 M9 5l3-3 3 3",
+  ),
+  ("x", "M18 6 6 18 M6 6l12 12"),
+]
+
+///|
+fn ui_lucide_icon_override(name : String) -> String? {
+  for pair in ui_lucide_icon_overrides {
+    if pair.0 == name {
+      return Some(pair.1)
+    }
+  }
+  None
+}
+
+///|
 fn ui_icon(
   name : String,
   size~ : Double = 18.0,
@@ -477,7 +519,20 @@ fn ui_icon(
   stroke_width~ : Double = 1.6,
   label~ : String = "",
 ) -> @moui.View[Msg] {
-  @views.lucide_icon(name, size~, color~, stroke_width~, label~)
+  match ui_lucide_icon_override(name) {
+    Some(path) => {
+      let markup = "<svg viewBox=\"0 0 24 24\"><path d=\"" + path + "\"/></svg>"
+      let resolved_label = if label == "" { name } else { label }
+      @views.icon_svg(
+        markup,
+        size~,
+        color~,
+        stroke_width~,
+        label=resolved_label,
+      )
+    }
+    None => @views.lucide_icon(name, size~, color~, stroke_width~, label~)
+  }
 }
 
 ///|
@@ -639,7 +694,7 @@ fn ui_ribbon_command_small(
           label,
           role=@views.TextRole::Caption,
           width=(width - 30.0).max(28.0),
-          height=20.0,
+          height=18.0,
           align=@core.TextAlign::TextStart,
           ellipsis=true,
         ).foreground(foreground),
@@ -648,7 +703,7 @@ fn ui_ribbon_command_small(
       align=@views.CrossAlign::Center,
     ),
     width~,
-    height=22.0,
+    height=20.0,
     background~,
     corner_radius=ui_radius_control(),
     padding=2.0,
@@ -970,6 +1025,7 @@ fn ui_ribbon_band(
   groups : Array[@moui.View[Msg]],
   width : Double,
 ) -> @moui.View[Msg] {
+  let band_height = ui_ribbon_band_height(width)
   let row_children : Array[@moui.View[Msg]] = []
   for index in 0..<groups.length() {
     if index > 0 {
@@ -983,9 +1039,12 @@ fn ui_ribbon_band(
       spacing=6.0,
       justify=@views.MainAlign::Start,
       align=@views.CrossAlign::Center,
-    ).frame(width=(width - 8.0).max(100.0), max_height=76.0),
+    ).frame(
+      width=(width - 8.0).max(100.0),
+      max_height=(band_height - 8.0).max(1.0),
+    ),
     width~,
-    height=ui_ribbon_band_height(),
+    height=band_height,
     padding=4.0,
   )
 }
@@ -997,6 +1056,7 @@ fn ui_ribbon(
   groups : Array[@moui.View[Msg]],
   width : Double,
 ) -> @moui.View[Msg] {
+  let band_height = ui_ribbon_band_height(width)
   @views.container(
     @views.column(
       [
@@ -1009,7 +1069,7 @@ fn ui_ribbon(
         @views.container(
           ui_ribbon_band(groups, width),
           width~,
-          height=ui_ribbon_band_height(),
+          height=band_height,
           padding=0.0,
         ),
         @views.divider(
@@ -1034,14 +1094,23 @@ fn ui_status_item_width(label : String) -> Double {
 }
 
 ///|
-fn ui_status_text_item(label : String, width : Double) -> @moui.View[Msg] {
+fn ui_status_text_item(
+  label : String,
+  width : Double,
+  ellipsis~ : Bool = true,
+) -> @moui.View[Msg] {
+  let item_width = if ellipsis {
+    ui_status_item_width(label).min(width)
+  } else {
+    width
+  }
   @views.text(
     label,
     role=@views.TextRole::Caption,
-    width=ui_status_item_width(label).min(width),
+    width=item_width,
     height=18.0,
     align=@core.TextAlign::TextStart,
-    ellipsis=true,
+    ellipsis~,
   ).foreground(ui_text_muted())
 }
 

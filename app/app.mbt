@@ -17731,9 +17731,9 @@ fn sheet_status_line(model : Model, width : Double) -> @moui.View[Msg] {
     )
   }
   if width >= 1100.0 {
-    let summary = ui_truncate_chars(model.sheet_m5_summary(), 32)
+    let summary = model.sheet_m5_summary()
     if summary != "" {
-      left.push(ui_status_text_item(summary, 150.0))
+      left.push(ui_status_text_item(summary, 260.0, ellipsis=false))
     }
   } else {
     let compact = if ui_narrow(width) {
@@ -17819,7 +17819,7 @@ fn sheet_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   }
   let available = (height -
   ui_title_height() -
-  ui_toolbar_height() -
+  ui_toolbar_height(width) -
   ui_formula_bar_height() -
   details_height -
   ui_status_height()).max(0.0)
@@ -20247,7 +20247,7 @@ fn write_inspector(model : Model, width : Double) -> @moui.View[Msg] {
           wrap=true,
         ).foreground(if selected { ui_accent() } else { ui_text() }),
         width=field_width,
-        height=34.0,
+        height=56.0,
         background=if selected { ui_selected() } else { ui_surface_alt() },
         corner_radius=4.0,
         padding=3.0,
@@ -20503,7 +20503,7 @@ fn write_status_line(model : Model, width : Double) -> @moui.View[Msg] {
   }
   let stats = write_m5_stats_status_summary(model, width)
   if stats != "" && width >= 980.0 {
-    left.push(ui_status_text_item(ui_truncate_chars(stats, 26), 150.0))
+    left.push(ui_status_text_item(stats, 330.0, ellipsis=false))
   }
   if model.write_pdf_available() && model.write_pdf_path() != "" {
     match model.write_pdf_error() {
@@ -20558,7 +20558,7 @@ fn write_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   }
   let canvas_height = (height -
   ui_title_height() -
-  ui_toolbar_height() -
+  ui_toolbar_height(width) -
   details_height -
   ui_status_height()).max(150.0)
   let children : Array[@moui.View[Msg]] = [
@@ -20612,7 +20612,7 @@ fn slide_view(model : Model, viewport : @core.Size) -> @moui.View[Msg] {
   }
   let canvas_height = (height -
   ui_title_height() -
-  ui_toolbar_height() -
+  ui_toolbar_height(width) -
   details_height -
   ui_status_height()).max(160.0)
   @views.container(
