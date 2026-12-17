@@ -34,7 +34,9 @@ audit write 1440 900 mowrite-1440x900
 audit write-tables 1440 900 mowrite-tables-1440x900
 audit write-page 1440 900 mowrite-page-1440x900
 
+audit slide 1280 800 moslide-1280x800
 audit sheet 1280 800 mosheet-1280x800
+audit write 1280 800 mowrite-1280x800
 
 audit slide 720 480 moslide-720x480
 audit sheet 720 480 mosheet-720x480

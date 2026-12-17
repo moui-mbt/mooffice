@@ -31,7 +31,9 @@ capture write 1440 900 mowrite-1440x900
 capture write-tables 1440 900 mowrite-tables-1440x900
 capture write-page 1440 900 mowrite-page-1440x900
 
+capture slide 1280 800 moslide-1280x800
 capture sheet 1280 800 mosheet-1280x800
+capture write 1280 800 mowrite-1280x800
 
 capture slide 720 480 moslide-720x480
 capture sheet 720 480 mosheet-720x480

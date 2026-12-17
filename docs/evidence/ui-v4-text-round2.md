@@ -57,8 +57,11 @@ capture 可复现：
 
 ![720 标题 before/after](ui-v4-text-round2/moslide-title-720-before-after.png)
 
+![1280 标题与表格 before/after](ui-v4-text-round2/moslide-title-table-1280-before-after.png)
+
 after 全尺寸文件：
 [1440×900](../images/ui-v4-moslide-1440x900.png)、
+[1280×800](../images/ui-v4-moslide-1280x800.png)、
 [720×480](../images/ui-v4-moslide-720x480.png)。
 before 全尺寸图只用于本地差异审计，未提交；上面的局部对照由
 基线 capture 与 after capture 同坐标裁剪生成。
@@ -105,26 +108,29 @@ advance 大于这个估算值时，Skia 会把字形裁在 `TextRun.frame` 内�
 
 ## 真实 Skia 截图与审计
 
-11 张 committed capture 均由真实 fixture 经 `@app.Msg`/`update`
-构造，renderer 为 `skia`，2× offscreen surface。全部 11 次
+13 张 committed capture 均由真实 fixture 经 `@app.Msg`/`update`
+构造，renderer 为 `skia`，2× offscreen surface。全部 13 次
 `inspect` 均为 `edges=0`、`non_scroll_out_of_root=0`、`diagnostics=[]`，
 `dimensions_ok=true`；代表性节点/滚动计数为
 `718/0`、`740/0`、`659/0`、`982/5`、`784/19`、`726/25`、
-`615/19`、`533/0`、`708/4`、`501/0`、`710/26`
+`615/19`、`718/0`、`533/0`、`784/20`、`708/4`、`501/0`、`710/26`
 （`nodes/scroll_out`）。720 的两个非零 scroll 计数都来自真实
 属性/工具 `ScrollView`，不是根视口泄漏。
 
-after OCR 结果：标题为 `MoOffice MO`（OCR 仍可能把 `M0` 读成
-`MO`），表格为 `120  95`；before 对应的 `12¢  95` 已消失。
+after OCR 结果（1440 与 1280）：标题为 `MoOffice MO`（OCR 仍可能把
+`M0` 读成 `MO`），表格为 `120  95`；before 对应的 `12¢  95`
+已消失，720 的标题也恢复为 `MoOffice MO`。
 after 文件 SHA-256：
 
 | 文件 | SHA-256 |
 | --- | --- |
 | `docs/images/ui-v4-moslide-1440x900.png` | `59d405b330aa749e626078aa6529f131f106f329715edaa568c6186d63cd494c` |
+| `docs/images/ui-v4-moslide-1280x800.png` | `63b87de8d441a47c29cfbbdbd9ca2fbc10f6e351196488074d4744edeeec15ec` |
 | `docs/images/ui-v4-moslide-inspector-1440x900.png` | `75e0b10285cc3425b893023814f1fc7a72b0dd7a1817ebc327099c399f88d558` |
 | `docs/images/ui-v4-moslide-720x480.png` | `477bf7af74dbd4ad621a2992f9a05c52f8cb336f51c697fa454035a866e2bd1d` |
 | `docs/images/ui-v4-before-after-1440x900.png` | `af1843e35b60062c521968ab38a02822a70fd3560a51bd8558d8188f726f9333` |
 | `docs/images/ui-v4-before-after-720x480.png` | `6b270b17af7b338542e6769bf880fc323fc9479e3ec5f0dba4834d8209ede4e0` |
+| `docs/evidence/ui-v4-text-round2/moslide-title-table-1280-before-after.png` | `7937bc4e8447baf9a013759a4e45c4d6fe97ae9487138aecec1b478e5f5a1961` |
 
 完整 audit 详见 [`ui-v4.md`](ui-v4.md) 和
 [`docs/evidence/ui-v4/`](ui-v4/)；本轮没有改动 audit schema 或 capture
