@@ -57,9 +57,11 @@ test "ribbon hover leave clears the active command id" {
 test "compact ribbon and details thresholds match the responsive contract" {
   inspect(ui_compact_ribbon(720.0), content="true")
   inspect(ui_compact_ribbon(899.0), content="true")
-  inspect(ui_compact_ribbon(900.0), content="false")
-  inspect(ui_details_height(720.0), content="66")
-  inspect(ui_title_height(), content="44")
-  inspect(ui_toolbar_height(), content="90")
-  inspect(ui_status_height(), content="28")
+  inspect(ui_compact_ribbon(900.0), content="true")
+  inspect(ui_compact_ribbon(1099.0), content="true")
+  inspect(ui_compact_ribbon(1100.0), content="false")
+  inspect(ui_details_height(720.0), content="84")
+  inspect(ui_title_height(), content="40")
+  inspect(ui_toolbar_height(), content="109")
+  inspect(ui_status_height(), content="26")
 }
