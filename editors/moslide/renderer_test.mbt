@@ -304,6 +304,23 @@ fn renderer_text_count(
 }
 
 ///|
+fn renderer_text_run(
+  commands : Array[@core.DrawCommand],
+  text : String,
+) -> @core.TextRun? {
+  for command in commands {
+    match command {
+      @core.DrawCommand::DrawText(run) =>
+        if run.text == text {
+          return Some(run)
+        }
+      _ => ()
+    }
+  }
+  None
+}
+
+///|
 fn renderer_has_clip_rect(
   commands : Array[@core.DrawCommand],
   rect : @core.Rect,
@@ -411,6 +428,92 @@ test "table renderer paints a real grid and merged origin text once" {
     }
   }
   inspect(merged_frame_inside, content="true")
+}
+
+///|
+test "single-run text frames use the available line box" {
+  let document = @engine.PptxDocument::demo() catch {
+    error => fail("demo failed: " + error.to_string())
+  }
+  let slide = document.slide_at(0) catch { error => fail(error.to_string()) }
+  for
+    frame in [
+      @core.Rect::new(x=0.0, y=0.0, width=938.0, height=717.0),
+      @core.Rect::new(x=0.0, y=0.0, width=354.0, height=317.0),
+    ] {
+    let ctx = @views.PaintContext::new()
+    @moslide.draw_slide(
+      ctx,
+      slide,
+      document.slide_width_emu(),
+      document.slide_height_emu(),
+      frame,
+    )
+    let commands = @views.PaintContext::finish(ctx)
+    let scale = @moslide.fit_scale(
+      document.slide_width_emu(),
+      document.slide_height_emu(),
+      frame,
+      28.0,
+    )
+    let page = @moslide.slide_rect(
+      document.slide_width_emu(),
+      document.slide_height_emu(),
+      frame,
+    )
+    let title = match renderer_shape_by_id(slide, 2) {
+      Some(shape) => shape
+      None => fail("title shape missing")
+    }
+    let title_rect = @moslide.shape_px_rect(
+      title,
+      scale,
+      page.origin.x,
+      page.origin.y,
+    )
+    let title_run = match renderer_text_run(commands, "MoOffice M0") {
+      Some(run) => run
+      None => fail("title text run missing")
+    }
+    let title_width = title_rect.size.width - 4.0
+    inspect(
+      (title_run.frame.size.width - title_width).abs() < 0.01,
+      content="true",
+    )
+    inspect(
+      (title_run.frame.origin.x - title_rect.origin.x - 2.0).abs() < 0.01,
+      content="true",
+    )
+    let (_, table) = renderer_demo_table(slide, 9)
+    for cell_spec in [("120", 2, 1), ("95", 2, 2)] {
+      let (text, row, col) = cell_spec
+      let cell = match
+        @moslide.table_cell_px_rect(
+          table,
+          row,
+          col,
+          scale,
+          page.origin.x,
+          page.origin.y,
+        ) {
+        Some(rect) => rect
+        None => fail("table cell missing: " + text)
+      }
+      let run = match renderer_text_run(commands, text) {
+        Some(run) => run
+        None => fail("table text run missing: " + text)
+      }
+      let content_width = (cell.size.width - 6.0).max(1.0)
+      inspect(
+        (run.frame.size.width - content_width).abs() < 0.01,
+        content="true",
+      )
+      inspect(
+        (run.frame.origin.x - cell.origin.x - 3.0).abs() < 0.01,
+        content="true",
+      )
+    }
+  }
 }
 
 ///|

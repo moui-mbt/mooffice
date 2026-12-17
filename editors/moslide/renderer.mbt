@@ -643,10 +643,22 @@ fn draw_paragraphs_in_rect(
       for line in lines {
         let height = line_height_of(line, scale)
         let width = line_width_of(line, scale)
+        let line_left = rect.origin.x + padding
+        let line_right = line_left + max_width
         let mut cursor_x = match paragraph.align {
-          @engine.Center => rect.origin.x + padding + (max_width - width) / 2.0
-          @engine.Right => rect.origin.x + padding + max_width - width
-          _ => rect.origin.x + padding
+          @engine.Center => line_left + (max_width - width) / 2.0
+          @engine.Right => line_right - width
+          _ => line_left
+        }
+        let single_run = line.length() == 1
+        let align = if single_run {
+          match paragraph.align {
+            @engine.Center => @core.TextAlign::TextCenter
+            @engine.Right => @core.TextAlign::TextEnd
+            _ => @core.TextAlign::TextStart
+          }
+        } else {
+          @core.TextAlign::TextStart
         }
         for atom in line {
           let font_px = run_font_px(atom.run, scale)
@@ -656,18 +668,23 @@ fn draw_paragraphs_in_rect(
             atom.text.char_length(),
             font_px,
           )
+          let frame_width = if single_run {
+            max_width
+          } else {
+            (line_right - cursor_x).max(atom_width + 1.0)
+          }
           draw_text_in_rect(
             ctx,
             atom.text,
             @core.Rect::new(
-              x=cursor_x,
+              x=if single_run { line_left } else { cursor_x },
               y=cursor_y,
-              width=atom_width.max(1.0) + 1.0,
+              width=frame_width,
               height~,
             ),
             font_px,
             text_color(Some(atom.run)),
-            @core.TextAlign::TextStart,
+            align,
             Some(atom.run),
           )
           if atom.run.underline && atom.text != "" {

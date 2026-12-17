@@ -3,6 +3,10 @@
 基线：`main@2261986e2e20d8746902c30ba5722bf6eb9359ea`。分支：
 `wzzc-dev/mooffice-ui-v4`。MoUI：`0.10.7`。
 
+> 2026-12-17 二次文字裁切（`MoOffice M0`、表格 `120`/`95`）的复现、
+> frame 审计和 before/after 见
+> [`ui-v4-text-round2.md`](ui-v4-text-round2.md)。
+
 本 PR 只修改 `app/` 的 UI 呈现、主题 token、测试与
 `tools/screenshot_ui_v4/` 截图工具；不触碰 `engines/`、DTO、解析/保存、
 文档数据、renderer 坐标、缩放、hit test、undo/redo、公式、动画、分页或
@@ -72,8 +76,8 @@ MoSheet、MoWrite。
 
 | 尺寸 | Montage | 尺寸 px | SHA-256 |
 | --- | --- | --- | --- |
-| 1440×900 | `docs/images/ui-v4-before-after-1440x900.png` | 2928×2919 | `8d137fefa4d79298b0402d6a94feea45f8d3b4c72274b69a7e26acf0da273f45` |
-| 720×480 | `docs/images/ui-v4-before-after-720x480.png` | 1488×1626 | `a7a5439bf8c864d6c5085402893fde4aaf6885305bd162be64e66db4bda9476e` |
+| 1440×900 | `docs/images/ui-v4-before-after-1440x900.png` | 2928×2919 | `af1843e35b60062c521968ab38a02822a70fd3560a51bd8558d8188f726f9333` |
+| 720×480 | `docs/images/ui-v4-before-after-720x480.png` | 1488×1626 | `6b270b17af7b338542e6769bf880fc323fc9479e3ec5f0dba4834d8209ede4e0` |
 
 可直接看到：旧格式条消失，顶部只保留一条 Ribbon；标题栏从
 segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命令层级
@@ -92,8 +96,8 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 
 | Capture | PNG | SHA-256 |
 | --- | --- | --- |
-| MoSlide 主界面 | `docs/images/ui-v4-moslide-1440x900.png` | `313df8b42dc24852435ab2ef47a31f06e272838128b23fb850e63644f576026e` |
-| MoSlide 属性面板 | `docs/images/ui-v4-moslide-inspector-1440x900.png` | `e5153eadfbb8f23e8d9a20e9b1cfadfa3a367c9587a8509b9abfdcadc9accf77` |
+| MoSlide 主界面 | `docs/images/ui-v4-moslide-1440x900.png` | `59d405b330aa749e626078aa6529f131f106f329715edaa568c6186d63cd494c` |
+| MoSlide 属性面板 | `docs/images/ui-v4-moslide-inspector-1440x900.png` | `75e0b10285cc3425b893023814f1fc7a72b0dd7a1817ebc327099c399f88d558` |
 | MoSheet 主表格 | `docs/images/ui-v4-mosheet-1440x900.png` | `16afbd0110588eb1cde94ebfda158637ccd365a2c3cf36541e0be5871206de74` |
 | MoSheet 数据工具 | `docs/images/ui-v4-mosheet-tools-1440x900.png` | `202fc2b6511ba869e6c8251936db21fb580538bafc26844c8212c0c34b5da31c` |
 | MoWrite 主文档 | `docs/images/ui-v4-mowrite-1440x900.png` | `a021a9ac89dddb0160c6e9d6eabbdf58d916b00b0605c3fd7eb68dcb9a60d330` |
@@ -110,7 +114,7 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 
 | Capture | PNG | SHA-256 |
 | --- | --- | --- |
-| MoSlide 紧凑主界面 | `docs/images/ui-v4-moslide-720x480.png` | `04a02b5ca34d45af755f02d2e38c391f6821746fb0a45ee6b772d81f97c694a3` |
+| MoSlide 紧凑主界面 | `docs/images/ui-v4-moslide-720x480.png` | `477bf7af74dbd4ad621a2992f9a05c52f8cb336f51c697fa454035a866e2bd1d` |
 | MoSheet 紧凑主表格 | `docs/images/ui-v4-mosheet-720x480.png` | `6fe2a8fb1d5a1c514dd7a229aaf018da068df9730355200ae4af81faf50d030c` |
 | MoWrite 紧凑主文档 | `docs/images/ui-v4-mowrite-720x480.png` | `ba6e5c894219e4c9326279c5e21a31285f87f70fbbbc4e065feb67c932f0e7ec` |
 
@@ -235,8 +239,8 @@ moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export \
 ```
 
 结果：`moon check --deny-warn`、`moon check --target wasm-gc --deny-warn`、
-`moon fmt --check` 均 exit 0；native 测试 `Total tests: 339,
-passed: 339, failed: 0`。
+`moon fmt --check` 均 exit 0；native 测试 `Total tests: 341,
+passed: 341, failed: 0`。
 
 ## 复现命令与真实 Skia 环境
 
