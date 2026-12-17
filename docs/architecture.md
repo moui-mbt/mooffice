@@ -1,18 +1,11 @@
 # MoOffice 架构（MoSlide M5 + MoSheet M5 + MoWrite M5）
 
 MoOffice 的长期目标是单一 MoUI 壳承载多种文档类型，而不是为每个格式复制一套应用。
-MoSlide M0-M5、MoSheet M0-M5 与 MoWrite M0-M4 已合并到 `main`：
-MoSlide M5 由 PR #16 合并到
-`6b48d54a00e8881ffbdfb0eaf8e84f392ea75893`，MoWrite M4 由 PR #15 合并到
-`8c6da1de4171310c2a698e21734568daff221d99`，MoSheet M4 由 PR #14 合并到
-`86bde2592346da9e69c868804798ba07fcdc1a55`，MoSlide M4 由 PR #13 合并到
-`ea0d20113da4bfa6303729ff744cec73da9d7575`，MoWrite M3 由 PR #12 合并到
-`bb9e0df85ed00df87f365a4d04c56859bd7c6385`；统一 UI/UX 外壳由 PR #18
-合并到 `3420797e`。当前工作基线为 `main@3420797e`。当前分支
-`wzzc-dev/mooffice-mowrite-m5` 在统一外壳上交付 **MoWrite M5**：
-文档级查找替换、CJK/Unicode 统计、跨页命中导航、真实 DOCX round-trip、
-50 步有界历史与 fixture/截图/测试。MoSlide M0-M5、MoSheet M0-M5 与
-MoWrite M0-M4 行为保持不变，且不带参数启动仍默认加载 MoSlide。
+MoSlide M0-M5、MoSheet M0-M5 与 MoWrite M0-M5 均已合并到 `main`。
+MoWrite M5 由 PR #19 合并到 `f56c5342`；UI v4 由 PR #23 合并到
+`7abcd294`，原生文件对话框由 PR #22 合并到 `2261986e`，README 截图刷新
+由 PR #24 合并到 `9950d2b9`。当前 `main` 已包含全部里程碑与 UI v4，
+不带参数启动仍默认加载 MoSlide。
 
 ## 分层
 
