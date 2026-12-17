@@ -62,6 +62,37 @@ test "compact ribbon and details thresholds match the responsive contract" {
   inspect(ui_compact_ribbon(1100.0), content="false")
   inspect(ui_details_height(720.0), content="84")
   inspect(ui_title_height(), content="40")
-  inspect(ui_toolbar_height(), content="109")
+  inspect(ui_toolbar_height(1440.0), content="117")
   inspect(ui_status_height(), content="26")
+}
+
+///|
+test "lucide icon overrides use absolute moves for every subpath" {
+  let expected_moves : Array[(String, Int32)] = [
+    ("upload", 3),
+    ("download", 3),
+    ("arrow-right", 2),
+    ("pencil", 2),
+    ("image", 3),
+    ("line-chart", 2),
+    ("compass", 2),
+    ("move", 6),
+    ("x", 2),
+  ]
+  inspect(ui_lucide_icon_overrides.length(), content="9")
+  for pair in expected_moves {
+    let (name, expected) = pair
+    let path = match ui_lucide_icon_override(name) {
+      Some(path) => path
+      None => fail("missing icon override: " + name)
+    }
+    let mut moves = 0
+    for ch in path.to_array() {
+      assert_true(ch != 'm')
+      if ch == 'M' {
+        moves = moves + 1
+      }
+    }
+    inspect(moves, content=expected.to_string())
+  }
 }

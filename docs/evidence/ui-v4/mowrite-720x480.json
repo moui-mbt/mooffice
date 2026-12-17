@@ -4,12 +4,12 @@
   "tool": "agent.screenshot",
   "toolVersion": "0.10.7",
   "project": {
-    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-ui-v4",
+    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-icon-text-fix",
     "module": "moui-mbt/mooffice",
     "app": "tools/screenshot_ui_v4"
   },
   "artifact": {
-    "path": "/home/chuang/orca/workspaces/mooffice/mooffice-ui-v4/docs/images/ui-v4-mowrite-720x480.png",
+    "path": "/home/chuang/orca/workspaces/mooffice/mooffice-icon-text-fix/docs/images/ui-v4-mowrite-720x480.png",
     "width": 1440,
     "height": 960,
     "renderer": "skia",
