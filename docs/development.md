@@ -45,8 +45,8 @@ text field 是实际使用的 primitive，没有 emoji/Unicode 图标或假 menu
 
 `SelectRibbonTab(Int32)`、`RibbonHover(String, Bool)` 与
 `ToggleUiDetails` 只影响呈现；所有 Ribbon、属性、工作表、页面和“更多”
-按钮都绑定现有真实 `Msg`，没有空按钮。v4 证据包含 11 张真实 offscreen Skia
-capture（1440×900、1280×800 与 720×480）和 11 份语义/边界 audit；关键布局均
+按钮都绑定现有真实 `Msg`，没有空按钮。v4 证据包含 13 张真实 offscreen Skia
+capture（1440×900、1280×800 与 720×480）和 13 份语义/边界 audit；关键布局均
 `non_scroll_out_of_root=0`、`diagnostics=[]`，无根视口外非滚动节点。完整
 路径/尺寸/SHA-256/逐按钮绑定/限制见
 [`evidence/ui-v4.md`](evidence/ui-v4.md)；v3 证据保留在

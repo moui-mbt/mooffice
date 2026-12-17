@@ -3,6 +3,10 @@
 基线：`main@2261986e2e20d8746902c30ba5722bf6eb9359ea`。分支：
 `wzzc-dev/mooffice-ui-v4`。MoUI：`0.10.7`。
 
+> 2026-12-17 二次文字裁切（`MoOffice M0`、表格 `120`/`95`）的复现、
+> frame 审计和 before/after 见
+> [`ui-v4-text-round2.md`](ui-v4-text-round2.md)。
+
 本 PR 只修改 `app/` 的 UI 呈现、主题 token、测试与
 `tools/screenshot_ui_v4/` 截图工具；不触碰 `engines/`、DTO、解析/保存、
 文档数据、renderer 坐标、缩放、hit test、undo/redo、公式、动画、分页或
@@ -72,8 +76,8 @@ MoSheet、MoWrite。
 
 | 尺寸 | Montage | 尺寸 px | SHA-256 |
 | --- | --- | --- | --- |
-| 1440×900 | `docs/images/ui-v4-before-after-1440x900.png` | 2928×2919 | `8d137fefa4d79298b0402d6a94feea45f8d3b4c72274b69a7e26acf0da273f45` |
-| 720×480 | `docs/images/ui-v4-before-after-720x480.png` | 1488×1626 | `a7a5439bf8c864d6c5085402893fde4aaf6885305bd162be64e66db4bda9476e` |
+| 1440×900 | `docs/images/ui-v4-before-after-1440x900.png` | 2928×2919 | `af1843e35b60062c521968ab38a02822a70fd3560a51bd8558d8188f726f9333` |
+| 720×480 | `docs/images/ui-v4-before-after-720x480.png` | 1488×1626 | `6b270b17af7b338542e6769bf880fc323fc9479e3ec5f0dba4834d8209ede4e0` |
 
 可直接看到：旧格式条消失，顶部只保留一条 Ribbon；标题栏从
 segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命令层级
@@ -84,7 +88,7 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 
 全部 PNG 来自仓库真实 `fixtures/*.pptx|xlsx|docx`，状态通过公开
 `@app.Msg`/`update` 构造；没有截图专用假数据、占位图或原生窗口冒充。
-11 份 capture envelope 均为 `ok:true`、`renderer:"skia"`、
+13 份 capture envelope 均为 `ok:true`、`renderer:"skia"`、
 `diagnostics:[]`，使用 2× offscreen 表面，PNG 尺寸为逻辑尺寸的两倍。
 原始 capture JSON 与 audit 文件均位于 `docs/evidence/ui-v4/`。
 
@@ -92,8 +96,8 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 
 | Capture | PNG | SHA-256 |
 | --- | --- | --- |
-| MoSlide 主界面 | `docs/images/ui-v4-moslide-1440x900.png` | `313df8b42dc24852435ab2ef47a31f06e272838128b23fb850e63644f576026e` |
-| MoSlide 属性面板 | `docs/images/ui-v4-moslide-inspector-1440x900.png` | `e5153eadfbb8f23e8d9a20e9b1cfadfa3a367c9587a8509b9abfdcadc9accf77` |
+| MoSlide 主界面 | `docs/images/ui-v4-moslide-1440x900.png` | `59d405b330aa749e626078aa6529f131f106f329715edaa568c6186d63cd494c` |
+| MoSlide 属性面板 | `docs/images/ui-v4-moslide-inspector-1440x900.png` | `75e0b10285cc3425b893023814f1fc7a72b0dd7a1817ebc327099c399f88d558` |
 | MoSheet 主表格 | `docs/images/ui-v4-mosheet-1440x900.png` | `16afbd0110588eb1cde94ebfda158637ccd365a2c3cf36541e0be5871206de74` |
 | MoSheet 数据工具 | `docs/images/ui-v4-mosheet-tools-1440x900.png` | `202fc2b6511ba869e6c8251936db21fb580538bafc26844c8212c0c34b5da31c` |
 | MoWrite 主文档 | `docs/images/ui-v4-mowrite-1440x900.png` | `a021a9ac89dddb0160c6e9d6eabbdf58d916b00b0605c3fd7eb68dcb9a60d330` |
@@ -104,13 +108,15 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 
 | Capture | PNG | SHA-256 |
 | --- | --- | --- |
+| MoSlide 主界面 | `docs/images/ui-v4-moslide-1280x800.png` | `63b87de8d441a47c29cfbbdbd9ca2fbc10f6e351196488074d4744edeeec15ec` |
 | MoSheet 主表格 | `docs/images/ui-v4-mosheet-1280x800.png` | `d6dd05e26da57f7c1476c051779d72072bb7b0ffaac1dbce2e50f7593f7d1382` |
+| MoWrite 主文档 | `docs/images/ui-v4-mowrite-1280x800.png` | `fa6bf3fb29de31eb5c43ccb0fab80eda4b55ea80abaa393ee1cf40d3c52c01cc` |
 
 ### 720×480（PNG 1440×960）
 
 | Capture | PNG | SHA-256 |
 | --- | --- | --- |
-| MoSlide 紧凑主界面 | `docs/images/ui-v4-moslide-720x480.png` | `04a02b5ca34d45af755f02d2e38c391f6821746fb0a45ee6b772d81f97c694a3` |
+| MoSlide 紧凑主界面 | `docs/images/ui-v4-moslide-720x480.png` | `477bf7af74dbd4ad621a2992f9a05c52f8cb336f51c697fa454035a866e2bd1d` |
 | MoSheet 紧凑主表格 | `docs/images/ui-v4-mosheet-720x480.png` | `6fe2a8fb1d5a1c514dd7a229aaf018da068df9730355200ae4af81faf50d030c` |
 | MoWrite 紧凑主文档 | `docs/images/ui-v4-mowrite-720x480.png` | `ba6e5c894219e4c9326279c5e21a31285f87f70fbbbc4e065feb67c932f0e7ec` |
 
@@ -125,7 +131,7 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 - `scroll_descendant_out_of_root` 只统计位于真实 MoUI `Scroll` 子树内、
   允许延伸到自身 viewport 外的滚动内容；720 紧凑布局的少量该计数
   来自属性/工具面板的 ScrollView，不是根视口泄漏。
-- 所有 11 份 audit 均 `ok:true`、`dimensions_ok:true`、
+- 所有 13 份 audit 均 `ok:true`、`dimensions_ok:true`、
   `edges=0`、`non_scroll_out_of_root=0`、`diagnostics=[]`。
 
 | Audit | 逻辑尺寸 | view nodes | 可聚焦 | 动作 | ScrollView | 滚动子树越界 | edges / 非滚动越界 | Diagnostics |
@@ -137,16 +143,22 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 | `audit-mowrite-1440x900` | 1440×900 | 784 | 66 | 133 | 2 | 11 | 0 | `[]` |
 | `audit-mowrite-tables-1440x900` | 1440×900 | 726 | 89 | 183 | 2 | 18 | 0 | `[]` |
 | `audit-mowrite-page-1440x900` | 1440×900 | 615 | 61 | 135 | 2 | 11 | 0 | `[]` |
+| `audit-moslide-1280x800` | 1280×800 | 718 | 50 | 100 | 2 | 0 | 0 | `[]` |
 | `audit-mosheet-1280x800` | 1280×800 | 533 | 36 | 74 | 1 | 0 | 0 | `[]` |
+| `audit-mowrite-1280x800` | 1280×800 | 784 | 66 | 133 | 2 | 20 | 0 | `[]` |
 | `audit-moslide-720x480` | 720×480 | 708 | 50 | 100 | 2 | 4 | 0 | `[]` |
 | `audit-mosheet-720x480` | 720×480 | 501 | 34 | 70 | 1 | 0 | 0 | `[]` |
 | `audit-mowrite-720x480` | 720×480 | 710 | 61 | 123 | 2 | 22 | 0 | `[]` |
 
 720/1280 关键结论：
 
+- MoSlide 1280×800：`nodes=718`、`edges=0`、`non_scroll_out=0`、
+  `diagnostics=[]`；标题 `MoOffice M0` 与表格 `120`/`95` 完整可见。
 - MoSheet 1280×800：`nodes=533`、`edges=0`、`non_scroll_out=0`、
   `diagnostics=[]`。字色/填充/对齐在真实“更多”展开带内，Ribbon
   不挤压网格。
+- MoWrite 1280×800：`nodes=784`、`edges=0`、`non_scroll_out=0`、
+  `diagnostics=[]`；页面/属性 `ScrollView` 内 `scroll_out=20`。
 - MoSheet 720×480：`nodes=501`、`edges=0`、`non_scroll_out=0`、
   `diagnostics=[]`；公式栏、工作表 tab 和网格仍可用。
 - MoSlide 720×480：`nodes=708`、`scroll_out=4`（属性 ScrollView 内）、
@@ -235,8 +247,8 @@ moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export \
 ```
 
 结果：`moon check --deny-warn`、`moon check --target wasm-gc --deny-warn`、
-`moon fmt --check` 均 exit 0；native 测试 `Total tests: 339,
-passed: 339, failed: 0`。
+`moon fmt --check` 均 exit 0；native 测试 `Total tests: 341,
+passed: 341, failed: 0`。
 
 ## 复现命令与真实 Skia 环境
 
@@ -292,6 +304,6 @@ MOOFFICE_UI_SHOT=sheet-tools-all \
   `ToggleUiDetails` 展开带，不是假菜单或空外观按钮。
 - 截图是 2× offscreen Skia surface，不是原生窗口/fullscreen；不声称
   做过原生窗口截图或演示全屏验证。
-- 证据按 coordinator 的优先范围收敛为 11 张：1440×900 的 7 个代表状态、
-  1280×800 的 MoSheet 响应式检查、720×480 的三个工作区主界面；
-  montage 覆盖 1440×900 与 720×480，1280×800 只保留 MoSheet capture。
+- 证据按 coordinator 的优先范围收敛为 13 张：1440×900 的 7 个代表状态、
+  1280×800 的三个工作区主界面、720×480 的三个工作区主界面；
+  montage 覆盖 1440×900 与 720×480，1280×800 保留三个工作区 capture。
