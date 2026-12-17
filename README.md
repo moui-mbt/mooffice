@@ -101,16 +101,22 @@ capture（1440×900、1280×800 与 720×480）和 11 份语义/边界 audit；�
 [`docs/evidence/ui-v2.md`](docs/evidence/ui-v2.md)，v1 证据保留在
 [`docs/evidence/ui-overhaul.md`](docs/evidence/ui-overhaul.md)。
 
-![UI v4 before/after](docs/images/ui-v4-before-after-1440x900.png)
+当前 v4 主界面（真实 offscreen Skia，1440×900）：
 
-上图为同尺寸 v3/v4 并排 montage（左列 v3、右列 v4，三个工作区各一行；
-源图为 2× offscreen Skia）。v4 主界面见
-`docs/images/ui-v4-moslide-1440x900.png`、
-`docs/images/ui-v4-mosheet-1440x900.png`、
-`docs/images/ui-v4-mowrite-1440x900.png`；720 紧凑主界面、MoSlide 属性、
-MoSheet 数据工具、MoWrite 表格/页面设置截图均在
-`docs/images/ui-v4-*.png`，原始 MoUI JSON 与 compact semantics/audit 在
-`docs/evidence/ui-v4/`。
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/ui-v4-moslide-1440x900.png" alt="MoSlide v4"><br><sub>MoSlide</sub></td>
+    <td align="center"><img src="docs/images/ui-v4-mosheet-1440x900.png" alt="MoSheet v4"><br><sub>MoSheet</sub></td>
+    <td align="center"><img src="docs/images/ui-v4-mowrite-1440x900.png" alt="MoWrite v4"><br><sub>MoWrite</sub></td>
+  </tr>
+</table>
+
+v3 → v4 同尺寸对比见
+[`ui-v4-before-after-1440x900.png`](docs/images/ui-v4-before-after-1440x900.png)
+与 [`ui-v4-before-after-720x480.png`](docs/images/ui-v4-before-after-720x480.png)
+（左列 v3、右列 v4）。720 紧凑主界面、MoSlide 属性、MoSheet 数据工具、
+MoWrite 表格/页面设置截图见 `docs/images/ui-v4-*.png`，原始 MoUI JSON 与
+compact semantics/audit 在 `docs/evidence/ui-v4/`。
 真实打开/保存/另存为的接线、测试和截图见
 [`docs/evidence/file-dialogs.md`](docs/evidence/file-dialogs.md)。
 
