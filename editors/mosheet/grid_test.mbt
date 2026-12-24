@@ -153,7 +153,7 @@ test "sparse metrics convert points and character widths and invert offsets" {
   let metrics = @mosheet.SheetMetrics::new(metric_test_sheet(), 1.0)
   inspect(metrics.row_height(1), content="40")
   inspect(metrics.row_height(2), content="32")
-  inspect(metrics.row_height(3), content="20")
+  inspect(metrics.row_height(3), content="24")
   inspect(metrics.col_width(1), content="144")
   inspect(metrics.col_width(2), content="88")
   inspect(metrics.col_width(3), content="64")
@@ -173,7 +173,7 @@ test "sparse metrics convert points and character widths and invert offsets" {
   inspect(rect.origin.x, content="198")
   inspect(rect.origin.y, content="98")
   inspect(rect.size.width, content="88")
-  inspect(rect.size.height, content="20")
+  inspect(rect.size.height, content="24")
   let hit = @mosheet.hit_test_cell_with(
     metrics,
     @mosheet.GridViewport::new(900.0, 520.0),

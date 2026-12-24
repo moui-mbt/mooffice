@@ -2623,12 +2623,12 @@ fn sheet_m2_rename_attempt(model : @app.Model, name : String) -> @app.Model {
 #cfg(target="native")
 test "sheet range drag normalizes, formats address, and keeps the active cell" {
   let model = sheet_fixture_model()
-  let selected = sheet_drag_point(model, 242.0, 82.0, 450.0, 180.0)
+  let selected = sheet_drag_point(model, 242.0, 82.0, 450.0, 195.0)
   inspect(selected.selected_cell().ref_name(), content="D6")
   inspect(selected.sheet_selection_address(), content="B2:D6")
   inspect(selected.sheet_selection_size(), content="5×3")
 
-  let reverse = sheet_drag_point(model, 450.0, 180.0, 242.0, 82.0)
+  let reverse = sheet_drag_point(model, 450.0, 195.0, 242.0, 82.0)
   inspect(reverse.selected_cell().ref_name(), content="B2")
   inspect(reverse.sheet_selection_address(), content="B2:D6")
   inspect(reverse.sheet_selection_size(), content="5×3")
@@ -2643,7 +2643,7 @@ test "sheet range drag normalizes, formats address, and keeps the active cell" {
 test "sheet shift click extends from anchor and shift arrows extend by one" {
   let model = sheet_fixture_model()
   let anchor = @app.update(model, @app.SelectCell(2, 2))
-  let extended = sheet_click_point(anchor, 450.0, 180.0, true)
+  let extended = sheet_click_point(anchor, 450.0, 195.0, true)
   inspect(extended.selected_cell().ref_name(), content="D6")
   inspect(extended.sheet_selection_address(), content="B2:D6")
 
@@ -2670,7 +2670,7 @@ test "sheet shift click extends from anchor and shift arrows extend by one" {
 #cfg(target="native")
 test "sheet copy and paste preserve a 2x3 typed matrix in-app" {
   let model = sheet_fixture_model()
-  let copied_source = sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0)
+  let copied_source = sheet_drag_point(model, 242.0, 215.0, 450.0, 240.0)
   let copied = @app.update(copied_source, @app.SheetCopy)
   inspect(
     copied.sheet_clipboard_text() ==
@@ -2680,7 +2680,7 @@ test "sheet copy and paste preserve a 2x3 typed matrix in-app" {
   inspect(copied.sheet_clipboard_cut(), content="false")
   inspect(copied.sheet_has_system_clipboard(), content="false")
 
-  let target = sheet_click_point(copied, 126.0, 350.0, false)
+  let target = sheet_click_point(copied, 126.0, 380.0, false)
   let pasted = @app.update(target, @app.SheetPaste)
   inspect(sheet_cell_display(pasted, 13, 1), content="42")
   inspect(pasted.sheet_cell(0, 13, 2) is None, content="true")
@@ -2701,7 +2701,7 @@ test "sheet copy and paste preserve a 2x3 typed matrix in-app" {
 #cfg(target="native")
 test "sheet cut clears the source as one undoable command and paste keeps formula text" {
   let model = sheet_fixture_model()
-  let source = sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0)
+  let source = sheet_drag_point(model, 242.0, 215.0, 450.0, 240.0)
   let cut = @app.update(source, @app.SheetCut)
   inspect(cut.sheet_clipboard_cut(), content="true")
   inspect(cut.sheet_cell(0, 7, 2) is None, content="true")
@@ -2714,7 +2714,7 @@ test "sheet cut clears the source as one undoable command and paste keeps formul
   let redone = @app.update(undone, @app.Redo)
   inspect(redone.sheet_cell(0, 7, 2) is None, content="true")
 
-  let target = sheet_click_point(redone, 126.0, 410.0, false)
+  let target = sheet_click_point(redone, 126.0, 455.0, false)
   let pasted = @app.update(target, @app.SheetPaste)
   let formula = match pasted.sheet_cell(0, 16, 3) {
     Some(cell) => cell
@@ -2729,11 +2729,11 @@ test "sheet cut clears the source as one undoable command and paste keeps formul
 test "sheet paste from a matching target range fills it and preserves target styles" {
   let model = sheet_fixture_model()
   let copied = @app.update(
-    sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0),
+    sheet_drag_point(model, 242.0, 215.0, 450.0, 240.0),
     @app.SheetCopy,
   )
   let styled_target = @app.update(
-    sheet_drag_point(copied, 126.0, 350.0, 360.0, 370.0),
+    sheet_drag_point(copied, 126.0, 380.0, 360.0, 410.0),
     @app.SheetFormat(@xlsx_engine.FillColor("DDEBF7")),
   )
   let matched = @app.update(styled_target, @app.SheetPaste)
@@ -2752,7 +2752,7 @@ test "sheet paste from a matching target range fills it and preserves target sty
 test "sheet paste clips at worksheet bounds and reports the trim" {
   let model = sheet_fixture_model()
   let copied = @app.update(
-    sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0),
+    sheet_drag_point(model, 242.0, 215.0, 450.0, 240.0),
     @app.SheetCopy,
   )
   let edge = @app.update(copied, @app.SelectCell(1048576, 16384))
@@ -2780,14 +2780,14 @@ test "sheet system clipboard bridge writes TSV and can seed an in-app paste" {
   }
   let model = sheet_fixture_model_with_clipboard(Some(bridge))
   let copied = @app.update(
-    sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0),
+    sheet_drag_point(model, 242.0, 215.0, 450.0, 240.0),
     @app.SheetCopy,
   )
   inspect(stored.val, content="42\t\t=SUM(B2:B4)\n复制文本\tTRUE\t")
   inspect(copied.sheet_has_system_clipboard(), content="true")
 
   let fresh = sheet_fixture_model_with_clipboard(Some(bridge))
-  let target = sheet_click_point(fresh, 126.0, 350.0, false)
+  let target = sheet_click_point(fresh, 126.0, 380.0, false)
   let pasted = @app.update(target, @app.SheetPaste)
   inspect(sheet_cell_display(pasted, 13, 1), content="42")
   let formula = match pasted.sheet_cell(0, 13, 3) {
@@ -2801,7 +2801,7 @@ test "sheet system clipboard bridge writes TSV and can seed an in-app paste" {
 #cfg(target="native")
 test "sheet formats apply to a range, preserve unknown style parts, and show mixed state" {
   let model = sheet_fixture_model()
-  let range = sheet_drag_point(model, 242.0, 82.0, 450.0, 108.0)
+  let range = sheet_drag_point(model, 242.0, 82.0, 450.0, 115.0)
   let bold = @app.update(range, @app.SheetFormat(@xlsx_engine.Bold(true)))
   let italic = @app.update(bold, @app.SheetFormat(@xlsx_engine.Italic(true)))
   let sized = @app.update(italic, @app.SheetFormat(@xlsx_engine.FontSize(16.0)))
@@ -2933,10 +2933,10 @@ test "sheet row height and column width drags clamp and undo in one step" {
 test "sheet save and reopen keeps typed paste, style subset, and dimensions" {
   let model = sheet_fixture_model()
   let copied = @app.update(
-    sheet_drag_point(model, 242.0, 205.0, 450.0, 225.0),
+    sheet_drag_point(model, 242.0, 215.0, 450.0, 240.0),
     @app.SheetCopy,
   )
-  let target = sheet_click_point(copied, 126.0, 350.0, false)
+  let target = sheet_click_point(copied, 126.0, 380.0, false)
   let pasted = @app.update(target, @app.SheetPaste)
   let bold = @app.update(pasted, @app.SheetFormat(@xlsx_engine.Bold(true)))
   let filled = @app.update(

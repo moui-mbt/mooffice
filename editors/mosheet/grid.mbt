@@ -21,7 +21,9 @@ pub let min_zoom : Double = 0.5
 pub let max_zoom : Double = 2.5
 
 ///|
-pub let min_row_px : Double = 16.0
+/// The 24 px default row baseline is also the minimum at 1x zoom. A smaller
+/// floor lets Noto Sans CJK line metrics exceed the row before text padding.
+pub let min_row_px : Double = 24.0
 
 ///|
 pub let max_row_px : Double = 500.0
@@ -89,12 +91,17 @@ fn clamp_px(value : Double, minimum : Double, maximum : Double) -> Double {
 
 ///|
 fn row_px_at(height_pt : Double, zoom : Double) -> Double {
-  clamp_px(height_pt * 4.0 / 3.0 * zoom, min_row_px, max_row_px)
+  clamp_px(height_pt * 4.0 / 3.0 * zoom, min_row_px * zoom, max_row_px)
 }
 
 ///|
 fn col_px_at(width_chars : Double, zoom : Double) -> Double {
   clamp_px(width_chars * 8.0 * zoom, min_col_px, max_col_px)
+}
+
+///|
+fn text_frame_min_height(font_size : Double) -> Double {
+  font_size * 1.5
 }
 
 ///|
@@ -749,7 +756,7 @@ fn draw_cell_text(
   if text == "" {
     return
   }
-  let size = (13.0 * zoom).max(9.0)
+  let size = 13.0 * zoom
   let weight = if cell.style.bold { 700 } else { 400 }
   let font = @core.FontSpec::new(
     families=@core.FontFamilyStack::new([
@@ -773,9 +780,9 @@ fn draw_cell_text(
       text~,
       frame=@core.Rect::new(
         x=rect.origin.x + 5.0 * zoom,
-        y=rect.origin.y + 4.0 * zoom,
+        y=rect.origin.y,
         width=(rect.size.width - 8.0 * zoom).max(1.0),
-        height=(rect.size.height - 6.0 * zoom).max(1.0),
+        height=rect.size.height,
       ),
       font~,
       color~,
@@ -802,7 +809,7 @@ fn draw_headers(
       @core.FontFamily::UiSansSerif,
       @core.FontFamily::FangSong,
     ]),
-    size=(11.0 * viewport.zoom).max(8.0),
+    size=(11.0 * viewport.zoom).max(8.0).min(16.0),
   )
   @views.fill_rect(
     ctx,
@@ -848,9 +855,9 @@ fn draw_headers(
             .replace_all(old="1", new=""),
           frame=@core.Rect::new(
             x~,
-            y=frame.origin.y + 3.0,
+            y=frame.origin.y,
             width=rect.size.width,
-            height=header_height_px - 4.0,
+            height=header_height_px,
           ),
           font~,
           color=header_fg,
@@ -974,9 +981,9 @@ fn draw_cell_text_with(
       text~,
       frame=@core.Rect::new(
         x=rect.origin.x + 4.0 * zoom,
-        y=rect.origin.y + 3.0 * zoom,
+        y=rect.origin.y,
         width=(rect.size.width - 8.0 * zoom).max(1.0),
-        height=(rect.size.height - 4.0 * zoom).max(1.0),
+        height=rect.size.height,
       ),
       font~,
       color~,
@@ -1012,7 +1019,7 @@ fn draw_headers_with(
       @core.FontFamily::UiSansSerif,
       @core.FontFamily::FangSong,
     ]),
-    size=(11.0 * viewport.zoom).max(8.0),
+    size=(11.0 * viewport.zoom).max(8.0).min(16.0),
   )
   @views.fill_rect(
     ctx,
@@ -1094,9 +1101,9 @@ fn draw_headers_with(
             .replace_all(old="1", new=""),
           frame=@core.Rect::new(
             x~,
-            y=frame.origin.y + 3.0,
+            y=frame.origin.y,
             width=rect.size.width,
-            height=header_height_px - 4.0,
+            height=header_height_px,
           ),
           font~,
           color=header_fg,
