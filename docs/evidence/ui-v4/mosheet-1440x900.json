@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "ok": true,
   "tool": "agent.screenshot",
-  "toolVersion": "0.10.7",
+  "toolVersion": "0.11.2",
   "project": {
-    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-icon-text-fix",
+    "root": "/home/chuang/orca/workspaces/mooffice/mooffice-mosheet-cell-clip",
     "module": "moui-mbt/mooffice",
     "app": "tools/screenshot_ui_v4"
   },
   "artifact": {
-    "path": "/home/chuang/orca/workspaces/mooffice/mooffice-icon-text-fix/docs/images/ui-v4-mosheet-1440x900.png",
+    "path": "/home/chuang/orca/workspaces/mooffice/mooffice-mosheet-cell-clip/docs/images/ui-v4-mosheet-1440x900.png",
     "width": 2880,
     "height": 1800,
     "renderer": "skia",

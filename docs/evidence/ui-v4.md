@@ -6,6 +6,12 @@
 > 2026-12-17 二次文字裁切（`MoOffice M0`、表格 `120`/`95`）的复现、
 > frame 审计和 before/after 见
 > [`ui-v4-text-round2.md`](ui-v4-text-round2.md)。
+>
+> 最新 `origin/main@8b65ab7`（MoUI `0.11.2`）上的 MoSheet 单元格文字
+> 纵向裁切复现、修复和 before/after 见
+> [`ui-v4-mosheet-cell-clip.md`](ui-v4-mosheet-cell-clip.md)。本页的
+> MoSheet capture、montage 哈希和 MoSheet audit 摘要已随该基线更新；
+> 其余 v4 设计说明按原始 PR 基线保留。
 
 本 PR 只修改 `app/` 的 UI 呈现、主题 token、测试与
 `tools/screenshot_ui_v4/` 截图工具；不触碰 `engines/`、DTO、解析/保存、
@@ -76,8 +82,8 @@ MoSheet、MoWrite。
 
 | 尺寸 | Montage | 尺寸 px | SHA-256 |
 | --- | --- | --- | --- |
-| 1440×900 | `docs/images/ui-v4-before-after-1440x900.png` | 2928×2919 | `af1843e35b60062c521968ab38a02822a70fd3560a51bd8558d8188f726f9333` |
-| 720×480 | `docs/images/ui-v4-before-after-720x480.png` | 1488×1626 | `6b270b17af7b338542e6769bf880fc323fc9479e3ec5f0dba4834d8209ede4e0` |
+| 1440×900 | `docs/images/ui-v4-before-after-1440x900.png` | 2928×2919 | `17f09550cf64bf4470d89f987cf301d77198c5a0e707e0ecdf55026ff0a608e5` |
+| 720×480 | `docs/images/ui-v4-before-after-720x480.png` | 1488×1626 | `8c9a3c61f7f61afa29ebe089420bdfe7cda88abf1c7c9252ed8ee00b34c43457` |
 
 可直接看到：旧格式条消失，顶部只保留一条 Ribbon；标题栏从
 segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命令层级
@@ -98,8 +104,8 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 | --- | --- | --- |
 | MoSlide 主界面 | `docs/images/ui-v4-moslide-1440x900.png` | `59d405b330aa749e626078aa6529f131f106f329715edaa568c6186d63cd494c` |
 | MoSlide 属性面板 | `docs/images/ui-v4-moslide-inspector-1440x900.png` | `75e0b10285cc3425b893023814f1fc7a72b0dd7a1817ebc327099c399f88d558` |
-| MoSheet 主表格 | `docs/images/ui-v4-mosheet-1440x900.png` | `16afbd0110588eb1cde94ebfda158637ccd365a2c3cf36541e0be5871206de74` |
-| MoSheet 数据工具 | `docs/images/ui-v4-mosheet-tools-1440x900.png` | `202fc2b6511ba869e6c8251936db21fb580538bafc26844c8212c0c34b5da31c` |
+| MoSheet 主表格 | `docs/images/ui-v4-mosheet-1440x900.png` | `66e8bf203465062c2750646392000231bff847f0c8e9eb01eb3a2c86db90281b` |
+| MoSheet 数据工具 | `docs/images/ui-v4-mosheet-tools-1440x900.png` | `69d87a4449fbbcbcdbe90aacf6b63ad2cbf0c80609e0d6a8eb971a6d34f42688` |
 | MoWrite 主文档 | `docs/images/ui-v4-mowrite-1440x900.png` | `a021a9ac89dddb0160c6e9d6eabbdf58d916b00b0605c3fd7eb68dcb9a60d330` |
 | MoWrite 表格 | `docs/images/ui-v4-mowrite-tables-1440x900.png` | `8966b9736c704d88e27d0799b1daf9c6ec7504999076092a0f17d459b5aaea84` |
 | MoWrite 页面设置 | `docs/images/ui-v4-mowrite-page-1440x900.png` | `516d573a364a1adbb98d10a53a8abf141e1d48677ee72fa6ffa8e93b0b3fb5d8` |
@@ -109,7 +115,7 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 | Capture | PNG | SHA-256 |
 | --- | --- | --- |
 | MoSlide 主界面 | `docs/images/ui-v4-moslide-1280x800.png` | `63b87de8d441a47c29cfbbdbd9ca2fbc10f6e351196488074d4744edeeec15ec` |
-| MoSheet 主表格 | `docs/images/ui-v4-mosheet-1280x800.png` | `d6dd05e26da57f7c1476c051779d72072bb7b0ffaac1dbce2e50f7593f7d1382` |
+| MoSheet 主表格 | `docs/images/ui-v4-mosheet-1280x800.png` | `61cc42eed577c4295734094f1288776f45e057415badf2f335f3db1cb48fca9d` |
 | MoWrite 主文档 | `docs/images/ui-v4-mowrite-1280x800.png` | `fa6bf3fb29de31eb5c43ccb0fab80eda4b55ea80abaa393ee1cf40d3c52c01cc` |
 
 ### 720×480（PNG 1440×960）
@@ -117,7 +123,7 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 | Capture | PNG | SHA-256 |
 | --- | --- | --- |
 | MoSlide 紧凑主界面 | `docs/images/ui-v4-moslide-720x480.png` | `477bf7af74dbd4ad621a2992f9a05c52f8cb336f51c697fa454035a866e2bd1d` |
-| MoSheet 紧凑主表格 | `docs/images/ui-v4-mosheet-720x480.png` | `6fe2a8fb1d5a1c514dd7a229aaf018da068df9730355200ae4af81faf50d030c` |
+| MoSheet 紧凑主表格 | `docs/images/ui-v4-mosheet-720x480.png` | `20e315f7ac3b4ea96eb0cb2d40fa50dc38ab64bc9ef5a1218305a9b19fd2f350` |
 | MoWrite 紧凑主文档 | `docs/images/ui-v4-mowrite-720x480.png` | `ba6e5c894219e4c9326279c5e21a31285f87f70fbbbc4e065feb67c932f0e7ec` |
 
 ## 语义 / 边界审计
@@ -131,23 +137,28 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 - `scroll_descendant_out_of_root` 只统计位于真实 MoUI `Scroll` 子树内、
   允许延伸到自身 viewport 外的滚动内容；720 紧凑布局的少量该计数
   来自属性/工具面板的 ScrollView，不是根视口泄漏。
-- 所有 13 份 audit 均 `ok:true`、`dimensions_ok:true`、
-  `edges=0`、`non_scroll_out_of_root=0`、`diagnostics=[]`。
+- 所有 13 份 audit 摘要均 `ok:true`、`dimensions_ok:true`、
+  `edges=0`、`non_scroll_out_of_root=0`。MoUI 0.11.2 下 4 份 MoSheet
+  audit 各带一条 `severity:"Info"` 的
+  `runtime.frame.full_damage`；`audit.py` 仍按严格规则把 compact
+  `ok` 视为失败，本轮没有放宽工具。其余 9 份 audit 的 diagnostics
+  仍为 `[]`。详见
+  [`ui-v4-mosheet-cell-clip.md`](ui-v4-mosheet-cell-clip.md)。
 
 | Audit | 逻辑尺寸 | view nodes | 可聚焦 | 动作 | ScrollView | 滚动子树越界 | edges / 非滚动越界 | Diagnostics |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | `audit-moslide-1440x900` | 1440×900 | 718 | 50 | 100 | 2 | 0 | 0 | `[]` |
 | `audit-moslide-inspector-1440x900` | 1440×900 | 740 | 53 | 106 | 2 | 0 | 0 | `[]` |
-| `audit-mosheet-1440x900` | 1440×900 | 659 | 45 | 92 | 1 | 0 | 0 | `[]` |
-| `audit-mosheet-tools-1440x900` | 1440×900 | 982 | 103 | 218 | 2 | 5 | 0 | `[]` |
+| `audit-mosheet-1440x900` | 1440×900 | 659 | 45 | 92 | 1 | 0 | 0 | 1 Info |
+| `audit-mosheet-tools-1440x900` | 1440×900 | 982 | 103 | 218 | 2 | 5 | 0 | 1 Info |
 | `audit-mowrite-1440x900` | 1440×900 | 784 | 66 | 133 | 2 | 11 | 0 | `[]` |
 | `audit-mowrite-tables-1440x900` | 1440×900 | 726 | 89 | 183 | 2 | 18 | 0 | `[]` |
 | `audit-mowrite-page-1440x900` | 1440×900 | 615 | 61 | 135 | 2 | 11 | 0 | `[]` |
 | `audit-moslide-1280x800` | 1280×800 | 718 | 50 | 100 | 2 | 0 | 0 | `[]` |
-| `audit-mosheet-1280x800` | 1280×800 | 533 | 36 | 74 | 1 | 0 | 0 | `[]` |
+| `audit-mosheet-1280x800` | 1280×800 | 533 | 36 | 74 | 1 | 0 | 0 | 1 Info |
 | `audit-mowrite-1280x800` | 1280×800 | 784 | 66 | 133 | 2 | 20 | 0 | `[]` |
 | `audit-moslide-720x480` | 720×480 | 708 | 50 | 100 | 2 | 4 | 0 | `[]` |
-| `audit-mosheet-720x480` | 720×480 | 501 | 34 | 70 | 1 | 0 | 0 | `[]` |
+| `audit-mosheet-720x480` | 720×480 | 501 | 34 | 70 | 1 | 0 | 0 | 1 Info |
 | `audit-mowrite-720x480` | 720×480 | 710 | 61 | 123 | 2 | 22 | 0 | `[]` |
 
 720/1280 关键结论：
@@ -155,12 +166,12 @@ segmented control/彩色胶囊变为平面 tab + 图标文本状态；大/小命
 - MoSlide 1280×800：`nodes=718`、`edges=0`、`non_scroll_out=0`、
   `diagnostics=[]`；标题 `MoOffice M0` 与表格 `120`/`95` 完整可见。
 - MoSheet 1280×800：`nodes=533`、`edges=0`、`non_scroll_out=0`、
-  `diagnostics=[]`。字色/填充/对齐在真实“更多”展开带内，Ribbon
-  不挤压网格。
+  仅 `runtime.frame.full_damage` Info。字色/填充/对齐在真实“更多”
+  展开带内，Ribbon 不挤压网格。
 - MoWrite 1280×800：`nodes=784`、`edges=0`、`non_scroll_out=0`、
   `diagnostics=[]`；页面/属性 `ScrollView` 内 `scroll_out=20`。
 - MoSheet 720×480：`nodes=501`、`edges=0`、`non_scroll_out=0`、
-  `diagnostics=[]`；公式栏、工作表 tab 和网格仍可用。
+  仅 `runtime.frame.full_damage` Info；公式栏、工作表 tab 和网格仍可用。
 - MoSlide 720×480：`nodes=708`、`scroll_out=4`（属性 ScrollView 内）、
   `edges=0`、`diagnostics=[]`。
 - MoWrite 720×480：`nodes=710`、`scroll_out=22`（页面/属性 ScrollView
@@ -247,8 +258,8 @@ moon test -p moui-mbt/mooffice_pptx -p moui-mbt/mooffice_pdf_export \
 ```
 
 结果：`moon check --deny-warn`、`moon check --target wasm-gc --deny-warn`、
-`moon fmt --check` 均 exit 0；native 测试 `Total tests: 341,
-passed: 341, failed: 0`。
+`moon fmt --check` 均 exit 0；native 测试 `Total tests: 345,
+passed: 345, failed: 0`。
 
 ## 复现命令与真实 Skia 环境
 

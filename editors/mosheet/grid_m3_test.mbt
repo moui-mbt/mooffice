@@ -337,19 +337,19 @@ test "M3 chart frame follows scroll and freeze coordinates" {
     900.0,
     520.0,
     scroll_x=64.0,
-    scroll_y=20.0,
+    scroll_y=24.0,
   )
   let rect = @mosheet.chart_rect_local(metrics, viewport, sheet, chart)
   // E2 anchor: col E is outside the frozen first column and row 2 is below
   // the frozen first row, so both offsets follow scroll.
   assert_eq(rect.origin.x, 54.0 + 256.0 - 64.0)
-  assert_eq(rect.origin.y, 26.0 + 20.0 - 20.0)
+  assert_eq(rect.origin.y, 26.0 + 24.0 - 24.0)
   let frozen_rect = @mosheet.cell_rect_frozen(metrics, viewport, sheet, 1, 1)
   assert_eq(frozen_rect.origin.x, 54.0)
   assert_eq(frozen_rect.origin.y, 26.0)
   let scrolled_rect = @mosheet.cell_rect_frozen(metrics, viewport, sheet, 4, 4)
   assert_eq(scrolled_rect.origin.x, 54.0 + 192.0 - 64.0)
-  assert_eq(scrolled_rect.origin.y, 26.0 + 60.0 - 20.0)
+  assert_eq(scrolled_rect.origin.y, 26.0 + 72.0 - 24.0)
   let hit = @mosheet.hit_test_chart(metrics, viewport, sheet, 260.0, 80.0)
   assert_true(hit is Some(_))
   let frozen_hit = @mosheet.hit_test_cell_frozen(
@@ -371,7 +371,7 @@ test "M3 chart frame follows scroll and freeze coordinates" {
     viewport,
     sheet,
     54.0 + 64.0 + 4.0,
-    26.0 + 20.0 + 4.0,
+    26.0 + 24.0 + 4.0,
   )
   match scroll_hit {
     Some(address) => {

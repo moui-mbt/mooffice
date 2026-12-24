@@ -154,9 +154,9 @@ fn m4_draw_merged_origin_text(
       text~,
       frame=@core.Rect::new(
         x=rect.origin.x + 4.0 * zoom,
-        y=rect.origin.y + 2.0 * zoom,
+        y=rect.origin.y,
         width=(rect.size.width - 8.0 * zoom).max(1.0),
-        height=(rect.size.height - 4.0 * zoom).max(1.0),
+        height=rect.size.height,
       ),
       font~,
       color=@core.Color::rgba(r=0.12, g=0.15, b=0.20),

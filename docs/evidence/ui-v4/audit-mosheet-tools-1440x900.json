@@ -10,7 +10,17 @@
     "height": 900.0
   },
   "dimensions_ok": true,
-  "diagnostics": [],
+  "diagnostics": [
+    {
+      "code": "runtime.frame.full_damage",
+      "severity": "Info",
+      "domain": "Runtime",
+      "message": "full-surface frame damage: damage accumulated across paint passes",
+      "source": "runtime",
+      "frame": "1",
+      "detail": "build=1 paint_pass=2 damage=full"
+    }
+  ],
   "view_nodes": 982,
   "layout_nodes": 982,
   "scroll_descendant_out_of_root": 5,

@@ -644,9 +644,9 @@ pub fn draw_cell_conditional(
             text="!",
             frame=@core.Rect::new(
               x=rect.origin.x + rect.size.width - 14.0 * zoom,
-              y=rect.origin.y + 1.0,
+              y=rect.origin.y,
               width=12.0 * zoom,
-              height=14.0 * zoom,
+              height=rect.size.height,
             ),
             font=@core.FontSpec::new(size=(11.0 * zoom).max(8.0), weight=700),
             color=@core.Color::rgba(r=0.87, g=0.45, b=0.10),
@@ -762,9 +762,10 @@ fn m3_draw_legend(
 ) -> Unit {
   if chart.kind == @engine.MoSheetChartPie {
     let font = m3_chart_title_font(zoom, 9.0, 400)
+    let line_height = (16.0 * zoom).max(text_frame_min_height(font.size))
     let mut index = 0
     while index < chart.categories.length() && index < 6 {
-      let y = rect.origin.y + index.to_double() * 16.0 * zoom
+      let y = rect.origin.y + index.to_double() * line_height
       let color = m3_chart_palette[index % m3_chart_palette.length()]
       @views.fill_rect(
         ctx,
@@ -784,7 +785,7 @@ fn m3_draw_legend(
             x=rect.origin.x + 11.0 * zoom,
             y~,
             width=(rect.size.width - 11.0 * zoom).max(10.0),
-            height=14.0 * zoom,
+            height=(14.0 * zoom).max(text_frame_min_height(font.size)),
           ),
           font~,
           color=@core.Color::rgba(r=0.24, g=0.28, b=0.34),
@@ -799,12 +800,13 @@ fn m3_draw_legend(
     return ()
   }
   let font = m3_chart_title_font(zoom, 9.0, 400)
+  let line_height = (16.0 * zoom).max(text_frame_min_height(font.size))
   let mut index = 0
   for series in chart.series {
     if index >= 6 {
       break
     }
-    let y = rect.origin.y + index.to_double() * 16.0 * zoom
+    let y = rect.origin.y + index.to_double() * line_height
     let color = m3_chart_palette[index % m3_chart_palette.length()]
     @views.fill_rect(
       ctx,
@@ -824,7 +826,7 @@ fn m3_draw_legend(
           x=rect.origin.x + 11.0 * zoom,
           y~,
           width=(rect.size.width - 11.0 * zoom).max(10.0),
-          height=14.0 * zoom,
+          height=(14.0 * zoom).max(text_frame_min_height(font.size)),
         ),
         font~,
         color=@core.Color::rgba(r=0.24, g=0.28, b=0.34),
@@ -860,7 +862,7 @@ fn m3_draw_category_labels(
             x~,
             y=plot.origin.y + plot.size.height + 3.0 * zoom,
             width=slot.max(10.0),
-            height=13.0 * zoom,
+            height=(13.0 * zoom).max(text_frame_min_height(font.size)),
           ),
           font~,
           color=@core.Color::rgba(r=0.32, g=0.37, b=0.44),
@@ -1166,39 +1168,44 @@ fn m3_draw_chart_badge(
     _ => ""
   }
   if label != "" {
+    let font = m3_chart_title_font(zoom, 12.0, 600)
+    let frame_height = (20.0 * zoom).max(text_frame_min_height(font.size))
     @views.draw_text(
       ctx,
       @core.TextRun::new(
         text=label,
         frame=@core.Rect::new(
           x=rect.origin.x + 8.0 * zoom,
-          y=rect.origin.y + rect.size.height / 2.0 - 10.0,
+          y=rect.origin.y + rect.size.height / 2.0 - frame_height / 2.0,
           width=rect.size.width - 16.0 * zoom,
-          height=20.0 * zoom,
+          height=frame_height,
         ),
-        font=m3_chart_title_font(zoom, 12.0, 600),
+        font~,
         color=@core.Color::rgba(r=0.45, g=0.49, b=0.55),
         align=@core.TextAlign::TextCenter,
       ),
     )
   }
   match chart.diagnostic {
-    Some(text) =>
+    Some(text) => {
+      let font = m3_chart_title_font(zoom, 8.0, 400)
+      let frame_height = (14.0 * zoom).max(text_frame_min_height(font.size))
       @views.draw_text(
         ctx,
         @core.TextRun::new(
           text="诊断：" + text,
           frame=@core.Rect::new(
             x=rect.origin.x + 6.0 * zoom,
-            y=rect.origin.y + rect.size.height - 16.0 * zoom,
+            y=rect.origin.y + rect.size.height - frame_height - 2.0 * zoom,
             width=rect.size.width - 12.0 * zoom,
-            height=14.0 * zoom,
+            height=frame_height,
           ),
-          font=m3_chart_title_font(zoom, 8.0, 400),
+          font~,
           color=@core.Color::rgba(r=0.78, g=0.36, b=0.12),
           align=@core.TextAlign::TextStart,
         ),
       )
+    }
     None => ()
   }
 }
@@ -1221,6 +1228,7 @@ pub fn draw_chart_dto(
     Some(text) if text != "" => text
     _ => chart.kind.short_label()
   }
+  let title_font = m3_chart_title_font(zoom, 11.0, 600)
   @views.draw_text(
     ctx,
     @core.TextRun::new(
@@ -1229,9 +1237,9 @@ pub fn draw_chart_dto(
         x=rect.origin.x + 8.0 * zoom,
         y=rect.origin.y + 3.0 * zoom,
         width=rect.size.width - 16.0 * zoom,
-        height=18.0 * zoom,
+        height=(18.0 * zoom).max(text_frame_min_height(title_font.size)),
       ),
-      font=m3_chart_title_font(zoom, 11.0, 600),
+      font=title_font,
       color=@core.Color::rgba(r=0.16, g=0.20, b=0.27),
       align=@core.TextAlign::TextStart,
     ),
