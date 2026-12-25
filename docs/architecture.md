@@ -2089,12 +2089,12 @@ transition。进入演示本身**不播放** transition，只有翻页播放；t
 `pptx`/`xlsx`/`docx` filter 和默认文件名；只有 `write_bytes` 成功后才
 更新 `save_path`、清除 dirty 并显示成功状态，写入中或失败不会提前标记为
 已保存。既有同步 `save~` 回调继续用于 CLI 初始文件、平台保存回调和测试。
-Web 0.10.7 后端能打开浏览器选择器，但 `read_bytes`/`write_bytes` 返回
+Web 0.11.3 后端能打开浏览器选择器，但 `read_bytes`/`write_bytes` 返回
 unavailable；该错误同样进入可见状态，不能声称 Web 已完成二进制文件读写。
 
 ### fullscreen 与窗口内降级
 
-MoUI 0.10.7 提供真实 `@services.WindowControlSource`
+MoUI 0.11.3 提供真实 `@services.WindowControlSource`
 （`set_capabilities`、`can_toggle_fullscreen`、`set_fullscreen`、`drain`），
 Linux/macOS/Windows/Web 入口以 `window_controls` 注入。进入演示时若
 `can_toggle_fullscreen()` 为 true，app 发 `set_fullscreen(true)` 并记录

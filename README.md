@@ -80,7 +80,7 @@ MoOffice 构建在 [MoUI](https://github.com/wzzc-dev/MoUI) 与 MoonBit 之上�
 
 ## 快速开始
 
-前置：MoonBit 工具链（版本见 `.moonbit-toolchain`）、MoUI CLI 0.11.2、对应平台的 native Skia/Vulkan 依赖。
+前置：MoonBit 工具链（版本见 `.moonbit-toolchain`）、MoUI CLI 0.11.3、对应平台的 native Skia/Vulkan 依赖。
 
 ```sh
 moon install wzzc-dev/moui_cli/cmd/moui
