@@ -23,7 +23,7 @@ Ribbon 每个工作区只有一条：32 DIP 平面 tab、选中 2 DIP accent 下
 高频打开/保存/播放/粘贴使用约 64×54 的大命令，次级动作使用 104×22 小命令
 堆叠，字体/字号/颜色等使用统一细边框控件。组标题是底部 muted 小字，组间
 只有 1 DIP、40 DIP 高的浅色竖线；所有命令使用 Lucide 线性图标并绑定真实
-`Msg`。MoUI 0.10.7 的 `@views.lucide_icon`、picker、wrap、scroll view 和
+`Msg`。MoUI 0.11.3 的 `@views.lucide_icon`、picker、wrap、scroll view 和
 text field 是实际使用的 primitive，没有 emoji/Unicode 图标或假 menu/popover。
 
 - **MoSlide**：单 Ribbon `开始/插入/切换动画/演示`；`开始` 合并 B/I/U、
@@ -62,7 +62,7 @@ capture（1440×900、1280×800 与 720×480）和 13 份语义/边界 audit；�
 
 ## 环境与运行
 
-前置：MoonBit 工具链（见 `.moonbit-toolchain`）、MoUI CLI 0.10.7、原生 Skia
+前置：MoonBit 工具链（见 `.moonbit-toolchain`）、MoUI CLI 0.11.3、原生 Skia
 依赖。安装并确认 CLI：
 
 ```sh
@@ -147,10 +147,10 @@ MoSlide 的 PDF 导出在 wasm-gc 下同样由同形 stub 明确报 native-only�
 桌面入口支持原生文件服务；打开文件也可使用 CLI 参数、内置演示与顶部工作区
 切换。Web 的浏览器选择器与二进制限制见上。
 
-当前已接入 MoUI 0.10.7 `AppEnvironment` / `FileServices`：桌面 Linux、
+当前已接入 MoUI 0.11.3 `AppEnvironment` / `FileServices`：桌面 Linux、
 macOS、Windows 入口提供真实原生打开/另存为对话框，三个工作区共用同一套
 打开、保存和另存为流程；“加载示例”仍是独立的内置 fixture 入口，但不再是
-唯一入口。Web 后端能打开浏览器文件选择器，但 0.10.7 的 Web
+唯一入口。Web 后端能打开浏览器文件选择器，但 0.11.3 的 Web
 `read_bytes`/`write_bytes` 二进制能力不可用，实际服务错误会显示在状态栏/
 属性区，不能把 Web 视为已完成原生文件读写。没有可验证的 menu/popover，
 因此低频命令使用真实 Ribbon 展开带而不是假菜单；MoSheet M5 筛选 picker
